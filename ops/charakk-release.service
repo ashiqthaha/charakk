@@ -1,0 +1,14 @@
+[Unit]
+Description=Check and apply an approved Charakk release
+After=network-online.target charakk.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-/etc/charakk-release/runtime.env
+ExecStart=/bin/bash /usr/local/lib/charakk-release/release-runner.sh
+TimeoutStartSec=12min
+UMask=0077
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
