@@ -1,7 +1,33 @@
 'use client';
+import {estimateRisk,sizingExample} from '../lib/sizing';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import type {missionView} from '../lib/mission';
 type Mission=ReturnType<typeof missionView>;
+const lossFormat=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:4});
+function SizingLesson({sameCase}:{sameCase:boolean}){
+ const [values,setValues]=useState(sizingExample);
+ const result=estimateRisk(values);
+ const fields={cash:'Cash ($)',quantity:'Shares',entry:'Entry ($)',exit:'Planned exit ($)'};
+ return <details className="sizing">
+  <summary>Try position sizing · Optional</summary>
+  <p>{sameCase?'Explore this trade.':'Separate example with a $10 loss budget.'} Your fictional account starts entirely in cash. Try changing 2.5 shares to 5. What happens to your risk?</p>
+  <div className="sizingFields">
+   {(Object.keys(fields) as Array<keyof typeof fields>).map(key=><label key={key}>{fields[key]}
+    <input inputMode="decimal" value={values[key]} onChange={e=>setValues({...values,[key]:e.target.value})}/>
+   </label>)}
+  </div>
+  <div role="status" aria-atomic="true">
+   {'error' in result?<span className="sizingError">{result.error}</span>:<>
+    <strong>Estimated loss: {lossFormat.format(result.dollars)} · {result.percent<.01?'under 0.01':result.percent.toFixed(2)}% of your account</strong>
+    <br/>${result.perShare.toFixed(2)} per share × {values.quantity} shares
+    <br/>{result.dollars>10?'Over':'Within'} the $10 budget before costs.
+   </>}
+  </div>
+  <p>A stop can’t guarantee your exit price. The price could drop past it and you could lose more.</p>
+  <button type="button" onClick={()=>setValues(sizingExample)}>Reset example</button>
+  <p className="quiet">These edits stay here. Your mission choices and balance stay the same.</p>
+ </details>;
+}
 function MiniChart({before,after}:{before:number[];after?:number[]}){
  const points=after?[...before,...after.slice(1)]:before;
  const min=Math.min(...points),spread=Math.max(.01,Math.max(...points)-min);
@@ -51,6 +77,7 @@ export default function MissionRoom({onDesk}:{onDesk:()=>void}){
   <ul className="dailyFacts">{mission.facts.map(f=><li key={f}>{f}</li>)}</ul>
   {done?<MissionDebrief key={mission.day} before={mission.before} done={done} onDesk={onDesk}/>:<>
   <MiniChart before={mission.before}/>
+  <SizingLesson sameCase={mission.id==="position-size"}/>
   <form onSubmit={reveal}>
    <fieldset disabled={busy}><legend>What would you do?</legend><div className="choices">{mission.choices.map(c=><label key={c.id} data-picked={option===c.id}><input type="radio" name="daily-choice" checked={option===c.id} onChange={()=>setOption(c.id)}/><span>{c.label}</span></label>)}</div></fieldset>
    <label htmlFor="mission-reason">Why? <small>One sentence is enough.</small></label><textarea rows={2} id="mission-reason" minLength={8} maxLength={360} value={reason} onChange={e=>setReason(e.target.value)} placeholder="I’d choose this because…" required/>
