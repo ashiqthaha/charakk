@@ -7,6 +7,7 @@ import {dirname,resolve} from 'node:path';
 import {apply,initial,replayQuotes} from '../lib/lab.ts';
 import {easternDay,market} from '../lib/market.ts';
 import {academyView,answer,blankAcademy,writeJournal} from '../lib/academy.ts';
+import {profileFields,worldRanking} from '../lib/profile.ts';
 const config=process.env, port=Number(config.PORT??8095);
 let origin=new URL(config.PUBLIC_ORIGIN??('http://127.0.0.1:'+port)).origin;
 const secure=origin.startsWith('https:');
@@ -19,6 +20,15 @@ db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=30
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, pass TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS player_profile (
+ owner TEXT PRIMARY KEY REFERENCES users(id),
+ display_name TEXT NOT NULL DEFAULT '', display_key TEXT UNIQUE,
+ visible INTEGER NOT NULL DEFAULT 0 CHECK (visible IN (0,1)),
+ mastered INTEGER NOT NULL DEFAULT 0 CHECK(mastered >= 0),
+ first_pass INTEGER NOT NULL DEFAULT 0 CHECK(first_pass BETWEEN 0 AND mastered),
+ CHECK (visible=0 OR display_key IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS player_world_rank ON player_profile(mastered DESC,first_pass DESC,display_key) WHERE visible=1 AND mastered>0;
 CREATE TABLE IF NOT EXISTS academy_account (owner TEXT PRIMARY KEY REFERENCES users(id), saved TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS practice_account (owner TEXT NOT NULL REFERENCES users(id), mode TEXT NOT NULL CHECK(mode IN ('daily','replay')), rev INTEGER NOT NULL DEFAULT 0, saved TEXT NOT NULL, PRIMARY KEY(owner,mode));
 `);
@@ -34,7 +44,7 @@ function response(res,code,body,mime='application/json; charset=utf-8',extra={})
 const html=(res,markup,status=200)=>response(res,status,'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Charakk · Paper trading lab</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assets/style.css">'+markup+'</html>','text/html; charset=utf-8');
 function login(res,err='',status=200,isSignup=false){
  const allow=config.CHARAKK_SIGNUPS!=='closed';
- html(res,`<main><header class="mast"><div class="brand"><span>C</span>Charakk</div><span class="pill">PAPER MONEY ONLY</span></header><div class="intro"><div><p class="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Start with $500 in virtual cash. No real money.</p></div></div><section class="panel signin"><h2>${isSignup?'Create a practice account':'Sign in'}</h2>${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${isSignup?'/signup':'/login'}"><label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24"><label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${isSignup?'Create practice account':'Sign in'}</button></p></form>${isSignup?'<a href="/login">Already have an account? Sign in</a>':allow?'<a href="/signup">Create practice account</a>':''}</section></main>`,status);
+ html(res,`<main><header class="mast"><div class="brand"><span>C</span>Charakk</div><span class="pill">PAPER MONEY ONLY</span></header><div class="intro"><div><p class="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Start with $500 in virtual cash. No real money.</p></div></div><section class="panel signin"><h2>${isSignup?'Create a practice account':'Sign in'}</h2>${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${isSignup?'/signup':'/login'}"><label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24"><label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${isSignup?'Create practice account':'Sign in'}</button></p></form>${isSignup?'<a href="/login">Already have an account? Sign in</a>':allow?'<a href="/signup">Create practice account</a>':''}<p><a href="/leaderboard">World leaderboard</a></p></section></main>`,status);
 }
 function getSession(req){
  const token=(req.headers.cookie??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
@@ -70,6 +80,13 @@ const server=createServer(async(req,res)=>{
   if(method==='GET'&&pathname==='/'){
    if(!session)return move(res,'/login');
    return html(res,'<main><form method="post" action="/logout"><button>Sign out</button></form></main><div id="root" data-signed="1"></div><script defer src="/assets/client.js"></script>');
+  }
+  if(method==='GET'&&pathname==='/leaderboard'){
+   return html(res,'<div id="root" data-view="leaderboard"></div><script defer src="/assets/client.js"></script>');
+  }
+  if(method==='GET'&&pathname==='/api/leaderboard'){
+   const rows=db.prepare(worldRanking+'SELECT displayName,mastered,firstPass,rank FROM ranked ORDER BY rank, displayName COLLATE NOCASE, displayName LIMIT 50').all();
+   return response(res,200,{rows,total:db.prepare('SELECT count(*) AS n FROM player_profile WHERE visible=1 AND mastered>0').get().n,missionTotal:academyView(blankAcademy()).missions.length});
   }
   if((pathname==='/signup'||pathname==='/login')&&method==='GET'){
    if(session)return move(res,'/');if(pathname==='/signup'&&config.CHARAKK_SIGNUPS==='closed')return move(res,'/login');
@@ -110,6 +127,27 @@ const server=createServer(async(req,res)=>{
     return move(res,'/',cookie(token,ttl));
    }finally{hashing--;}
   }
+  if(pathname==='/api/profile'&&(method==='GET'||method==='POST')){
+   if(!session)return response(res,401,{error:'Sign in to edit your profile.'});
+   const owner=session.owner;
+   const readProfile=()=>{
+    const p=db.prepare('SELECT display_name AS displayName, visible FROM player_profile WHERE owner=?').get(owner);
+    const a=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(owner);
+    const {mastered,firstPass,missions}=academyView(a?JSON.parse(a.saved):blankAcademy());
+    const standing=p?.visible===1&&mastered>0?db.prepare(worldRanking+'SELECT rank FROM ranked WHERE owner=?').get(owner):null;
+    return {displayName:p?.displayName??'',visible:p?.visible===1,mastered,firstPass,missionTotal:missions.length,rank:standing?.rank??null};
+   };
+   if(method==='GET')return response(res,200,readProfile());
+   if(!req.headers['content-type']?.startsWith('application/json'))return response(res,415,{error:'JSON required.'});
+   let form;
+   try{form=profileFields(JSON.parse(await body(req,1500)));}catch(e){return response(res,422,{error:e instanceof SyntaxError?'Invalid profile request.':e.message});}
+   const a=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(owner);
+   const {mastered,firstPass}=academyView(a?JSON.parse(a.saved):blankAcademy());
+   try{
+    db.prepare('INSERT INTO player_profile(owner,display_name,display_key,visible,mastered,first_pass) VALUES (?,?,?,?,?,?) ON CONFLICT(owner) DO UPDATE SET display_name=excluded.display_name,display_key=excluded.display_key,visible=excluded.visible,mastered=excluded.mastered,first_pass=excluded.first_pass').run(owner,form.displayName,form.key,Number(form.visible),mastered,firstPass);
+   }catch(e){if(e.errcode===2067)return response(res,409,{error:'That display name is already in use.'});throw e;}
+   return response(res,200,readProfile());
+  }
   if(pathname==='/api/academy'&&(method==='GET'||method==='POST')){
    if(!session)return response(res,401,{error:'Sign in to use Charakk Academy.'});
    const owner=session.owner;
@@ -130,8 +168,16 @@ const server=createServer(async(req,res)=>{
      next=writeJournal(state,input,day);
     }else throw Error('Unknown Academy action.');
    }catch(e){return response(res,422,{error:e.message});}
-   if(next!==state)db.prepare('INSERT INTO academy_account(owner,saved) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET saved=excluded.saved').run(owner,JSON.stringify(next));
-   return response(res,200,academyView(next));
+   const result=academyView(next);
+   if(next!==state){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+     db.prepare('INSERT INTO academy_account(owner,saved) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET saved=excluded.saved').run(owner,JSON.stringify(next));
+     if(input.action==='answer')db.prepare('UPDATE player_profile SET mastered=?, first_pass=? WHERE owner=?').run(result.mastered,result.firstPass,owner);
+     db.exec('COMMIT');
+    }catch(e){db.exec('ROLLBACK');throw e;}
+   }
+   return response(res,200,result);
   }
   if(pathname==='/api/lab'&&(method==='GET'||method==='POST')){
    if(!session)return response(res,401,{error:'Sign in to use the practice account.'});

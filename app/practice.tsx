@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState, type FormEvent} from 'react';
 import type {Account,Quote,Mode,Action} from '../lib/lab';
 import Academy from './academy';
+import Profiles from './profiles';
 type View={account:Account;mode:Mode;quotes:Quote[];status:string;today:string};
 const usd=(value:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(value/100);
 function Spark({values}:{values:number[]}){
@@ -17,7 +18,7 @@ const lessons=[
  ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
 ];
 export default function Lab({signed,signIn,local=false}:{signed:boolean;signIn:string;local?:boolean}){
- const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<'desk'|'history'|'academy'|'learn'>('desk'),[view,setView]=useState<View|null>(null);
+ const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<'desk'|'history'|'academy'|'learn'|'profile'>('desk'),[view,setView]=useState<View|null>(null);
  const [ticker,setTicker]=useState(''),[shares,setShares]=useState('0.5'),[side,setSide]=useState<'buy'|'sell'>('buy'),[notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,reload]=useState(0);
  const pending=useRef(false);
  useEffect(()=>{
@@ -59,7 +60,7 @@ export default function Lab({signed,signIn,local=false}:{signed:boolean;signIn:s
     <div><small>CONTRIBUTIONS</small><strong>{a?usd(a.deposits):'—'}</strong></div>
     <div><small>NET RESULT</small><strong className={net!=null?(net<0?'down':'up'):''}>{net!==null?(net>0?'+':'')+usd(net):'—'}</strong></div>
    </div>
-   <nav className="tabs" aria-label="Sections">{([['desk','Trade desk'],['academy','Academy'],['history','Activity'],['learn','Learn']] as const).map(([k,label])=><button key={k} data-on={tab===k} onClick={()=>setTab(k)}>{label}</button>)}</nav>
+   <nav className="tabs" aria-label="Sections">{([['desk','Trade desk'],['academy','Academy'],['history','Activity'],['profile','Profile'],['learn','Learn']] as const).map(([k,label])=><button key={k} data-on={tab===k} onClick={()=>setTab(k)}>{label}</button>)}</nav>
    {tab==='desk'&&<div className="grid">
     <section className="panel market"><div className="bar"><h2>{mode==='replay'?'Market replay':'Daily closes'}</h2>{mode==='replay'&&<button className="primary" disabled={busy||!a||a.day>=252} onClick={()=>act('next')}>Next session</button>}</div>
      {q?<><div className="symbols" aria-label="Watchlist">{active?.quotes.map(x=><button key={x.symbol} data-on={q.symbol===x.symbol} onClick={()=>setTicker(x.symbol)}>{x.symbol}</button>)}</div>
@@ -77,6 +78,7 @@ export default function Lab({signed,signIn,local=false}:{signed:boolean;signIn:s
    </div>}
    {tab==='history'&&<section className="panel"><h2>Practice activity</h2><p className="quiet">Contributions, simulated orders and bank activity are recorded separately.</p>{a?.log.length?<div className="tableWrap"><table><thead><tr><th>When</th><th>Event</th><th>Cash change</th><th>Cash balance</th></tr></thead><tbody>{a.log.map(x=><tr key={x.id}><td>{x.date}</td><td>{x.label}</td><td>{usd(x.amount)}</td><td>{usd(x.balance)}</td></tr>)}</tbody></table></div>:<p className="quiet">No activity yet. Your account starts with $500 in practice cash.</p>}</section>}
    {tab==='academy'&&<Academy onDesk={()=>setTab('desk')}/>}
+   {tab==='profile'&&<Profiles/>}
    {tab==='learn'&&<section className="lessonGrid">{lessons.map(([n,title,body])=><article className="panel" key={n}><p className="eyebrow">{n}</p><h2>{title}</h2><p className="quiet">{body}</p></article>)}</section>}
   </>}
   <footer>CHARAKK / PRACTICE LAB <span>Education only. No brokerage connection. No real money.</span></footer>
