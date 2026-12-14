@@ -16,13 +16,13 @@ Requires Node.js 24 and npm. From the repository root:
 npm ci
 npm run build
 npm test
-npm start
+CHARAKK_SIGNUPS=open npm start  # isolated local development only
 ```
 
 Open http://127.0.0.1:8095. Data is kept in a local SQLite file; do not commit it. The instance listens on loopback only.
 
 ## Later VM deployment
-Use an isolated Node 24 service account, persistent writable database directory, and a dedicated HTTPS reverse-proxy vhost pointing to loopback port 8095 (or another verified unused port). Set `PUBLIC_ORIGIN` to the exact HTTPS origin, and match `PORT`. Keep signup closed with `CHARAKK_SIGNUPS=closed` during staging; briefly open it when ready to test signup, then choose the release exposure intentionally. Configure an ingress rate limit for sign-up/login before public access. Back up the database using SQLite-aware backups. Test health, account separation, restart persistence, and HTTPS cookies before opening to others. Do not expose the Node port or the database file to the internet. This app has no email password reset; do not reuse a real account password.
+Use an isolated Node 24 service account, persistent writable database directory, and a dedicated HTTPS reverse-proxy vhost pointing to loopback port 8095 (or another verified unused port). Set `PUBLIC_ORIGIN` to the exact HTTPS origin, and match `PORT`. Signup defaults to closed. For a private pilot, explicitly set `CHARAKK_SIGNUPS=closed` and use [one-time enrollment](ops/ENROLL.md). Configure an ingress rate limit for sign-up/login before public access. Back up the database using SQLite-aware backups. Test health, account separation, restart persistence, and HTTPS cookies before opening to others. Do not expose the Node port or the database file to the internet. This app has no email password reset; do not reuse a real account password.
 
 ## Daily quote setup
 Set `CHARAKK_MARKET_ENABLED=true` only after confirming the intended display is permitted by your data provider agreement. Supply `ALPACA_DATA_KEY` and `ALPACA_DATA_SECRET` as server environment variables. Do not commit credentials. The adapter only requests stock bars, filters incomplete sessions, and shows their actual session date. It never calls broker order endpoints. The default is synthetic replay, not live data.
