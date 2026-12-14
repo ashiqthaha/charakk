@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-test('VM serves the app and saves isolated trading accounts across restarts',{timeout:30000},async()=>{
+test('VM serves the app and saves isolated trading accounts across restarts',{timeout:30000},async t=>{
  const dir=await mkdtemp(join(tmpdir(),'charakk-test-'));
  const env={...process.env,PORT:'0',CHARAKK_DB:join(dir,'db.sqlite'),CHARAKK_SIGNUPS:'open',CHARAKK_MARKET_ENABLED:'false'};
  let processHandle, origin;
@@ -28,8 +28,21 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   await start();
   assert.deepEqual(await (await get('/health')).json(),{ok:true,paperOnly:true});
   assert.equal((await get('/api/lab')).status,401);
+  for(const path of ['/signup','/login']){
+   assert.equal((await get(path)).headers.get('referrer-policy'),'same-origin');
+  }
+  for(const headers of [
+   {}, {origin:'null'}, {origin,'sec-fetch-site':'cross-site'},
+   {origin:'https://untrusted.example','x-forwarded-host':'untrusted.example','x-forwarded-proto':'https'}
+  ]){
+   const rejected=await fetch(origin+'/signup',{method:'POST',headers,body:new URLSearchParams()});
+   assert.equal(rejected.status,403);
+   assert.equal((await rejected.json()).error,'Same-origin requests only.');
+  }
   const a=await signup('player_a'),b=await signup('player_b');
-  assert.match(await (await get('/',a)).text(),/data-signed="1"/);
+  const home=await get('/',a);
+  assert.equal(home.headers.get('referrer-policy'),'same-origin');
+  assert.match(await home.text(),/data-signed="1"/);
   assert.ok((await get('/assets/client.js')).ok);
   const first=await (await get('/api/lab',a)).json();assert.equal(first.account.cash,50000);
   const funded=await (await action(a,'deposit')).json();assert.equal(funded.account.cash,55000);
@@ -88,6 +101,21 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   const restoredCourse=await (await get('/api/academy',a)).json();
   assert.equal(restoredCourse.mastered,1);assert.equal(restoredCourse.journal[0].title,'Wait before buying');
   assert.deepEqual((await board()).rows.map(x=>x.displayName),['Market Fern','Night Finch']);
+
+  await t.test('reviewing a locked mission keeps the journal separate and private',async()=>{
+   const before=await (await get('/api/lab',a)).json();
+   assert.equal(restoredCourse.journal.length,1);
+   const review={action:'journal',id:crypto.randomUUID(),kind:'review',title:'  <b>Risk</b> & reward  ',note:decision.reason};
+   const written=await academy(a,review);
+   assert.equal(written.status,200);
+   const journal=(await (await get('/api/academy',a)).json()).journal;
+   assert.equal(journal.length,2);
+   assert.equal(journal[0].title,review.title.trim());
+   assert.equal(journal[0].kind,'review');
+   assert.deepEqual((await (await get('/api/academy',b)).json()).journal,[]);
+   assert.deepEqual((await mission(a)).reveal,revealed.reveal);
+   assert.deepEqual((await (await get('/api/lab',a)).json()).account,before.account);
+  });
 
   const saved=await (await get('/api/lab',a)).json();assert.equal(saved.account.day,2);assert.equal(saved.account.positions[quote.symbol].units,500);
   const logout=await fetch(origin+'/logout',{method:'POST',headers:{origin,cookie:a},redirect:'manual'});assert.equal(logout.status,303);assert.equal((await get('/api/lab',a)).status,401);
