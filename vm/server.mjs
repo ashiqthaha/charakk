@@ -1,3 +1,4 @@
+import {ownerAccess} from './dist/access.mjs';
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes,createHash,scrypt,timingSafeEqual,randomUUID} from 'node:crypto';
@@ -13,6 +14,7 @@ const config=process.env, port=Number(config.PORT??8095);
 let origin=new URL(config.PUBLIC_ORIGIN??('http://127.0.0.1:'+port)).origin;
 const secure=origin.startsWith('https:');
 if(!secure&&origin!=='http://127.0.0.1:'+port)throw Error('Set an HTTPS PUBLIC_ORIGIN for non-local use.');
+const access=ownerAccess(config.CHARAKK_ACCESS_OWNER,origin,config.CHARAKK_SIGNUPS);
 const cookieName=secure?'__Host-charakk':'charakk-local',file=resolve(config.CHARAKK_DB??'data/charakk.sqlite');
 process.umask(0o077);
 mkdirSync(dirname(file),{recursive:true,mode:0o700});
@@ -91,10 +93,16 @@ async function show(a,mode){
 const server=createServer(async(req,res)=>{
  const pathname=new URL(req.url,origin).pathname,method=req.method;
  try{
+  if(method==='GET'&&pathname==='/health')return response(res,200,{ok:true,paperOnly:true});
+  const session=access?await access(req.headers['cf-access-jwt-assertion'],db):getSession(req);
+  if(access){
+   if(!session)return response(res,403,{error:'Access denied.'});
+   if(pathname==='/login'&&method==='GET')return move(res,'/');
+   if(['/login','/signup','/enroll'].includes(pathname))return response(res,403,{error:'Local authentication disabled.'});
+  }
   const asset=assets.get(pathname);
   if(method==='GET'&&asset)return response(res,200,asset[1],asset[0]);
-  if(method==='GET'&&pathname==='/health')return response(res,200,{ok:true,paperOnly:true});
-  const session=getSession(req);
+
   if(method==='GET'&&pathname==='/'){
    if(!session)return move(res,'/login');
    return html(res,'<main><form method="post" action="/logout"><button>Sign out</button></form></main><div id="root" data-signed="1"></div><script defer src="/assets/client.js"></script>');
@@ -114,6 +122,7 @@ const server=createServer(async(req,res)=>{
   }
   if(method==='POST'&&!sameSite(req))return response(res,403,{error:'Same-origin requests only.'});
   if(method==='POST'&&pathname==='/logout'){
+   if(access)return move(res,'/cdn-cgi/access/logout',cookie('',0));
    if(session)db.prepare('DELETE FROM sessions WHERE digest=?').run(session.digest);
    return move(res,'/login',cookie('',0));
   }
