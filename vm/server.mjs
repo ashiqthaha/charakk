@@ -8,6 +8,7 @@ import {apply,initial,replayQuotes} from '../lib/lab.ts';
 import {easternDay,market} from '../lib/market.ts';
 import {academyView,answer,blankAcademy,writeJournal} from '../lib/academy.ts';
 import {profileFields,worldRanking} from '../lib/profile.ts';
+import {missionView,todayKey,validateDecision} from '../lib/mission.ts';
 const config=process.env, port=Number(config.PORT??8095);
 let origin=new URL(config.PUBLIC_ORIGIN??('http://127.0.0.1:'+port)).origin;
 const secure=origin.startsWith('https:');
@@ -29,6 +30,11 @@ CREATE TABLE IF NOT EXISTS player_profile (
  CHECK (visible=0 OR display_key IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS player_world_rank ON player_profile(mastered DESC,first_pass DESC,display_key) WHERE visible=1 AND mastered>0;
+CREATE TABLE IF NOT EXISTS daily_decision (
+ owner TEXT NOT NULL REFERENCES users(id), day TEXT NOT NULL,
+ choice TEXT NOT NULL, reason TEXT NOT NULL,
+ PRIMARY KEY (owner,day)
+);
 CREATE TABLE IF NOT EXISTS academy_account (owner TEXT PRIMARY KEY REFERENCES users(id), saved TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS practice_account (owner TEXT NOT NULL REFERENCES users(id), mode TEXT NOT NULL CHECK(mode IN ('daily','replay')), rev INTEGER NOT NULL DEFAULT 0, saved TEXT NOT NULL, PRIMARY KEY(owner,mode));
 `);
@@ -126,6 +132,24 @@ const server=createServer(async(req,res)=>{
     db.prepare('INSERT INTO sessions(digest,owner,expires) VALUES(?,?,?)').run(dig(token),owner,Date.now()+ttl*1000);
     return move(res,'/',cookie(token,ttl));
    }finally{hashing--;}
+  }
+  if(pathname==='/api/mission'&&(method==='GET'||method==='POST')){
+   if(!session)return response(res,401,{error:'Sign in to save a daily decision.'});
+   const owner=session.owner;
+   let input;
+   if(method==='POST'){
+    if(!req.headers['content-type']?.startsWith('application/json'))return response(res,415,{error:'JSON required.'});
+    try{input=JSON.parse(await body(req,2500));}catch{return response(res,400,{error:'Invalid decision request.'});}
+   }
+   const day=todayKey();
+   const prior=db.prepare('SELECT choice,reason FROM daily_decision WHERE owner=? AND day=?').get(owner,day);
+   if(method==='GET')return response(res,200,missionView(day,prior));
+   if(prior)return response(res,200,missionView(day,prior));
+   let decision;
+   try{decision=validateDecision(day,input);}catch(e){return response(res,422,{error:e.message});}
+   db.prepare('INSERT OR IGNORE INTO daily_decision(owner,day,choice,reason) VALUES (?,?,?,?)').run(owner,day,decision.choice,decision.reason);
+   const saved=db.prepare('SELECT choice,reason FROM daily_decision WHERE owner=? AND day=?').get(owner,day);
+   return response(res,200,missionView(day,saved));
   }
   if(pathname==='/api/profile'&&(method==='GET'||method==='POST')){
    if(!session)return response(res,401,{error:'Sign in to edit your profile.'});

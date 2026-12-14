@@ -2,6 +2,7 @@
 An educational web app, not a brokerage or lender. No real money, deposits, securities orders, or payments.
 
 - Sign up with a username. The server saves each user’s practice accounts separately. Profiles start private. An opt-in nickname and Academy score can appear on the public world leaderboard at `/leaderboard`. No account identifiers, balances, trades or journals are included. A learner qualifies after mastering one mission; ranking uses mastery followed by first-try answers, and ties share ranks. Players can leave the board immediately in Profile.
+- **Today’s Mission:** scenario first, write a reason, lock one choice per UTC day, and reveal the hypothetical outcome and benchmark. Decisions persist privately and never place simulated or real orders. Six fictional scenarios rotate.
 - **Market replay:** synthetic quotes across 252 sessions; fractional buy/sell orders, holdings, and a ledger. Start with $500 virtual cash and add $50 once per session.
 - **Virtual bank:** borrow a fictional $100 in replay and repay any time with available practice cash. The debt accrues 0.2% per advanced session, rounded up to a cent. Borrowing does not increase net equity.
 - **Academy:** six interactive missions on contributions, position sizing, concentration, execution, leverage, and reviewing decisions. Tracks first-pass answers separately from mastery so retries are encouraged. Private, session-tagged plan/review notes help you learn from both trades and skipped trades.
