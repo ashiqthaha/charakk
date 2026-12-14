@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes,createHash,scrypt,timingSafeEqual,randomUUID} from 'node:crypto';
 import {promisify} from 'node:util';
-import {readFileSync,mkdirSync} from 'node:fs';
+import {readFileSync,mkdirSync,unlinkSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {apply,initial,replayQuotes} from '../lib/lab.ts';
 import {easternDay,market} from '../lib/market.ts';
@@ -49,9 +49,20 @@ function response(res,code,body,mime='application/json; charset=utf-8',extra={})
 }
 // Native form POSTs need the document origin for the exact-origin check.
 const html=(res,markup,status=200)=>response(res,status,'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Charakk · Paper trading lab</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assets/style.css">'+markup+'</html>','text/html; charset=utf-8',{'Referrer-Policy':'same-origin'});
-function login(res,err='',status=200,isSignup=false){
- const allow=config.CHARAKK_SIGNUPS!=='closed';
- html(res,`<main><header class="mast"><div class="brand"><span>C</span>Charakk</div><span class="pill">PAPER MONEY ONLY</span></header><div class="intro"><div><p class="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Start with $500 in virtual cash. No real money.</p></div></div><section class="panel signin"><h2>${isSignup?'Create a practice account':'Sign in'}</h2>${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${isSignup?'/signup':'/login'}"><label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24"><label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${isSignup?'Create practice account':'Sign in'}</button></p></form>${isSignup?'<a href="/login">Already have an account? Sign in</a>':allow?'<a href="/signup">Create practice account</a>':''}<p><a href="/leaderboard">World leaderboard</a></p></section></main>`,status);
+const allow=config.CHARAKK_SIGNUPS==='open';
+const enrollment=secure&&config.CHARAKK_SIGNUPS==='closed';
+function validCode(username,code){
+ if(!/^[A-Za-z0-9_-]{43}$/.test(code))return false;
+ try{
+  const {expires,digest}=JSON.parse(readFileSync(file+'.enroll','utf8'));
+  const remaining=expires-Date.now();
+  if(!Number.isSafeInteger(expires)||remaining<=0||remaining>600_000||typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest))return false;
+  return timingSafeEqual(Buffer.from(digest),Buffer.from(dig(JSON.stringify([expires,username,code]))));
+ }catch{return false;}
+}
+function login(res,err='',status=200,isSignup=false,enroll=false){
+ const codeField=enroll?'<label for="code">One-time enrollment code</label><input id="code" name="code" type="password" autocomplete="one-time-code" required maxlength="43">':'';
+ html(res,`<main><header class="mast"><div class="brand"><span>C</span>Charakk</div><span class="pill">PAPER MONEY ONLY</span></header><div class="intro"><div><p class="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Start with $500 in virtual cash. No real money.</p></div></div><section class="panel signin"><h2>${isSignup?'Create a practice account':'Sign in'}</h2>${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${enroll?'/enroll':isSignup?'/signup':'/login'}"><label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24">${codeField}<label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${isSignup?'Create practice account':'Sign in'}</button></p></form>${isSignup?'<a href="/login">Already have an account? Sign in</a>':allow?'<a href="/signup">Create practice account</a>':''}<p><a href="/leaderboard">World leaderboard</a></p></section></main>`,status);
 }
 function getSession(req){
  const token=(req.headers.cookie??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
@@ -95,23 +106,28 @@ const server=createServer(async(req,res)=>{
    const rows=db.prepare(worldRanking+'SELECT displayName,mastered,firstPass,rank FROM ranked ORDER BY rank, displayName COLLATE NOCASE, displayName LIMIT 50').all();
    return response(res,200,{rows,total:db.prepare('SELECT count(*) AS n FROM player_profile WHERE visible=1 AND mastered>0').get().n,missionTotal:academyView(blankAcademy()).missions.length});
   }
-  if((pathname==='/signup'||pathname==='/login')&&method==='GET'){
-   if(session)return move(res,'/');if(pathname==='/signup'&&config.CHARAKK_SIGNUPS==='closed')return move(res,'/login');
-   return login(res,'',200,pathname==='/signup');
+  const enroll=pathname==='/enroll';
+  if(enroll&&!enrollment)return response(res,404,{error:'Not found.'});
+  if((enroll||pathname==='/signup'||pathname==='/login')&&method==='GET'){
+   if(session)return move(res,'/');if(pathname==='/signup'&&!allow)return move(res,'/login');
+   return login(res,'',200,enroll||pathname==='/signup',enroll);
   }
   if(method==='POST'&&!sameSite(req))return response(res,403,{error:'Same-origin requests only.'});
   if(method==='POST'&&pathname==='/logout'){
    if(session)db.prepare('DELETE FROM sessions WHERE digest=?').run(session.digest);
    return move(res,'/login',cookie('',0));
   }
-  if(method==='POST'&&(pathname==='/signup'||pathname==='/login')){
-   const signup=pathname==='/signup';
-   if(signup&&config.CHARAKK_SIGNUPS==='closed')return login(res,'Signups are currently closed.',403,false);
+  if(method==='POST'&&(enroll||pathname==='/signup'||pathname==='/login')){
+   const signup=enroll||pathname==='/signup';
+   const denied=()=>login(res,'Enrollment unavailable. Check your details or request a new code.',403,true,true);
+   if(!enroll&&signup&&!allow)return login(res,'Signups are currently closed.',403,false);
    if(!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))return response(res,415,{error:'Invalid form.'});
    const f=new URLSearchParams(await body(req)),username=(f.get('username')??'').trim().toLowerCase(),password=f.get('password')??'';
-   if(!/^[a-z0-9_]{3,24}$/.test(username)||password.length<12||password.length>128)return login(res,'Use a valid username and a password of 12–128 characters.',400,signup);
+   if(!/^[a-z0-9_]{3,24}$/.test(username)||password.length<12||password.length>128)return login(res,'Use a valid username and a password of 12–128 characters.',400,signup,enroll);
    // Behind the local proxy all connections share the global cap. Configure ingress rate limiting before public use.
-   if(hashing>=4||!okAttempt('ip:'+req.socket.remoteAddress,120)||!okAttempt('user:'+username,12))return login(res,'Too many attempts. Try again later.',429,signup);
+   if(hashing>=4||!okAttempt('ip:'+req.socket.remoteAddress,120)||!okAttempt('user:'+username,12))return login(res,'Too many attempts. Try again later.',429,signup,enroll);
+   const code=f.get('code')??'';
+   if(enroll&&!validCode(username,code))return denied();
    hashing++;
    try{
     const record=db.prepare('SELECT id,salt,pass FROM users WHERE username=?').get(username);
@@ -119,10 +135,16 @@ const server=createServer(async(req,res)=>{
     const hash=await derive(password,salt,64,{N:32768,r:8,p:1,maxmem:64*1024*1024});
     let owner;
     if(signup){
+     if(enroll){
+      // Recheck expiry and revocation after scrypt. No await before
+      // consumption and the unique insert. Never replace a password.
+      if(record||!validCode(username,code))return denied();
+      try{unlinkSync(file+'.enroll');}catch{return denied();}
+     }
      if(record)return login(res,'This username is unavailable.',409,true);
      owner=randomUUID();
      const created=db.prepare('INSERT OR IGNORE INTO users(id,username,salt,pass) VALUES(?,?,?,?)').run(owner,username,salt,hash.toString('hex'));
-     if(created.changes!==1)return login(res,'This username is unavailable.',409,true);
+     if(created.changes!==1)return enroll?denied():login(res,'This username is unavailable.',409,true);
     }else{
      if(!record||!timingSafeEqual(hash,Buffer.from(record.pass,'hex')))return login(res,'Username or password not recognized.',401);
      owner=record.id;
