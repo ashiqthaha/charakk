@@ -41,7 +41,21 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   assert.equal((await (await action(a,'next')).json()).account.debt,10020);
   const other=await (await get('/api/lab',b)).json();assert.equal(other.account.cash,50000);assert.deepEqual(other.account.positions,{});
   const daily=await (await get('/api/lab?mode=daily',a)).json();assert.deepEqual(daily.quotes,[]);assert.equal(daily.account.cash,50000);
+  const academy=async(session,payload)=>fetch(origin+'/api/academy',{method:'POST',headers:{origin,cookie:session,'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const course=await (await get('/api/academy',a)).json();
+  assert.equal(course.missions.length,6);assert.equal('correct' in course.missions[0],false);
+  const tried=await (await academy(a,{action:'answer',mission:'cash-flow',choice:0})).json();
+  assert.equal(tried.mastered,0);assert.equal(tried.progress['cash-flow'].tries,1);
+  const learned=await (await academy(a,{action:'answer',mission:'cash-flow',choice:1})).json();
+  assert.equal(learned.mastered,1);assert.equal(learned.firstPass,0);assert.match(learned.progress['cash-flow'].why,/550/);
+  const note=await (await academy(a,{action:'journal',id:crypto.randomUUID(),kind:'plan',title:'Wait before buying',note:'Write a risk limit and wait one session.'})).json();
+  assert.equal(note.journal[0].day,2);
+  const otherCourse=await (await get('/api/academy',b)).json();
+  assert.equal(otherCourse.mastered,0);assert.deepEqual(otherCourse.journal,[]);
   await stop();await start();
+  const restoredCourse=await (await get('/api/academy',a)).json();
+  assert.equal(restoredCourse.mastered,1);assert.equal(restoredCourse.journal[0].title,'Wait before buying');
+
   const saved=await (await get('/api/lab',a)).json();assert.equal(saved.account.day,2);assert.equal(saved.account.positions[quote.symbol].units,500);
   const logout=await fetch(origin+'/logout',{method:'POST',headers:{origin,cookie:a},redirect:'manual'});assert.equal(logout.status,303);assert.equal((await get('/api/lab',a)).status,401);
  }finally{await stop();await rm(dir,{recursive:true,force:true});}

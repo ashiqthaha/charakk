@@ -6,6 +6,7 @@ import {readFileSync,mkdirSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {apply,initial,replayQuotes} from '../lib/lab.ts';
 import {easternDay,market} from '../lib/market.ts';
+import {academyView,answer,blankAcademy,writeJournal} from '../lib/academy.ts';
 const config=process.env, port=Number(config.PORT??8095);
 let origin=new URL(config.PUBLIC_ORIGIN??('http://127.0.0.1:'+port)).origin;
 const secure=origin.startsWith('https:');
@@ -18,6 +19,7 @@ db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=30
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, pass TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS academy_account (owner TEXT PRIMARY KEY REFERENCES users(id), saved TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS practice_account (owner TEXT NOT NULL REFERENCES users(id), mode TEXT NOT NULL CHECK(mode IN ('daily','replay')), rev INTEGER NOT NULL DEFAULT 0, saved TEXT NOT NULL, PRIMARY KEY(owner,mode));
 `);
 const dig=t=>createHash('sha256').update(t).digest('hex');
@@ -107,6 +109,29 @@ const server=createServer(async(req,res)=>{
     db.prepare('INSERT INTO sessions(digest,owner,expires) VALUES(?,?,?)').run(dig(token),owner,Date.now()+ttl*1000);
     return move(res,'/',cookie(token,ttl));
    }finally{hashing--;}
+  }
+  if(pathname==='/api/academy'&&(method==='GET'||method==='POST')){
+   if(!session)return response(res,401,{error:'Sign in to use Charakk Academy.'});
+   const owner=session.owner;
+   let input;
+   if(method==='POST'){
+    if(!req.headers['content-type']?.startsWith('application/json'))return response(res,415,{error:'JSON required.'});
+    try{input=JSON.parse(await body(req,3000));if(!input||typeof input.action!=='string')throw Error();}catch{return response(res,400,{error:'Invalid Academy action.'});}
+   }
+   const loaded=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(owner);
+   const state=loaded?JSON.parse(loaded.saved):blankAcademy();
+   if(method==='GET')return response(res,200,academyView(state));
+   let next;
+   try{
+    if(input.action==='answer')next=answer(state,input.mission,input.choice);
+    else if(input.action==='journal'){
+     const replay=db.prepare("SELECT saved FROM practice_account WHERE owner=? AND mode='replay'").get(owner);
+     const day=replay?JSON.parse(replay.saved).day:1;
+     next=writeJournal(state,input,day);
+    }else throw Error('Unknown Academy action.');
+   }catch(e){return response(res,422,{error:e.message});}
+   if(next!==state)db.prepare('INSERT INTO academy_account(owner,saved) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET saved=excluded.saved').run(owner,JSON.stringify(next));
+   return response(res,200,academyView(next));
   }
   if(pathname==='/api/lab'&&(method==='GET'||method==='POST')){
    if(!session)return response(res,401,{error:'Sign in to use the practice account.'});
