@@ -28,8 +28,21 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   await start();
   assert.deepEqual(await (await get('/health')).json(),{ok:true,paperOnly:true});
   assert.equal((await get('/api/lab')).status,401);
+  for(const path of ['/signup','/login']){
+   assert.equal((await get(path)).headers.get('referrer-policy'),'same-origin');
+  }
+  for(const headers of [
+   {}, {origin:'null'}, {origin,'sec-fetch-site':'cross-site'},
+   {origin:'https://untrusted.example','x-forwarded-host':'untrusted.example','x-forwarded-proto':'https'}
+  ]){
+   const rejected=await fetch(origin+'/signup',{method:'POST',headers,body:new URLSearchParams()});
+   assert.equal(rejected.status,403);
+   assert.equal((await rejected.json()).error,'Same-origin requests only.');
+  }
   const a=await signup('player_a'),b=await signup('player_b');
-  assert.match(await (await get('/',a)).text(),/data-signed="1"/);
+  const home=await get('/',a);
+  assert.equal(home.headers.get('referrer-policy'),'same-origin');
+  assert.match(await home.text(),/data-signed="1"/);
   assert.ok((await get('/assets/client.js')).ok);
   const first=await (await get('/api/lab',a)).json();assert.equal(first.account.cash,50000);
   const funded=await (await action(a,'deposit')).json();assert.equal(funded.account.cash,55000);
