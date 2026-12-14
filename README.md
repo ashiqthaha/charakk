@@ -1,2 +1,25 @@
-# charakk
-Paper-trading practice, market replay, and a virtual bank. No real money.
+# Charakk — Paper Trading Lab
+An educational web app, not a brokerage or lender. No real money, deposits, securities orders, or payments.
+
+- Sign up with a username. The server saves each user’s practice accounts separately.
+- **Market replay:** synthetic quotes across 252 sessions; fractional buy/sell orders, holdings, and a ledger. Start with $500 virtual cash and add $50 once per session.
+- **Virtual bank:** borrow a fictional $100 in replay and repay any time with available practice cash. The debt accrues 0.2% per advanced session, rounded up to a cent. Borrowing does not increase net equity.
+- **Daily closes:** separate account, optional Alpaca completed U.S. bars, not intraday quotes. With no configured feed, this mode refuses price-dependent orders. Fees, slippage, dividends and corporate actions are not modeled.
+
+## Run on a development machine
+Requires Node.js 24 and npm. From the repository root:
+
+```sh
+npm ci
+npm run build
+npm test
+npm start
+```
+
+Open http://127.0.0.1:8095. Data is kept in a local SQLite file; do not commit it. The instance listens on loopback only.
+
+## Later VM deployment
+Use an isolated Node 24 service account, persistent writable database directory, and a dedicated HTTPS reverse-proxy vhost pointing to loopback port 8095 (or another verified unused port). Set `PUBLIC_ORIGIN` to the exact HTTPS origin, and match `PORT`. Keep signup closed with `CHARAKK_SIGNUPS=closed` during staging; briefly open it when ready to test signup, then choose the release exposure intentionally. Configure an ingress rate limit for sign-up/login before public access. Back up the database using SQLite-aware backups. Test health, account separation, restart persistence, and HTTPS cookies before opening to others. Do not expose the Node port or the database file to the internet. This app has no email password reset; do not reuse a real account password.
+
+## Daily quote setup
+Set `CHARAKK_MARKET_ENABLED=true` only after confirming the intended display is permitted by your data provider agreement. Supply `ALPACA_DATA_KEY` and `ALPACA_DATA_SECRET` as server environment variables. Do not commit credentials. The adapter only requests stock bars, filters incomplete sessions, and shows their actual session date. It never calls broker order endpoints. The default is synthetic replay, not live data.

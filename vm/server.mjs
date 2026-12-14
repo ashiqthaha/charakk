@@ -1,0 +1,131 @@
+import {createServer} from 'node:http';
+import {DatabaseSync} from 'node:sqlite';
+import {randomBytes,createHash,scrypt,timingSafeEqual,randomUUID} from 'node:crypto';
+import {promisify} from 'node:util';
+import {readFileSync,mkdirSync} from 'node:fs';
+import {dirname,resolve} from 'node:path';
+import {apply,initial,replayQuotes} from '../lib/lab.ts';
+import {easternDay,market} from '../lib/market.ts';
+const config=process.env, port=Number(config.PORT??8095);
+let origin=new URL(config.PUBLIC_ORIGIN??('http://127.0.0.1:'+port)).origin;
+const secure=origin.startsWith('https:');
+if(!secure&&origin!=='http://127.0.0.1:'+port)throw Error('Set an HTTPS PUBLIC_ORIGIN for non-local use.');
+const cookieName=secure?'__Host-charakk':'charakk-local',file=resolve(config.CHARAKK_DB??'data/charakk.sqlite');
+process.umask(0o077);
+mkdirSync(dirname(file),{recursive:true,mode:0o700});
+const db=new DatabaseSync(file);
+db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;');
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, pass TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS practice_account (owner TEXT NOT NULL REFERENCES users(id), mode TEXT NOT NULL CHECK(mode IN ('daily','replay')), rev INTEGER NOT NULL DEFAULT 0, saved TEXT NOT NULL, PRIMARY KEY(owner,mode));
+`);
+const dig=t=>createHash('sha256').update(t).digest('hex');
+const derive=promisify(scrypt), dummy=randomBytes(16).toString('hex');
+const ttl=7*86400, windowMs=15*60000;
+const attempts=new Map();let hashing=0;
+const assets=new Map([['/assets/client.js',['text/javascript; charset=utf-8','client.js']],['/assets/style.css',['text/css; charset=utf-8','style.css']],['/favicon.svg',['image/svg+xml','favicon.svg']]].map(([url,[mime,path]])=>[url,[mime,readFileSync(new URL('./dist/'+path,import.meta.url))]]));
+function response(res,code,body,mime='application/json; charset=utf-8',extra={}){
+ res.writeHead(code,{'Content-Type':mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; connect-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",...extra});
+ res.end(mime.startsWith('application/json')?JSON.stringify(body):body);
+}
+const html=(res,markup,status=200)=>response(res,status,'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Charakk · Paper trading lab</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assets/style.css">'+markup+'</html>','text/html; charset=utf-8');
+function login(res,err='',status=200,isSignup=false){
+ const allow=config.CHARAKK_SIGNUPS!=='closed';
+ html(res,`<main><header class="mast"><div class="brand"><span>C</span>Charakk</div><span class="pill">PAPER MONEY ONLY</span></header><div class="intro"><div><p class="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Start with $500 in virtual cash. No real money.</p></div></div><section class="panel signin"><h2>${isSignup?'Create a practice account':'Sign in'}</h2>${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${isSignup?'/signup':'/login'}"><label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24"><label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${isSignup?'Create practice account':'Sign in'}</button></p></form>${isSignup?'<a href="/login">Already have an account? Sign in</a>':allow?'<a href="/signup">Create practice account</a>':''}</section></main>`,status);
+}
+function getSession(req){
+ const token=(req.headers.cookie??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
+ if(!token||!(/^[a-f0-9]{64}$/).test(token))return null;
+ const digest=dig(token), row=db.prepare('SELECT owner FROM sessions WHERE digest=? AND expires>?').get(digest,Date.now());
+ return row?{digest,owner:row.owner}:null;
+}
+function move(res,path,cookie){res.writeHead(303,{'Location':path,'Cache-Control':'no-store',...(cookie?{'Set-Cookie':cookie}:{})});res.end();}
+function cookie(token,seconds){return cookieName+'='+token+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+seconds+(secure?'; Secure':'');}
+async function body(req,max=4096){
+ const chunks=[];let size=0;
+ for await(const b of req){size+=b.length;if(size>max)throw Error('oversize');chunks.push(b);}
+ return Buffer.concat(chunks).toString();
+}
+function okAttempt(key,max){
+ const now=Date.now(),old=attempts.get(key);
+ if(old&&old.until>now){if(old.n>=max)return false;old.n++;return true;}
+ if(attempts.size>=5000)for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);
+ if(attempts.size>=5000&&!old)return false;
+ attempts.set(key,{n:1,until:now+windowMs});return true;
+}
+function sameSite(req){return req.headers.origin===origin&&req.headers['sec-fetch-site']!=='cross-site';}
+async function show(a,mode){
+ return {account:a,mode,today:easternDay(),...(mode==='replay'?{quotes:replayQuotes(a.day),status:'Synthetic prices · market replay · not live'}:await market(config))};
+}
+const server=createServer(async(req,res)=>{
+ const pathname=new URL(req.url,origin).pathname,method=req.method;
+ try{
+  const asset=assets.get(pathname);
+  if(method==='GET'&&asset)return response(res,200,asset[1],asset[0]);
+  if(method==='GET'&&pathname==='/health')return response(res,200,{ok:true,paperOnly:true});
+  const session=getSession(req);
+  if(method==='GET'&&pathname==='/'){
+   if(!session)return move(res,'/login');
+   return html(res,'<main><form method="post" action="/logout"><button>Sign out</button></form></main><div id="root" data-signed="1"></div><script defer src="/assets/client.js"></script>');
+  }
+  if((pathname==='/signup'||pathname==='/login')&&method==='GET'){
+   if(session)return move(res,'/');if(pathname==='/signup'&&config.CHARAKK_SIGNUPS==='closed')return move(res,'/login');
+   return login(res,'',200,pathname==='/signup');
+  }
+  if(method==='POST'&&!sameSite(req))return response(res,403,{error:'Same-origin requests only.'});
+  if(method==='POST'&&pathname==='/logout'){
+   if(session)db.prepare('DELETE FROM sessions WHERE digest=?').run(session.digest);
+   return move(res,'/login',cookie('',0));
+  }
+  if(method==='POST'&&(pathname==='/signup'||pathname==='/login')){
+   const signup=pathname==='/signup';
+   if(signup&&config.CHARAKK_SIGNUPS==='closed')return login(res,'Signups are currently closed.',403,false);
+   if(!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))return response(res,415,{error:'Invalid form.'});
+   const f=new URLSearchParams(await body(req)),username=(f.get('username')??'').trim().toLowerCase(),password=f.get('password')??'';
+   if(!/^[a-z0-9_]{3,24}$/.test(username)||password.length<12||password.length>128)return login(res,'Use a valid username and a password of 12–128 characters.',400,signup);
+   // Behind the local proxy all connections share the global cap. Configure ingress rate limiting before public use.
+   if(hashing>=4||!okAttempt('ip:'+req.socket.remoteAddress,120)||!okAttempt('user:'+username,12))return login(res,'Too many attempts. Try again later.',429,signup);
+   hashing++;
+   try{
+    const record=db.prepare('SELECT id,salt,pass FROM users WHERE username=?').get(username);
+    const salt=signup?randomBytes(16).toString('hex'):(record?.salt??dummy);
+    const hash=await derive(password,salt,64,{N:32768,r:8,p:1,maxmem:64*1024*1024});
+    let owner;
+    if(signup){
+     if(record)return login(res,'This username is unavailable.',409,true);
+     owner=randomUUID();
+     const created=db.prepare('INSERT OR IGNORE INTO users(id,username,salt,pass) VALUES(?,?,?,?)').run(owner,username,salt,hash.toString('hex'));
+     if(created.changes!==1)return login(res,'This username is unavailable.',409,true);
+    }else{
+     if(!record||!timingSafeEqual(hash,Buffer.from(record.pass,'hex')))return login(res,'Username or password not recognized.',401);
+     owner=record.id;
+    }
+    db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
+    if(session)db.prepare('DELETE FROM sessions WHERE digest=?').run(session.digest);
+    const token=randomBytes(32).toString('hex');
+    db.prepare('INSERT INTO sessions(digest,owner,expires) VALUES(?,?,?)').run(dig(token),owner,Date.now()+ttl*1000);
+    return move(res,'/',cookie(token,ttl));
+   }finally{hashing--;}
+  }
+  if(pathname==='/api/lab'&&(method==='GET'||method==='POST')){
+   if(!session)return response(res,401,{error:'Sign in to use the practice account.'});
+   const mode=new URL(req.url,origin).searchParams.get('mode')==='daily'?'daily':'replay',owner=session.owner;
+   const row=db.prepare('SELECT rev,saved FROM practice_account WHERE owner=? AND mode=?').get(owner,mode);
+   const v=await show(row?JSON.parse(row.saved):initial(),mode);
+   if(method==='GET')return response(res,200,v);
+   if(!req.headers['content-type']?.startsWith('application/json'))return response(res,415,{error:'JSON required.'});
+   let input;try{input=JSON.parse(await body(req,1500));if(!input||typeof input.kind!=='string'||typeof input.id!=='string'||!(/^[0-9a-f-]{36}$/i).test(input.id))throw Error();}catch{return response(res,400,{error:'Invalid practice action.'});}
+   let next;try{next=apply(v.account,mode,input,v.quotes,v.today);}catch(e){return response(res,422,{error:e.message});}
+   if(next===v.account)return response(res,200,v);
+   const saved=row
+    ?db.prepare('UPDATE practice_account SET saved=?,rev=rev+1 WHERE owner=? AND mode=? AND rev=?').run(JSON.stringify(next),owner,mode,row.rev)
+    :db.prepare('INSERT OR IGNORE INTO practice_account(owner,mode,saved) VALUES(?,?,?)').run(owner,mode,JSON.stringify(next));
+   if(saved.changes!==1)return response(res,409,{error:'Account changed in another tab. Refresh and review before retrying.'});
+   return response(res,200,await show(next,mode));
+  }
+  return response(res,404,{error:'Not found.'});
+ }catch{if(!res.headersSent)return response(res,500,{error:'Could not complete that action. Refresh before retrying.'});res.end();}
+});
+server.requestTimeout=15000;server.headersTimeout=10000;server.listen(port,'127.0.0.1',()=>{const bound=server.address().port;if(port===0&&!config.PUBLIC_ORIGIN)origin='http://127.0.0.1:'+bound;console.log('Charakk paper lab listening on loopback port '+bound);});
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{server.close(()=>{db.close();process.exit(0);});server.closeIdleConnections();});

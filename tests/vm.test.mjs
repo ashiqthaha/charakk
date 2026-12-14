@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+test('VM serves the app and saves isolated trading accounts across restarts',{timeout:30000},async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'charakk-test-'));
+ const env={...process.env,PORT:'0',CHARAKK_DB:join(dir,'db.sqlite'),CHARAKK_SIGNUPS:'open',CHARAKK_MARKET_ENABLED:'false'};
+ let processHandle, origin;
+ async function start(){
+  processHandle=spawn(process.execPath,['vm/server.mjs'],{env,stdio:['ignore','pipe','pipe']});
+  await new Promise((resolve,reject)=>{
+   processHandle.once('exit',c=>reject(new Error('Server exited '+c)));
+   processHandle.stdout.on('data',b=>{const m=String(b).match(/port (\d+)/);if(m){origin='http://127.0.0.1:'+m[1];resolve();}});
+  });
+ }
+ async function stop(){if(processHandle&&processHandle.exitCode===null){const done=once(processHandle,'exit');processHandle.kill('SIGTERM');await done;}}
+ const get=(p,session)=>fetch(origin+p,{redirect:'manual',headers:session?{cookie:session}:{}});
+ async function signup(username){
+  const r=await fetch(origin+'/signup',{method:'POST',headers:{origin},body:new URLSearchParams({username,password:'a separate practice password!'}),redirect:'manual'});
+  assert.equal(r.status,303);
+  return r.headers.get('set-cookie').split(';')[0];
+ }
+ const action=(session,kind,extra={})=>fetch(origin+'/api/lab',{method:'POST',headers:{origin,cookie:session,'Content-Type':'application/json'},body:JSON.stringify({kind,id:crypto.randomUUID(),...extra})});
+ try{
+  await start();
+  assert.deepEqual(await (await get('/health')).json(),{ok:true,paperOnly:true});
+  assert.equal((await get('/api/lab')).status,401);
+  const a=await signup('player_a'),b=await signup('player_b');
+  assert.match(await (await get('/',a)).text(),/data-signed="1"/);
+  assert.ok((await get('/assets/client.js')).ok);
+  const first=await (await get('/api/lab',a)).json();assert.equal(first.account.cash,50000);
+  const funded=await (await action(a,'deposit')).json();assert.equal(funded.account.cash,55000);
+  assert.equal((await action(a,'deposit')).status,422);
+  const quote=funded.quotes[0];
+  const order=await (await action(a,'buy',{symbol:quote.symbol,quoteCents:quote.cents,quantity:'0.5'})).json();
+  assert.equal(order.account.positions[quote.symbol].units,500);
+  assert.equal((await (await action(a,'borrow')).json()).account.debt,10000);
+  assert.equal((await (await action(a,'next')).json()).account.debt,10020);
+  const other=await (await get('/api/lab',b)).json();assert.equal(other.account.cash,50000);assert.deepEqual(other.account.positions,{});
+  const daily=await (await get('/api/lab?mode=daily',a)).json();assert.deepEqual(daily.quotes,[]);assert.equal(daily.account.cash,50000);
+  await stop();await start();
+  const saved=await (await get('/api/lab',a)).json();assert.equal(saved.account.day,2);assert.equal(saved.account.positions[quote.symbol].units,500);
+  const logout=await fetch(origin+'/logout',{method:'POST',headers:{origin,cookie:a},redirect:'manual'});assert.equal(logout.status,303);assert.equal((await get('/api/lab',a)).status,401);
+ }finally{await stop();await rm(dir,{recursive:true,force:true});}
+});

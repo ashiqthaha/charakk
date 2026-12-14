@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {apply,initial,replayQuotes} from '../lib/lab.ts';
+import {easternDay,market} from '../lib/market.ts';
+const day='2026-12-14';
+function run(a,kind,extra={},id=crypto.randomUUID(),mode='replay',quotes=replayQuotes(a.day)) {return apply(a,mode,{kind,id,...extra},quotes,day);}
+test('virtual contribution is separate from returns and can only be made once a session',()=>{
+ const a=run(initial(),'deposit',{},'one');
+ assert.equal(a.cash,55000);assert.equal(a.deposits,55000);
+ assert.equal(run(a,'deposit',{},'one'),a);
+ assert.throws(()=>run(a,'deposit'),/already/);
+ const b=run(run(a,'next'),'deposit');assert.equal(b.cash,60000);
+});
+test('fractional trades and basis, plus cash and short limits',()=>{
+ const a=initial(), q=replayQuotes(1)[0], order={symbol:q.symbol,quantity:'0.5',quoteCents:q.cents};
+ const b=run(a,'buy',order);assert.equal(b.positions[q.symbol].units,500);assert.equal(b.cash,50000-Math.ceil(q.cents/2));
+ const c=run(b,'sell',order);assert.equal(c.cash,50000-Math.ceil(q.cents/2)+Math.floor(q.cents/2));assert.equal(Object.keys(c.positions).length,0);
+ assert.throws(()=>run(a,'sell',order),/own/);
+ assert.throws(()=>run(a,'buy',{...order,quantity:'10000'}),/enough/);
+ assert.throws(()=>run(a,'buy',{...order,quoteCents:1}),/changed/);
+ assert.throws(()=>run(a,'buy',{...order,quantity:'0.0001'}),/decimals/);
+});
+test('loan principal is not profit; interest accrues only in replay and repayment is recorded',()=>{
+ const b=run(initial(),'borrow');
+ assert.equal(b.cash-b.debt-b.deposits,0);
+ assert.throws(()=>run(b,'borrow'),/Repay/);
+ const c=run(b,'next');
+ assert.equal(c.debt,10020);assert.equal(c.cash-c.debt-c.deposits,-20);
+ const d=run(c,'repay');assert.equal(d.debt,0);assert.equal(d.cash,49980);
+ assert.throws(()=>run(d,'borrow',{},'abc','daily',[]),/replay only/);
+});
+test('daily mode does not trade a missing quote or advance a fictional clock',async()=>{
+ assert.throws(()=>run(initial(),'buy',{symbol:'AAPL',quantity:'1',quoteCents:1},'abc','daily',[]),/available/);
+ assert.throws(()=>run(initial(),'next',{},'abc','daily',[]),/final/);
+ assert.equal(easternDay(new Date('2026-12-14T03:00:00Z')),'2026-12-13');
+ assert.deepEqual((await market({})).quotes,[]);
+});
+test('licensed feed integration consumes completed and not stale quote bars',async()=>{
+ const f=globalThis.fetch;
+ let fetched=false;
+ globalThis.fetch=async url=>{
+  assert.match(String(url),/data.alpaca.markets\/v2\/stocks\/bars/);fetched=true;
+  return new Response(JSON.stringify({bars:{SPY:[{t:new Date(Date.now()-2*864e5).toISOString(),c:500},{t:new Date(Date.now()+2*864e5).toISOString(),c:999}],QQQ:[{t:new Date(Date.now()-9*864e5).toISOString(),c:450}]}}));
+ };
+ try {const m=await market({CHARAKK_MARKET_ENABLED:'true',ALPACA_DATA_KEY:'test',ALPACA_DATA_SECRET:'test'});assert.ok(fetched);assert.deepEqual(m.quotes.map(x=>[x.symbol,x.cents]),[['SPY',50000]]);}finally{globalThis.fetch=f;}
+});
+test('account key isolates users and modes and version check rejects stale writes',async()=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const {readFileSync}=await import('node:fs');
+ const db=new DatabaseSync(':memory:');
+ db.exec(readFileSync(new URL('../drizzle/0000_charakk.sql',import.meta.url),'utf8'));
+ const create=db.prepare('INSERT OR IGNORE INTO practice_account(owner,mode,saved) VALUES(?,?,?)');
+ create.run('person-a','replay','original');create.run('person-b','replay','other');create.run('person-a','daily','daily');
+ const save=db.prepare('UPDATE practice_account SET saved=?,rev=rev+1 WHERE owner=? AND mode=? AND rev=?');
+ assert.equal(save.run('updated','person-a','replay',0).changes,1);
+ assert.equal(save.run('stale','person-a','replay',0).changes,0);
+ assert.deepEqual(db.prepare('SELECT saved FROM practice_account ORDER BY owner,mode').all().map(x=>x.saved),['daily','updated','other']);
+ db.close();
+});
