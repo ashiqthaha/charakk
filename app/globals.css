@@ -17,3 +17,45 @@
 .sizing strong{color:#f4ce79}
 .sizingError{color:var(--warn)}
 .sizing .quiet{margin:.6rem 0 .8rem}
+
+/* Signed-in practice workspace */
+body>main:has(+ #root[data-signed="1"]){position:relative;padding:0}
+body>main:has(+ #root[data-signed="1"])>form{position:absolute;top:.6rem;right:1rem}
+body>main:has(+ #root[data-signed="1"]) button{background:transparent;font-size:.875rem;padding:.3rem .65rem}
+.practice{padding-top:.6rem}
+.practice .mast{justify-content:flex-start;min-height:54px;padding:0 0 .55rem;gap:.8rem}
+.practice .pill{font-size:.78rem;letter-spacing:.03em;padding:.2rem .5rem}
+.practiceNav{margin:.65rem 0 0}
+.practiceNav .extras{flex-basis:100%;margin:0}
+.practice summary{cursor:pointer;min-height:44px;padding:.7rem 0;color:var(--muted);font-size:.9rem}
+.accountSummary[open]{margin-bottom:1rem}
+.practice .symbols{margin:0 0 .8rem}
+.practice .market,.practice .rail{min-width:0}
+.candles{margin:.65rem 0 0}
+.candles figcaption{color:var(--accent);font-size:.86rem;font-weight:600;margin-bottom:.45rem}
+.candles svg{display:block;width:100%;background:#101c18;border:1px solid var(--line);border-radius:.7rem}
+.candles details{font-size:.88rem;color:var(--muted)}
+.candles table{font-variant-numeric:tabular-nums}
+.deskActions{display:flex;gap:.5rem}
+.deskActions button{flex:1}
+.jumpOrder{display:none}
+.holdings{margin-top:.7rem;border-top:1px solid var(--line)}
+@media(max-width:700px){
+ .practice{padding-inline:.7rem}
+ .practiceNav{gap:.28rem}
+ .practiceNav button{flex:auto;font-size:.9rem;padding:.45rem .3rem}
+ .practice .market{padding:.8rem .7rem .2rem}
+ .practice .symbols{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.22rem}
+ .practice .symbols button{font-size:.82rem;padding:.2rem 0}
+ .practice .quote{align-items:center;gap:.5rem}
+ .practice .quote h3 small{display:block;font-size:.92rem}
+ .practice .quote p{font-size:.8rem;margin:0}
+ .practice .quote strong{font-size:1.6rem}
+ .candles td,.candles th{padding:.42rem .12rem;font-size:.76rem}
+ .jumpOrder{display:block}
+ #qty{scroll-margin-block:9rem}
+}
+@media(min-width:701px){
+ .candles svg{max-height:306px}
+ .deskActions button{flex:none;margin-left:auto}
+}
