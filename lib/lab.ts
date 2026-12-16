@@ -7,10 +7,11 @@ export type Account = { cash:number; deposits:number; debt:number; interest:numb
 export const initial = ():Account => ({cash:50000,deposits:50000,debt:0,interest:0,day:1,positions:{},log:[],ids:[],realized:0,lastDeposit:''});
 export const limit=252;
 const replayKeys=Object.keys(replaySymbols);
+export const replayStart:Record<string,number>={JOLT:8875,LUMA:14245,ROOT:3840,BOND:5200,WIDE:10100};
 export function replayQuotes(day:number):Quote[] {
  return replayKeys.map((symbol,i)=>{
   const history=[];
-  let p=[8875,14245,3840,5200,10100][i];
+  let p=replayStart[symbol];
   for(let k=1;k<=day;k++){
    const noise=Math.sin(k*(1.73+i*.11)+i*2.31)*[.028,.019,.013,.008,.011][i];
    const phase=k>=9&&k<=13?-.018:k>=29&&k<=31?.021:Math.cos(k*.36+i)*.004;
