@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {Account,Quote,Mode,Action} from '../lib/lab';
 import Imported from './imported';
+import HistoryChart from './history';
 import Live from './live';
 import Ticket from './ticket';
 import {replayStart} from '../lib/lab';
@@ -23,9 +24,9 @@ const lessons=[
  ['03','See what borrowing costs','The virtual bank charges 0.2% of the remaining loan each replay session, rounded up to a cent. Debt lowers your equity even if positions rise. No borrowing in Daily closes.'],
  ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
 ];
-export default function Lab({signed,signIn,local=false,iex=false}:{iex?:boolean;signed:boolean;signIn:string;local?:boolean}){
- const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<'mission'|'live'|'import'|'desk'|'history'|'academy'|'learn'|'profile'>('desk'),[view,setView]=useState<View|null>(null);
- const desk=tab==='desk'||tab==='import'||tab==='live';
+export default function Lab({signed,signIn,local=false,iex=false,history=false}:{history?:boolean;iex?:boolean;signed:boolean;signIn:string;local?:boolean}){
+ const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<'mission'|'us'|'live'|'import'|'desk'|'history'|'academy'|'learn'|'profile'>('desk'),[view,setView]=useState<View|null>(null);
+ const desk=tab==='desk'||tab==='import'||tab==='live'||tab==='us';
  const [more,setMore]=useState(false);
  const [ticker,setTicker]=useState(''),[notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,reload]=useState(0);
  const pending=useRef(false);
@@ -55,8 +56,9 @@ export default function Lab({signed,signIn,local=false,iex=false}:{iex?:boolean;
    setView(d);setNotice(d.account.log[0]?.label??'Saved');return true;
   }catch(e){setError((e as Error).message||'Could not save.');return false;}finally{pending.current=false;setBusy(false);}
  }
- return <main className="practice">
+ return <main className="practice" data-market={desk}>
   <header className="brokerHead"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path fill="none" stroke="currentColor" strokeWidth="3" d="M3 11v9M10 3v15M17 1v10"/></svg>Charakk <span>PAPER ONLY</span></header>
+  {signed&&local&&<form className="exitDesk" method="post" action="/logout"><button>Sign out</button></form>}
   {!signed?<section className="panel signin"><h2>Open a practice account</h2><p>Start with $500 in virtual cash. Sign in to keep your trades and balances across devices.</p><a href={signIn} target="_top" className="primary">{local?'Open account or sign in':'Sign in with ChatGPT'}</a></section>:<>
    <nav className="deskNav" aria-label="Sections">
     <button aria-pressed={desk} onClick={()=>{setTab('desk');setMore(false)}}>Markets</button>
@@ -67,10 +69,12 @@ export default function Lab({signed,signIn,local=false,iex=false}:{iex?:boolean;
    </nav>
    {desk&&<div className="sourceBar" role="group" aria-label="Chart source">
     <button disabled={busy} aria-pressed={tab==='desk'} onClick={()=>setTab('desk')}>{mode==='replay'?'Simulator':'Daily closes'}</button>
-    <button disabled={busy} aria-pressed={tab==='import'} onClick={()=>setTab('import')}>Historical CSV</button>
+    {history&&<button disabled={busy} aria-pressed={tab==='us'} onClick={()=>setTab('us')}>US history</button>}
+    <button disabled={busy} aria-pressed={tab==='import'} onClick={()=>setTab('import')}>CSV replay</button>
     <button disabled={!iex||busy} aria-pressed={tab==='live'} onClick={()=>setTab('live')}>{iex?'Live market':'Live market · Off'}</button>
    </div>}
    {tab==='import'&&<Imported/>}
+   {history&&tab==='us'&&<HistoryChart/>}
    {iex&&tab==='live'&&<Live/>}
    {(tab==='desk'||tab==='history')&&<>
     {(error||notice)&&<p className={error?'alert error':'alert'} role={error?'alert':'status'}>{error||notice}</p>}

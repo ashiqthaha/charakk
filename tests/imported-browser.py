@@ -35,7 +35,7 @@ with sync_playwright() as pw:
         fit()
         requests=[]
         a.on("request",lambda req:requests.append(req.url))
-        click('Historical CSV');fit()
+        click('CSV replay');fit()
         assert not a.locator('.candles,.rail,#qty').count()
         csv='symbol,date,open,high,low,close,volume\nFIX.TST,2020-01-02,10,10,10,10,42\nFIX.TST,2020-01-06,11,88888,7,8,12345'
         def load(text):
@@ -57,7 +57,7 @@ with sync_playwright() as pw:
         click('Restart');assert '88888' not in a.locator('.imported').inner_html()
         click('Clear file');load(csv);a.wait_for_selector('.candles svg')
         click('Simulator');assert 'Simulated' in a.locator('.candles').inner_text()
-        click('Historical CSV');assert a.locator('#bars').count()==1
+        click('CSV replay');assert a.locator('#bars').count()==1
         click('Simulator');fit()
         assert requests==[],requests
         print(width,'PASS isolated synthetic CSV, invalid bars, no lookahead, clear, no requests')

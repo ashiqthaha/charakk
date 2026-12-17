@@ -100,3 +100,46 @@ export function privateIex(env:IexSettings,verifiedOwnerMode:boolean){
   };
  };
 }
+
+// Fixed private research window. Never expose a general proxy or persist vendor data.
+type HistoryBar={symbol:string;timestamp:string;open:number;high:number;low:number;close:number;volume:number;is_gap:boolean};
+export function privateHistory(){
+ let next=0;
+ const cache=new Map<string,{expires:number;value:Awaited<ReturnType<typeof load>>}>();
+ async function load(symbol:string,now:number){
+  const today=easternDay(new Date(now));
+  const start=new Date(Date.parse(today)-50*86400000).toISOString().slice(0,10);
+  const end=new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
+  const query=new URLSearchParams({start,end,format:'json'});
+  const response=await fetch('https://getmarkethistory.com/api/v1/bars/stocks/us/'+symbol+'/1d?'+query,{
+   redirect:'error',signal:AbortSignal.timeout(10000)
+  });
+  if(response.status===429)throw Error('Cooldown');
+  if(!response.ok)throw Error('Unavailable');
+  const result=await response.json();
+  if(!Array.isArray(result.bars)||!result.bars.length||result.bars.length>50||result.next_cursor)throw Error('Incomplete window');
+  let prior='';
+  const bars=result.bars.map((row:HistoryBar)=>{
+   const {open,high,low,close,volume}=row;
+   const time=instant(row.timestamp,now),day=new Date(time),date=easternDay(day);
+   if(row.symbol!==symbol||row.is_gap!==false||time%60000||easternTime.format(day)!=='00:00'||
+      date<=prior||date<start||date>end||[0,6].includes(new Date(date).getUTCDay())||
+      ![open,high,low,close].every(priceOk)||high<Math.max(open,close)||low>Math.min(open,close)||
+      !Number.isSafeInteger(volume)||volume<0)throw Error('Invalid history');
+   prior=date;
+   return {date,open,high,low,close,volume};
+  });
+  return {symbol,source:'Market History',kind:'historical',currency:'USD',zone:'America/New_York',
+   adjustment:'raw',through:prior,asOf:now,bars:bars.slice(-16)};
+ }
+ return async(symbol:string)=>{
+  if(!Object.hasOwn(dailySymbols,symbol))throw Error('Unsupported instrument');
+  const now=Date.now(),entry=cache.get(symbol);
+  if(entry&&entry.expires>now)return entry.value;
+  if(now<next)throw Error('Cooldown');
+  next=now+31000;
+  const value=await load(symbol,now);
+  cache.set(symbol,{expires:now+6*3600000,value});
+  return value;
+ };
+}

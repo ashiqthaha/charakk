@@ -99,7 +99,12 @@ with tempfile.TemporaryDirectory() as d:
     click('Next session →')
     a.get_by_text('Advanced to session '+str(before['day']+1),exact=True).wait_for()
     after=account()
-    click('Historical CSV')
+    click('US history');a.wait_for_selector('.historyView .plot')
+    assert 'Market History' in a.locator('figcaption').inner_text()
+    assert a.locator('.body').count()==16 and not a.locator('.sides,#qty').count()
+    assert a.request.post(origin+'/api/history?symbol=AAPL',data={}).status==405
+    fit()
+    click('CSV replay')
     csv='symbol,date,open,high,low,close,volume\n'
     for i,date in enumerate([2,3,6,7,8,9,10,13,14,15,16,17,20,21,22,23]):
      start=40+i*.15+(i%5)*.18
@@ -134,6 +139,7 @@ with tempfile.TemporaryDirectory() as d:
     click('Markets');a.wait_for_selector('.plot')
     Proxy.active=False
     assert a.request.get(origin+'/api/iex?symbol=AAPL').status==403
+    assert a.request.get(origin+'/api/history?symbol=AAPL').status==403
     Proxy.active=True
     print(width,'PASS paper review and fills, keyboard, source isolation, mock IEX, mission and portfolio')
     a.close()

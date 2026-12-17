@@ -15,11 +15,17 @@ Markets opens on simulated instruments. Select a watchlist row, inspect a candle
 
 Session steps illustrate fictional prices without invented timestamps or volume. Imported daily candles and private IEX minute candles are separate, read-only views. Every candle and its volume come from one source. No fallback combines feeds.
 
-## Optional private US equity view
+## Private US history
+
+Choose **Markets → US history** in an existing owner-only session. This requests real, completed US stock or ETF sessions from [Market History](https://getmarkethistory.com/docs/guides/download-historical-price-data#free-download-no-key). It needs no account or API key. This private chart shows the most recent 16 available daily bars from the prior 50 calendar days. The date is the New York session date, using the [provider’s regular-session conventions](https://getmarkethistory.com/docs/bars/). The close date is explicit. Prices are unadjusted. A missing or invalid response shows an error and does not fall back to simulated values.
+
+The [data license, section 5](https://getmarkethistory.com/docs/terms/#5-data-license) permits keyless internal research and prohibits redistribution of raw data. Only the single verified owner can use this view. Do not share access, publish price histories or expose the route to a wider audience. The process limits uncached requests to one per 31 seconds across the allowlist and caches each successful result in memory for six hours. A shared network address can still be rate limited. No history request is made until the user selects the tab.
+
+## Optional IEX view
 
 The [Alpaca Basic feed](https://docs.alpaca.markets/us/docs/about-market-data-api) covers IEX alone. Prices, spreads and volume can differ from consolidated US data. This view polls while visible and shows the last trade, available bid and ask, and up to 16 completed minute bars. No chart, trade or credentials are stored by the adapter.
 
-The feature defaults to off. Only after confirming provider terms permit this private use, an authorized operator can supply CHARAKK_IEX_ENABLED=true and separate CHARAKK_IEX_KEY and CHARAKK_IEX_SECRET in the protected server environment. Keep the original pinned Access owner and closed signup. Keep CHARAKK_MARKET_ENABLED=false for this setup. That separate legacy setting controls daily-close practice. Never include keys in client code or logs.
+The feature defaults to off. Only after confirming provider terms permit this private use, an authorized operator can supply CHARAKK_IEX_ENABLED=true and separate CHARAKK_IEX_KEY and CHARAKK_IEX_SECRET in the protected server environment. Require the verified Access owner or the linked native owner, with closed signup. Keep CHARAKK_MARKET_ENABLED=false for this setup. That separate legacy setting controls daily-close practice. Never include keys in client code or logs.
 
 Only the authenticated owner can request GET /api/iex for the five supported symbols. Upstream reads are restricted to Alpaca data snapshots and bars with feed=iex. The server caches per symbol for 15 seconds including failures. The panel reports New York timestamps and marks trades or quotes older than 60 seconds and bars starting over 180 seconds ago as stale. Session indicators use weekday clock bounds. They cannot verify exchange holidays, early closes or trading halts. Failure clears the view. The IEX route cannot submit orders.
 
@@ -27,7 +33,7 @@ Run `python tests/desk-browser.py` after building with Chromium, Python Playwrig
 
 ## Historical CSV replay
 
-Choose **Markets → Historical CSV** and select a file you have permission to use. The simulator opens by default. Imported bars stay in this browser view and clear on exit or reload. They never enter orders, account storage, missions or leaderboards.
+Choose **Markets → CSV replay** and select a file you have permission to use. The simulator opens by default. Imported bars stay in this browser view and clear on exit or reload. They never enter orders, account storage, missions or leaderboards.
 
 Use UTF-8, unquoted comma-separated columns in any order with a header of `symbol,date,open,high,low,close,volume`. Omit the volume column for OHLC. This is separate from the operator CLI format.
 
@@ -51,7 +57,7 @@ CHARAKK_SIGNUPS=open npm start  # isolated local development only
 Open http://127.0.0.1:8095. Data is kept in a local SQLite file; do not commit it. The instance listens on loopback only.
 
 ## Later VM deployment
-Use an isolated Node 24 service account, persistent writable database directory, and a dedicated HTTPS reverse-proxy vhost pointing to loopback port 8095 (or another verified unused port). Set `PUBLIC_ORIGIN` to the exact HTTPS origin, and match `PORT`. Signup defaults to closed. For a private pilot, explicitly set `CHARAKK_SIGNUPS=closed` and use [one-time enrollment](ops/ENROLL.md). Configure an ingress rate limit for sign-up/login before public access. Back up the database using SQLite-aware backups. Test health, account separation, restart persistence, and HTTPS cookies before opening to others. Do not expose the Node port or the database file to the internet. This app has no email password reset; do not reuse a real account password.
+Use an isolated Node 24 service account, persistent writable database directory, and a dedicated HTTPS reverse-proxy vhost pointing to loopback port 8095 (or another verified unused port). Set `PUBLIC_ORIGIN` to the exact HTTPS origin, and match `PORT`. Signup defaults to closed. For an existing owner, keep `CHARAKK_SIGNUPS=closed` and follow the [release checklist](ops/OWNER-RELEASE.md). The legacy [one-time enrollment](ops/ENROLL.md) is for separate installations. Configure an ingress rate limit for sign-up/login before public access. Back up the database using SQLite-aware backups. Test health, account separation, restart persistence, and HTTPS cookies before opening to others. Do not expose the Node port or the database file to the internet. This app has no email password reset; do not reuse a real account password.
 
 ## Daily quote setup
 Set `CHARAKK_MARKET_ENABLED=true` only after confirming the intended display is permitted by your data provider agreement. Supply `ALPACA_DATA_KEY` and `ALPACA_DATA_SECRET` as server environment variables. Do not commit credentials. The adapter only requests stock bars, filters incomplete sessions, and shows their actual session date. It never calls broker order endpoints. The default is synthetic replay, not live data.
@@ -60,3 +66,5 @@ Set `CHARAKK_MARKET_ENABLED=true` only after confirming the intended display is 
 GitHub Actions installs the pinned dependencies, builds the site, and runs the tests on main and pull requests. It does not log in to or deploy to the VM.
 
 For an existing private account, [Access-only sign-in](ops/ACCESS.md) can replace the second login.
+
+[In-app sign-in](ops/OWNER-RELEASE.md) adds owner-linked passkeys and OpenID Connect. It requires private setup and a reviewed schema change before removing any existing access gate.

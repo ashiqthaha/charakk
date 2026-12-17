@@ -2,6 +2,18 @@
 const previous=globalThis.fetch;
 globalThis.fetch=async(url,options)=>{
  const parsed=new URL(url);
+ if(parsed.origin==='https://getmarkethistory.com'){
+  if(parsed.pathname!=='/api/v1/bars/stocks/us/AAPL/1d')return new Response(null,{status:503});
+  const bars=[];
+  for(let i=25;i>0;i--){
+   const day=new Date(Date.parse(parsed.searchParams.get('end'))-(i-1)*86400000);
+   if([0,6].includes(day.getUTCDay()))continue;
+   day.setUTCHours(4);
+   if(new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit'}).format(day)!=='00')day.setUTCHours(5);
+   bars.push({timestamp:day.toISOString(),symbol:'AAPL',is_gap:false,open:20,high:22,low:17,close:19,volume:55});
+  }
+  return Response.json({bars});
+ }
  if(parsed.origin!=='https://data.alpaca.markets')return previous(url,options);
  if(parsed.searchParams.get('feed')!=='iex'||options.redirect!=='error'||options.method)throw Error('Unexpected request');
  const [,version,stocks,symbol,endpoint]=parsed.pathname.split('/');
