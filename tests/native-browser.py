@@ -1,0 +1,246 @@
+"""Run after npm run build. Uses Python Playwright, Chromium, cryptography and openssl.
+All traffic stays on loopback. No real identity, credentials or database required.
+"""
+import base64, hashlib, http.client, http.server, json, os, secrets, sqlite3
+import uuid, ssl, subprocess, tempfile, threading, time
+from urllib.parse import parse_qs, urlencode, urlsplit
+from cryptography.hazmat.primitives.asymmetric import rsa, padding
+from cryptography.hazmat.primitives import hashes
+from playwright.sync_api import sync_playwright
+
+def b64(data):
+    return base64.urlsafe_b64encode(data).rstrip(b'=').decode()
+
+def encode(obj):
+    return b64(json.dumps(obj).encode())
+
+class Quiet(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*args): pass
+
+class Proxy(Quiet):
+    def do_GET(self):
+        conn=http.client.HTTPConnection('127.0.0.1',port)
+        headers=dict(self.headers)
+        headers['Cf-Access-Authenticated-User-Email']=pin['email']
+        if self.assertion:headers['Cf-Access-Jwt-Assertion']=self.assertion
+        conn.request(self.command,self.path,self.rfile.read(int(self.headers.get('Content-Length','0'))),headers)
+        r=conn.getresponse()
+        self.send_response(r.status)
+        for k,v in r.getheaders():
+            if k.lower() not in ('connection','transfer-encoding','keep-alive'): self.send_header(k,v)
+        self.end_headers()
+        self.wfile.write(r.read())
+        conn.close()
+    do_POST=do_GET
+
+class Provider(Quiet):
+    subject='owner-id'
+    codes={}
+    fault=None
+    def reply(self,value):
+        self.send_response(200)
+        self.send_header('Content-Type','application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps(value).encode())
+    def do_GET(self):
+        if self.path=='/.well-known/openid-configuration':
+            return self.reply(dict(issuer=issuer,authorization_endpoint=issuer+'/authorize',token_endpoint=issuer+'/token',
+                jwks_uri=issuer+'/keys',response_types_supported=['code'],subject_types_supported=['public'],
+                id_token_signing_alg_values_supported=['RS256'],code_challenge_methods_supported=['S256']))
+        if self.path=='/keys':
+            return self.reply(dict(keys=[dict(kty='RSA',kid='local',alg='RS256',e='AQAB',
+                n=b64(private.public_key().public_numbers().n.to_bytes(256,'big')))]))
+        if not self.path.startswith('/authorize?'):return self.send_error(404)
+        q=parse_qs(urlsplit(self.path).query)
+        assert q['redirect_uri']==[origin+'/auth/callback'] and q['code_challenge_method']==['S256']
+        if self.fault=='denied':
+            self.send_response(302)
+            self.send_header('Location',origin+'/auth/callback?'+urlencode(dict(error='access_denied',state=q['state'][0])))
+            return self.end_headers()
+        code=secrets.token_urlsafe()
+        self.codes[code]=q
+        self.send_response(302)
+        self.send_header('Location',origin+'/auth/callback?'+urlencode(dict(code=code,state=q['state'][0])))
+        self.end_headers()
+    def do_POST(self):
+        assert self.path=='/token'
+        data=parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode())
+        q=self.codes.pop(data['code'][0])
+        assert data['client_secret']==[secret]
+        assert b64(hashlib.sha256(data['code_verifier'][0].encode()).digest())==q['code_challenge'][0]
+        now=int(time.time())
+        payload=dict(iss=issuer,sub=self.subject,aud='fixture',iat=now,exp=now+300,
+            nonce=q['nonce'][0],email='same@example.test',email_verified=True)
+        if self.fault=='nonce':payload['nonce']='invalid'
+        if self.fault=='audience':payload['aud']='wrong'
+        signed=encode(dict(alg='RS256',kid='local'))+'.'+encode(payload)
+        jwt=signed+'.'+b64(private.sign(signed.encode(),padding.PKCS1v15(),hashes.SHA256()))
+        if self.fault=='signature':jwt=jwt.rsplit('.',1)[0]+'.'+b64(bytes(256))
+        self.reply(dict(id_token=jwt,token_type='Bearer',access_token=secrets.token_urlsafe(),expires_in=300))
+
+def https(handler):
+    server=http.server.ThreadingHTTPServer(('127.0.0.1',0),handler)
+    server.socket=context.wrap_socket(server.socket,server_side=True)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    return server
+
+def assertion(age=0,subject='private-owner'):
+    now=int(time.time())
+    payload=dict(iss=pin['issuer'],sub=subject,aud=[pin['audience']],email=pin['email'],
+        type='app',iat=now-age,exp=now+3600,jti=secrets.token_hex(8))
+    signed=encode(dict(alg='RS256',kid='edge'))+'.'+encode(payload)
+    return signed+'.'+b64(edge.sign(signed.encode(),padding.PKCS1v15(),hashes.SHA256()))
+
+def start(mode=None):
+    global proc,port
+    if proc:
+        proc.terminate()
+        assert proc.wait(timeout=5)==0
+    env=dict(PATH=os.environ['PATH'],PORT='0',PUBLIC_ORIGIN=origin,CHARAKK_DB=db,
+        CHARAKK_SIGNUPS='closed',CHARAKK_MARKET_ENABLED='false',NODE_EXTRA_CA_CERTS=cert)
+    if mode:
+        env.update(CHARAKK_NATIVE_AUTH=mode,CHARAKK_OWNER_ID=owner,CHARAKK_OIDC_CLIENT_ID='fixture',
+            CHARAKK_OIDC_CLIENT_SECRET=secret,CHARAKK_OIDC_ISSUER=issuer)
+    cmd=['node']
+    Proxy.assertion=None
+    if mode!='on':
+        Proxy.assertion=assertion()
+        env.update(CHARAKK_ACCESS_OWNER=json.dumps(pin),TEST_KEYS=tmp+'/keys',TEST_ISSUER=issuer)
+        cmd+=['--import',os.path.join(os.path.dirname(os.path.abspath(__file__)),'fixtures/access-keys.mjs')]
+    proc=subprocess.Popen(cmd+['vm/server.mjs'],env=env,stdout=subprocess.PIPE,
+        cwd=os.environ.get('LEGACY_DIR') if mode is None else None)
+    port=int(proc.stdout.readline().split()[-1])
+
+with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
+    cert=tmp+'/cert';key=tmp+'/key';db=tmp+'/paper.sqlite'
+    subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-subj','/CN=localhost',
+        '-addext','subjectAltName=DNS:localhost,IP:127.0.0.1','-days','1','-keyout',key,'-out',cert],
+        check=True,stderr=subprocess.DEVNULL)
+    context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.load_cert_chain(cert,key)
+    private=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+    app=https(Proxy);provider=https(Provider)
+    origin='https://localhost:'+str(app.server_port)
+    issuer='https://127.0.0.1:'+str(provider.server_port)
+    secret=secrets.token_urlsafe()
+    owner=str(uuid.uuid4())
+    pin=dict(userId=owner,username='pilot',email='same@example.test',subject='private-owner',
+        audience=secrets.token_hex(32),issuer='https://fixture.cloudflareaccess.com')
+    edge=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+    with open(tmp+'/keys','w') as f:
+        json.dump(dict(keys=[dict(kty='RSA',kid='edge',alg='RS256',e='AQAB',
+            n=b64(edge.public_key().public_numbers().n.to_bytes(256,'big')))]),f)
+    proc=None
+    try:
+        start()
+        with sqlite3.connect(db) as c:
+            c.execute('INSERT INTO users VALUES (?,?,?,?)',(owner,'pilot','disabled','disabled'))
+        b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'))
+        a=b.new_page(viewport={'width':360,'height':800},is_mobile=True,has_touch=True,ignore_https_errors=True)
+        a.set_default_timeout(7000)
+        cdp=a.context.new_cdp_session(a)
+        cdp.send('WebAuthn.enable')
+        authenticator=cdp.send('WebAuthn.addVirtualAuthenticator',{'options':dict(protocol='ctap2',transport='internal',
+            hasResidentKey=True,hasUserVerification=True,isUserVerified=True,automaticPresenceSimulation=True)})
+        def click(label):a.get_by_role('button',name=label,exact=True).click()
+        def desk():
+            if os.environ.get('LEGACY_DIR') and not a.locator('.candles').count():
+                a.get_by_role('button',name='Trade desk',exact=True).click()
+            a.wait_for_selector('.quote strong')
+            assert a.url==origin+'/' and a.evaluate('document.documentElement.scrollWidth')==360
+        def proof():
+            click('Confirm my practice account');a.wait_for_selector('[data-auth=register]')
+            assert a.evaluate('document.documentElement.scrollWidth')==360
+        def revoke(kind,label):
+            proof();a.locator('summary').click()
+            a.locator('input[value='+kind+']').check()
+            click('Revoke '+label);a.wait_for_url('**/login')
+            assert c.execute('SELECT count(*) FROM sessions WHERE owner=?',(owner,)).fetchone()==(0,)
+        a.goto(origin+'/');desk()
+        click('Next session');a.locator('.alert').wait_for()
+        a.goto('about:blank')
+        start('setup')
+        for token in (None,assertion(subject='another'),assertion(age=901)):
+            Proxy.assertion=token
+            assert a.request.get(origin+'/').status==403
+            assert a.request.post(origin+'/auth/confirm',headers={'Origin':origin}).status==403
+        Proxy.assertion=assertion()
+        a.goto(origin+'/')
+        assert not a.locator('input[type=password]').count()
+        for route in ('login','signup','enroll','auth/register','auth/link','auth/finish','auth/revoke-sso'):
+            assert a.request.post(origin+'/'+route,headers={'Origin':origin},data={}).status==403
+        assert a.request.post(origin+'/auth/confirm',headers={'Origin':'https://other.example'}).status==403
+        proof()
+        Proxy.assertion=assertion()
+        assert a.request.post(origin+'/auth/register',headers={'Origin':origin},data={}).status==403
+        a.goto(origin+'/')
+        proof();click('Create a passkey');desk()
+        click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
+        proof();click('Link single sign-on');desk()
+        click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
+        a.goto('about:blank')
+        start('on')
+        a.goto(origin+'/')
+        assert not a.locator('input[type=password]').count()
+        for route in ('signup','enroll','login','auth/link','auth/register','auth/confirm','auth/revoke-passkeys'):
+            assert a.request.post(origin+'/'+route,headers={'Origin':origin},data={}).status==403
+        Provider.subject='different-same-email'
+        click('Continue with SSO');a.wait_for_url('**/login?failed=1')
+        assert a.request.get(origin+'/api/lab').status==401
+        Provider.subject='owner-id'
+        for fault in ('nonce','audience','signature','denied'):
+            Provider.fault=fault
+            a.goto(origin+'/')
+            click('Continue with SSO');a.wait_for_url('**/login?failed=1')
+            assert a.request.get(origin+'/api/lab').status==401
+        Provider.fault=None
+        assert a.request.post(origin+'/auth/passkey',headers={'Origin':'https://other.example'},data={}).status==403
+        cdp.send('WebAuthn.setUserVerified',dict(authenticatorId=authenticator['authenticatorId'],isUserVerified=False))
+        click('Use a passkey')
+        a.get_by_text('Could not complete sign-in.',exact=False).wait_for()
+        assert a.request.get(origin+'/api/lab').status==401
+        cdp.send('WebAuthn.setUserVerified',dict(authenticatorId=authenticator['authenticatorId'],isUserVerified=True))
+        for method in ('Continue with SSO','Use a passkey'):
+            click(method);desk();a.wait_for_selector('.candles svg')
+            assert a.request.get(origin+'/api/lab').json()['account']['day']==2
+            click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
+            assert a.request.get(origin+'/api/lab').status==401
+        a.goto('about:blank')
+        a.goto(origin+'/');click('Use a passkey');desk()
+        old=a.context.cookies()
+        a.goto('about:blank')
+        start('setup')
+        a.goto(origin+'/')
+        revoke('passkeys','all passkeys')
+        click('Use a passkey')
+        a.get_by_text('Could not complete sign-in.',exact=False).wait_for()
+        assert a.request.get(origin+'/api/lab').status==401
+        click('Continue with SSO');desk()
+        click('Sign out');a.wait_for_url('**/login')
+        cdp.send('WebAuthn.clearCredentials',dict(authenticatorId=authenticator['authenticatorId']))
+        proof();click('Create a passkey');desk()
+        click('Sign out');a.wait_for_url('**/login')
+        revoke('sso','single sign-on')
+        click('Continue with SSO');a.wait_for_url('**/login?failed=1')
+        assert a.request.get(origin+'/api/lab').status==401
+        click('Use a passkey');desk()
+        click('Sign out');a.wait_for_url('**/login')
+        Provider.subject='replacement'
+        proof();click('Link single sign-on');desk()
+        a.goto('about:blank')
+        start('on')
+        a.context.add_cookies(old)
+        assert a.request.get(origin+'/api/lab').status==401
+        a.goto(origin+'/');click('Continue with SSO');desk()
+        assert a.request.get(origin+'/api/lab').json()['account']['day']==2
+        a.goto('about:blank')
+        start()
+        a.goto(origin+'/');desk()
+        assert a.request.get(origin+'/api/lab').json()['account']['day']==2
+        assert c.execute('SELECT * FROM users').fetchall()==[(owner,'pilot','disabled','disabled')]
+        Proxy.assertion=None
+        assert a.request.get(origin+'/api/lab').status==403
+        print('PASS 360px Access migration, signed SSO and passkey, both revocations and replacements, session denial, Access rollback')
+        b.close()
+    finally:
+        if proc:proc.terminate();proc.wait()
+        app.shutdown();provider.shutdown()

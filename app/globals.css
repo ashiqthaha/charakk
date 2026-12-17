@@ -59,3 +59,8 @@ body>main:has(+ #root[data-signed="1"]) button{background:transparent;font-size:
  .candles svg{max-height:306px}
  .deskActions button{flex:none;margin-left:auto}
 }
+.native{margin:6vh auto;padding:1.4rem}
+.native h1{font:700 2rem/1.15 Georgia,serif}
+.native button{margin:.4rem 0;min-height:48px}
+.native summary{cursor:pointer;padding:.7rem 0}
+.native [role=alert]{color:var(--warn)}
