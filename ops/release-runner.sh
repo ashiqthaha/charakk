@@ -92,7 +92,7 @@ test -s "$backup_path"
 printf 'Verified snapshot: %s\n' "$backup_path"
 
 src="$stage/work/source"
-keep=(package.json vm/server.mjs vm/dist/access.mjs vm/dist/client.js vm/dist/style.css vm/dist/favicon.svg lib/academy.ts lib/lab.ts lib/market.ts lib/mission.ts lib/profile.ts)
+keep=(package.json vm/server.mjs vm/dist/access.mjs vm/dist/native.mjs vm/dist/signin.js vm/dist/client.js vm/dist/style.css vm/dist/favicon.svg lib/academy.ts lib/lab.ts lib/market.ts lib/mission.ts lib/profile.ts)
 for item in "${keep[@]}"; do
   test -f "$src/$item" && test "$(readlink -f "$src/$item")" = "$src/$item"
 done

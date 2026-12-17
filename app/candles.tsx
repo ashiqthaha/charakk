@@ -5,7 +5,7 @@ import type {Quote} from '../lib/lab';
 type Bar={open:number;high:number;low:number;close:number;volume?:number;date?:string};
 const currency=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6,useGrouping:false});
 const price=currency.format;
-const up='#20c6a2',down='#ff657c';
+const up='#087560',down='#b34a5c';
 
 export function Change({value,previous}:{value:number;previous?:number}){
  if(!previous)return <span className="muted">First close</span>;
@@ -62,27 +62,27 @@ export function CandlePlot({bars,label}:{bars:Bar[];label:string}){
    onPointerMove={e=>{if(e.buttons===1)pick(Math.min(last,Math.max(0,Math.floor((e.clientX-e.currentTarget.getBoundingClientRect().left)/step))));}}>
    <svg viewBox={'0 0 '+width+' '+(bottom+26)} aria-hidden="true">
     {ticks.map((v,i)=><g key={i}>
-     <path d={'M0 '+y(v)+'H'+edge} stroke="#212b3a"/>
+     <path d={'M0 '+y(v)+'H'+edge} stroke="#e5eaf0"/>
      {Math.abs(y(v)-line)>18&&axis(v)!==axis(close)&&(!i||axis(v)!==axis(ticks[i-1]))&&<text x={width-6} y={y(v)+4} textAnchor="end">{axis(v)}</text>}
     </g>)}
     {labels.map(i=><g key={i}>
-     <path d={'M'+x(i)+' 0V'+bottom} stroke="#1c2635"/>
+     <path d={'M'+x(i)+' 0V'+bottom} stroke="#eef1f6"/>
      <text x={Math.min(edge-21,Math.max(25,x(i)))} y={bottom+17} textAnchor="middle">{minute?caption(i).slice(-5):daily?caption(i).slice(5):caption(i)}</text>
     </g>)}
-    {volume&&<path d={'M0 '+height+'H'+edge} stroke="#354052"/>}
+    {volume&&<path d={'M0 '+height+'H'+edge} stroke="#dce3ec"/>}
     {shown.map((b,i)=>{
      const ink=b.close>=b.open?up:down;
      return <g key={i} transform={'translate('+x(i)+' 0)'} fill={ink}>
       <line y1={y(b.high)} y2={y(b.low)} stroke={ink} strokeWidth="1.5"/>
       <rect className="body" x={-body/2} width={body} y={y(Math.max(b.open,b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/>
-      {volume&&<rect opacity=".55" x={-body/2} width={body} y={bottom-54*b.volume!/maxVol} height={54*b.volume!/maxVol}/>}
+      {volume&&<rect opacity=".68" x={-body/2} width={body} y={bottom-54*b.volume!/maxVol} height={54*b.volume!/maxVol}/>}
      </g>;
     })}
-    <path d={'M'+x(selected)+' 0V'+bottom} stroke="#b3c7e0" strokeDasharray="3 4"/>
+    <path d={'M'+x(selected)+' 0V'+bottom} stroke="#76869a" strokeDasharray="3 4"/>
     <path d={'M0 '+line+'H'+edge} stroke={color} strokeDasharray="3 3"/>
     <rect x={edge} y={line-10} width={width-edge} height="20" rx="3" fill={color}/>
     <text x={width-6} y={line+4} textAnchor="end" className="marker">{price(close).slice(1)}</text>
-    <circle cx={x(selected)} cy={y(bar.close)} r="4" stroke="#edf5ff" fill="#111925" strokeWidth="2"/>
+    <circle cx={x(selected)} cy={y(bar.close)} r="4" stroke="#ffffff" fill="#18365d" strokeWidth="2"/>
    </svg>
   </div>
   <div className="ranges" role="group" aria-label="Visible candles">

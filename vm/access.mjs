@@ -17,7 +17,7 @@ export function ownerAccess(raw,origin,signups){
  const keys=createRemoteJWKSet(new URL(issuer+'/cdn-cgi/access/certs'),{
   timeoutDuration:3000,cooldownDuration:5000,cacheMaxAge:60000
  });
- return async function authenticate(assertion,db){
+ return async function authenticate(assertion,db,maxAge=Infinity){
   if(typeof assertion!=='string'||!assertion||assertion.includes(','))return null;
   try{
    const {payload,protectedHeader}=await jwtVerify(assertion,keys,{
@@ -25,7 +25,7 @@ export function ownerAccess(raw,origin,signups){
    });
    const now=Math.floor(Date.now()/1000);
    if(!valid(protectedHeader.kid,/^\S+$/)||payload.type!=='app'||payload.email!==email||
-      !Number.isSafeInteger(payload.iat)||payload.iat>now||!Number.isSafeInteger(payload.exp)||
+      !Number.isSafeInteger(payload.iat)||payload.iat>now||now-payload.iat>maxAge||!Number.isSafeInteger(payload.exp)||
       (payload.nbf!==undefined&&!Number.isSafeInteger(payload.nbf)))return null;
    return db.prepare('SELECT id AS owner FROM users WHERE id=? AND username=?').get(userId,username)??null;
   }catch{return null;}
