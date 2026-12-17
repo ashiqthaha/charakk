@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useRef,useState, type FormEvent} from 'react';
 import type {Account,Quote,Mode,Action} from '../lib/lab';
+import Imported from './imported';
 import Candles from './candles';
 import Academy from './academy';
 import Profiles from './profiles';
@@ -20,7 +21,8 @@ const lessons=[
  ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
 ];
 export default function Lab({signed,signIn,local=false}:{signed:boolean;signIn:string;local?:boolean}){
- const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<'mission'|'desk'|'history'|'academy'|'learn'|'profile'>('desk'),[view,setView]=useState<View|null>(null);
+ const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<'mission'|'import'|'desk'|'history'|'academy'|'learn'|'profile'>('desk'),[view,setView]=useState<View|null>(null);
+ const desk=tab==='desk'||tab==='import';
  const [more,setMore]=useState(false);
  const [ticker,setTicker]=useState(''),[shares,setShares]=useState('0.5'),[side,setSide]=useState<'buy'|'sell'>('buy'),[notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,reload]=useState(0);
  const pending=useRef(false);
@@ -55,11 +57,16 @@ export default function Lab({signed,signIn,local=false}:{signed:boolean;signIn:s
   <header className="mast"><div className="brand"><span aria-hidden="true">C</span>Charakk</div><span className="pill">Paper only</span></header>
   {!signed?<section className="panel signin"><h2>Open a practice account</h2><p>Start with $500 in virtual cash. Sign in to keep your trades and balances across devices.</p><a href={signIn} target="_top" className="primary">{local?'Open account or sign in':'Sign in with ChatGPT'}</a></section>:<>
    <nav className="tabs practiceNav" aria-label="Sections">
-    <button aria-pressed={tab==='desk'} data-on={tab==='desk'} onClick={()=>{setMore(false);setTab('desk')}}>Trade desk</button>
+    <button aria-pressed={desk} data-on={desk} onClick={()=>{setMore(false);if(tab!=='import')setTab('desk')}}>Trade desk</button>
     <button aria-pressed={tab==='mission'} data-on={tab==='mission'} onClick={()=>{setMore(false);setTab('mission')}}>Today’s Mission</button>
     <button aria-expanded={more} data-on={more} onClick={()=>setMore(!more)}>More {more?'−':'+'}</button>
     {more&&<div className="tabs extras">{([['academy','Academy'],['history','Activity'],['profile','Profile'],['learn','Learn']] as const).map(([k,label])=><button key={k} data-on={tab===k} onClick={()=>{setTab(k);setMore(false)}}>{label}</button>)}</div>}
    </nav>
+   {desk&&<div className="mode sources" role="group" aria-label="Chart source">
+    <button disabled={busy} data-on={tab==='desk'} aria-pressed={tab==='desk'} onClick={()=>setTab('desk')}>{mode==='replay'?'Simulator':'Daily desk'}</button>
+    <button disabled={busy} data-on={tab==='import'} aria-pressed={tab==='import'} onClick={()=>setTab('import')}>Historical CSV</button>
+   </div>}
+   {tab==='import'&&<Imported/>}
    {(tab==='desk'||tab==='history')&&<>
     <details className="accountSummary" key={tab} open={tab==='history'}>
      <summary>{mode==='replay'?'Replay':'Daily closes'} · Cash {a?usd(a.cash):'…'} · Account</summary>

@@ -72,7 +72,7 @@ export default function MissionRoom({onDesk}:{onDesk:()=>void}){
  function refreshMission(){setError('');setMission(null);setOption('');setReason('');reload(n=>n+1);}
  if(!mission)return <section className="panel"><p role={error?'alert':'status'}>{error||'Loading today’s mission…'}</p>{error&&<button onClick={refreshMission}>Retry</button>}</section>;
  const done=mission.reveal;
- return <section className="dailyMission"><article className="panel dailyBrief"><div className="bar"><p className="eyebrow">TODAY’S MISSION</p><span className="quiet dailyTime">{mission.day} UTC · about 3 minutes</span></div>
+ return <section className="dailyMission"><article className="panel dailyBrief"><div className="bar"><p className="eyebrow">SIMULATED MISSION</p><span className="quiet dailyTime">{mission.day} UTC · about 3 minutes</span></div>
   <p className="dailySkill">{mission.skill}</p><h2>{mission.title}</h2><p className="dailyLead">{mission.brief}</p>
   <ul className="dailyFacts">{mission.facts.map(f=><li key={f}>{f}</li>)}</ul>
   {done?<MissionDebrief key={mission.day} before={mission.before} done={done} onDesk={onDesk}/>:<>

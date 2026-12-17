@@ -59,3 +59,14 @@ body>main:has(+ #root[data-signed="1"]) button{background:transparent;font-size:
  .candles svg{max-height:306px}
  .deskActions button{flex:none;margin-left:auto}
 }
+.practice .sources{margin:.6rem 0 0}
+.sources button{flex:1;max-width:16rem;padding:.4rem;min-height:44px}
+.imported{margin:.7rem 0;max-width:44rem;overflow-wrap:anywhere}
+.imported input{width:100%;min-width:0;max-width:100%}
+.imported code{color:var(--accent)}
+.imported .range{display:flex;width:72%;justify-content:space-between;font-size:.8rem;color:var(--muted)}
+.barValues{display:grid;grid-template-columns:1fr 1fr;gap:.35rem;margin:.6rem 0;font-size:.88rem;text-transform:capitalize;font-variant-numeric:tabular-nums}
+.barValues b{display:block}
+.imported .deskActions{margin-top:.6rem}
+.imported .deskActions button{flex:1}
+.imported .quote{flex-wrap:wrap}
