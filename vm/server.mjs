@@ -46,7 +46,7 @@ const derive=promisify(scrypt), dummy=randomBytes(16).toString('hex');
 const ttl=7*86400, windowMs=15*60000;
 const attempts=new Map();let hashing=0;
 // Never accept a legacy token re-labelled as a native cookie (or the reverse).
-const sessionDigest=token=>dig(config.CHARAKK_NATIVE_AUTH===undefined?token:'native:'+token);
+const sessionDigest=token=>dig(config.CHARAKK_NATIVE_AUTH===undefined?token:config.CHARAKK_NATIVE_AUTH+':'+token);
 function issue(owner,session){
  db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
  if(session)db.prepare('DELETE FROM sessions WHERE digest=?').run(session.digest);
@@ -106,17 +106,19 @@ const server=createServer(async(req,res)=>{
  const pathname=new URL(req.url,origin).pathname,method=req.method;
  try{
   if(method==='GET'&&pathname==='/health')return response(res,200,{ok:true,paperOnly:true});
-  const session=access?await access(req.headers['cf-access-jwt-assertion'],db):getSession(req);
-  if(access){
-   if(!session)return response(res,403,{error:'Access denied.'});
+  const assertion=req.headers['cf-access-jwt-assertion'];
+  const verified=access?await access(assertion,db,native?900:undefined):null;
+  if(access&&!verified)return response(res,403,{error:'Access denied.'});
+  const session=access&&!native?verified:getSession(req);
+  if(access&&!native){
    if(pathname==='/login'&&method==='GET')return move(res,'/');
    if(['/login','/signup','/enroll'].includes(pathname))return response(res,403,{error:'Local authentication disabled.'});
   }
   if(native){
    if(session&&session.owner!==native.owner)return response(res,403,{error:'Access denied.'});
    if(pathname.startsWith('/auth/')||pathname==='/signup'||pathname==='/enroll'||
-      (pathname==='/login'&&(method!=='POST'||config.CHARAKK_NATIVE_AUTH!=='setup'))){
-    try{return await native.handle(req,res,pathname,session);}
+      pathname==='/login'){
+    try{return await native.handle(req,res,pathname,session,verified&&{owner:verified.owner,binding:dig(assertion)});}
     catch{
      if(pathname==='/auth/callback')return move(res,'/login?failed=1');
      return response(res,403,{error:'Sign-in failed.'});
@@ -146,7 +148,7 @@ const server=createServer(async(req,res)=>{
   }
   if(method==='POST'&&!sameSite(req))return response(res,403,{error:'Same-origin requests only.'});
   if(method==='POST'&&pathname==='/logout'){
-   if(access)return move(res,'/cdn-cgi/access/logout',cookie('',0));
+   if(access&&!native)return move(res,'/cdn-cgi/access/logout',cookie('',0));
    if(session)db.prepare('DELETE FROM sessions WHERE digest=?').run(session.digest);
    return move(res,'/login',cookie('',0));
   }
@@ -181,10 +183,6 @@ const server=createServer(async(req,res)=>{
     }else{
      if(!record||!timingSafeEqual(hash,Buffer.from(record.pass,'hex')))return login(res,'Username or password not recognized.',401);
      owner=record.id;
-    }
-    if(native){
-     if(owner!==native.owner)return native.page(res,false,true);
-     return native.proof(res,owner);
     }
     return move(res,'/',issue(owner,session));
    }finally{hashing--;}

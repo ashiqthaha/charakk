@@ -18,12 +18,16 @@ export function nativeAuth({db,config,origin,body,response,html,move,sameSite,ok
   return null;
  }
  const setup=mode==='setup';
- check((setup||mode==='on')&&config.CHARAKK_ACCESS_OWNER===undefined&&config.CHARAKK_SIGNUPS==='closed'
+ check((setup||mode==='on')&&(setup?!!config.CHARAKK_ACCESS_OWNER:config.CHARAKK_ACCESS_OWNER===undefined)&&config.CHARAKK_SIGNUPS==='closed'
   &&config.CHARAKK_MARKET_ENABLED!=='true'&&origin.startsWith('https://')&&owner&&issuer&&clientId&&secret);
  const provider=new URL(issuer);
  check(provider.protocol==='https:'&&!provider.username&&!provider.password&&!provider.hash&&!provider.search);
  const user=db.prepare('SELECT username FROM users WHERE id=?').get(owner);
  check(user);
+ if(setup){
+  const pin=JSON.parse(config.CHARAKK_ACCESS_OWNER);
+  check(pin.userId===owner&&pin.username===user.username);
+ }
  const rpID=new URL(origin).hostname;
  const callback=origin+'/auth/callback';
  if(setup)db.exec(`
@@ -47,48 +51,77 @@ export function nativeAuth({db,config,origin,body,response,html,move,sameSite,ok
  }
  // Browser-bound, single-use transactions. Restart invalidates any in progress.
  const pending=new Map();
- function save(kind,data={}){
+ let generation=0;
+ function store(kind,binding,data={}){
   for(const [id,x] of pending)if(x.until<=Date.now())pending.delete(id);
   check(pending.size<256);
   const id=random();
-  pending.set(id,{kind,until:Date.now()+lifetime*1000,...data});
+  pending.set(id,{kind,binding,until:Date.now()+lifetime*1000,...data});
   return flowCookie(id);
  }
- function take(req,kind){
+ function consume(req,kind,binding){
   const id=getCookie(req,flowName),x=pending.get(id);
   pending.delete(id);
-  check(x?.kind===kind&&x.until>Date.now());
+  check(x?.kind===kind&&x.binding===binding&&x.until>Date.now());
   return x;
  }
  function page(res,link=false,failed=false){
+  const first=setup&&!link&&!identity()&&!keys().length;
   html(res,`<main><section class="panel signin native">
    <p class="eyebrow">CHARAKK · PAPER ONLY</p>
-   <h1>${link?'Add a sign-in method':'Sign in to practice'}</h1>
-   <p>${link?'Choose one method. Confirm your password again before adding another.':'Use a method already linked to your practice account.'}</p>
+   <h1>${first?'Set up sign-in':link?'Add a sign-in method':'Sign in to practice'}</h1>
+   ${first?'':`<p>${link?'Choose one method. Confirm your private account again before each change.':'Use a method already linked to your practice account.'}</p>
    <button class="primary full" data-auth="${link?'register':'passkey'}">${link?'Create a passkey':'Use a passkey'}</button>
-   ${link&&identity()?'<p>Single sign-on linked.</p>':'<button class="full" data-auth="'+(link?'link':'sso')+'">'+(link?'Link single sign-on':'Continue with SSO')+'</button>'}
+   ${link&&identity()?'<p>Single sign-on linked.</p>':'<button class="full" data-auth="'+(link?'link':'sso')+'">'+(link?'Link single sign-on':'Continue with SSO')+'</button>'}`}
    <p role="alert">${failed?'Sign-in failed. Try again with a linked account.':''}</p>
-   ${setup&&!link?`<details><summary>Set up sign-in</summary>
-   <form method="post" action="/login"><label for="username">Existing username</label><input id="username" name="username" autocomplete="username" required>
-   <label for="password">Current password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
-   <button type="submit">Confirm account</button></form></details>`:''}
+   ${setup&&!link?`<form method="post" action="/auth/confirm">
+   <p>Private setup allows changes to your existing practice account. Continue only on your own device.</p>
+   <button type="submit">Confirm my practice account</button></form>`:''}
+   ${link?`<details><summary>Recover account</summary>
+   <p>Removing a method ends all practice sessions. Keep the private gate active until you replace it.</p>
+   ${[['passkeys','all passkeys',keys().length],['sso','single sign-on',identity()]].map(([kind,label,linked])=>linked?
+    `<form method="post" action="/auth/revoke-${kind}"><label><input type="checkbox" required name="confirm" value="${kind}"> Remove ${label} and end sessions</label>
+    <button>Revoke ${label}</button></form>`:'').join('')}</details>`:''}
    ${link?'<a href="/login">Back to sign in</a>':''}
   </section></main><script defer src="/assets/signin.js"></script>`);
  }
- function proof(res,id){
-  check(setup&&id===owner);
-  move(res,'/auth/setup',save('proof'));
- }
- async function handle(req,res,path,session){
+ async function handle(req,res,path,session,verified){
+  if(setup)check(verified?.owner===owner&&verified.binding);
+  const binding=verified?.binding;
+  const epoch=generation;
+  const save=(kind,data)=>{
+   check(epoch===generation);
+   return store(kind,binding,data);
+  };
+  const take=(req,kind)=>consume(req,kind,binding);
   const post=req.method==='POST';
-  if(path==='/signup'||path==='/enroll'||(path==='/login'&&post&&!setup))
+  if(path==='/signup'||path==='/enroll'||(path==='/login'&&post))
    return response(res,403,{error:'Registration and local login are closed.'});
   if(path==='/login'&&!post)return session?move(res,'/'):page(res,false,req.url==='/login?failed=1');
   if(path==='/auth/setup'&&setup&&!post){
    const p=pending.get(getCookie(req,flowName));
-   return p?.kind==='proof'&&p.until>Date.now()?page(res,true):move(res,'/login');
+   return p?.kind==='proof'&&p.binding===binding&&p.until>Date.now()?page(res,true):move(res,'/login');
   }
   check(!session&&okAttempt('native',120));
+  if(setup&&post&&sameSite(req)){
+   if(path==='/auth/confirm')return move(res,'/auth/setup',save('proof'));
+   if(path==='/auth/revoke-passkeys'||path==='/auth/revoke-sso'){
+    const passkeys=path==='/auth/revoke-passkeys';
+    const form=new URLSearchParams(await body(req,128));
+    check(form.get('confirm')===(passkeys?'passkeys':'sso'));
+    take(req,'proof');
+    db.exec('BEGIN IMMEDIATE');
+    try{
+     const sql=passkeys?'DELETE FROM native_passkey WHERE owner=?':'DELETE FROM native_oidc WHERE owner=?';
+     check(db.prepare(sql).run(owner).changes>0);
+     db.prepare('DELETE FROM sessions WHERE owner=?').run(owner);
+     db.exec('COMMIT');
+    }catch(e){db.exec('ROLLBACK');throw e;}
+    generation++;
+    pending.clear();
+    return move(res,'/login');
+   }
+  }
   if(path==='/auth/callback'&&req.method==='GET'){
    const tx=take(req,'oidc');
    const url=new URL(req.url,origin);
@@ -98,7 +131,7 @@ export function nativeAuth({db,config,origin,body,response,html,move,sameSite,ok
    const claims=tokens.claims();
    check(claims?.iss===issuer&&typeof claims.sub==='string'&&claims.sub.length>0&&claims.sub.length<=255&&
     (claims.azp===undefined||claims.azp===clientId)&&
-    (!Array.isArray(claims.aud)||claims.aud.length===1||claims.azp===clientId)&&tx.until>Date.now());
+    (!Array.isArray(claims.aud)||claims.aud.length===1||claims.azp===clientId)&&epoch===generation&&tx.until>Date.now());
    if(tx.link){
     check(setup);
     db.prepare('INSERT INTO native_oidc(owner,issuer,subject) VALUES(?,?,?)').run(owner,issuer,claims.sub);
@@ -130,17 +163,17 @@ export function nativeAuth({db,config,origin,body,response,html,move,sameSite,ok
   if(tx.register){
    check(setup);
    const {verified,registrationInfo}=await verifyRegistrationResponse(opts);
-   check(verified&&registrationInfo&&tx.until>Date.now());
+   check(verified&&registrationInfo&&epoch===generation&&tx.until>Date.now());
    const {id,publicKey,counter}=registrationInfo.credential;
    db.prepare('INSERT INTO native_passkey(id,owner,rp,publicKey,counter) VALUES(?,?,?,?,?)').run(id,owner,rpID,publicKey,counter);
   }else{
    const credential=db.prepare('SELECT id,publicKey,counter FROM native_passkey WHERE id=? AND owner=? AND rp=?').get(result.id,owner,rpID);
    check(credential&&result.response.userHandle===Buffer.from(owner).toString('base64url'));
    const {verified,authenticationInfo}=await verifyAuthenticationResponse({...opts,credential});
-   check(verified&&tx.until>Date.now());
+   check(verified&&epoch===generation&&tx.until>Date.now());
    check(db.prepare('UPDATE native_passkey SET counter=? WHERE id=? AND counter=?').run(authenticationInfo.newCounter,credential.id,credential.counter).changes===1);
   }
   return response(res,200,{url:'/'},undefined,{'Set-Cookie':issue(owner)});
  }
- return {owner,proof,handle,page};
+ return {owner,handle,page};
 }

@@ -2,7 +2,7 @@
 All traffic stays on loopback. No real identity, credentials or database required.
 """
 import base64, hashlib, http.client, http.server, json, os, secrets, sqlite3
-import ssl, subprocess, tempfile, threading, time
+import uuid, ssl, subprocess, tempfile, threading, time
 from urllib.parse import parse_qs, urlencode, urlsplit
 from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import hashes
@@ -20,7 +20,10 @@ class Quiet(http.server.BaseHTTPRequestHandler):
 class Proxy(Quiet):
     def do_GET(self):
         conn=http.client.HTTPConnection('127.0.0.1',port)
-        conn.request(self.command,self.path,self.rfile.read(int(self.headers.get('Content-Length','0'))),dict(self.headers))
+        headers=dict(self.headers)
+        headers['Cf-Access-Authenticated-User-Email']=pin['email']
+        if self.assertion:headers['Cf-Access-Jwt-Assertion']=self.assertion
+        conn.request(self.command,self.path,self.rfile.read(int(self.headers.get('Content-Length','0'))),headers)
         r=conn.getresponse()
         self.send_response(r.status)
         for k,v in r.getheaders():
@@ -50,6 +53,10 @@ class Provider(Quiet):
         if not self.path.startswith('/authorize?'):return self.send_error(404)
         q=parse_qs(urlsplit(self.path).query)
         assert q['redirect_uri']==[origin+'/auth/callback'] and q['code_challenge_method']==['S256']
+        if self.fault=='denied':
+            self.send_response(302)
+            self.send_header('Location',origin+'/auth/callback?'+urlencode(dict(error='access_denied',state=q['state'][0])))
+            return self.end_headers()
         code=secrets.token_urlsafe()
         self.codes[code]=q
         self.send_response(302)
@@ -77,6 +84,13 @@ def https(handler):
     threading.Thread(target=server.serve_forever,daemon=True).start()
     return server
 
+def assertion(age=0,subject='private-owner'):
+    now=int(time.time())
+    payload=dict(iss=pin['issuer'],sub=subject,aud=[pin['audience']],email=pin['email'],
+        type='app',iat=now-age,exp=now+3600,jti=secrets.token_hex(8))
+    signed=encode(dict(alg='RS256',kid='edge'))+'.'+encode(payload)
+    return signed+'.'+b64(edge.sign(signed.encode(),padding.PKCS1v15(),hashes.SHA256()))
+
 def start(mode=None):
     global proc,port
     if proc:
@@ -87,7 +101,13 @@ def start(mode=None):
     if mode:
         env.update(CHARAKK_NATIVE_AUTH=mode,CHARAKK_OWNER_ID=owner,CHARAKK_OIDC_CLIENT_ID='fixture',
             CHARAKK_OIDC_CLIENT_SECRET=secret,CHARAKK_OIDC_ISSUER=issuer)
-    proc=subprocess.Popen(['node','vm/server.mjs'],env=env,stdout=subprocess.PIPE,
+    cmd=['node']
+    Proxy.assertion=None
+    if mode!='on':
+        Proxy.assertion=assertion()
+        env.update(CHARAKK_ACCESS_OWNER=json.dumps(pin),TEST_KEYS=tmp+'/keys',TEST_ISSUER=issuer)
+        cmd+=['--import',os.path.join(os.path.dirname(os.path.abspath(__file__)),'fixtures/access-keys.mjs')]
+    proc=subprocess.Popen(cmd+['vm/server.mjs'],env=env,stdout=subprocess.PIPE,
         cwd=os.environ.get('LEGACY_DIR') if mode is None else None)
     port=int(proc.stdout.readline().split()[-1])
 
@@ -101,15 +121,19 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     app=https(Proxy);provider=https(Provider)
     origin='https://localhost:'+str(app.server_port)
     issuer='https://127.0.0.1:'+str(provider.server_port)
-    secret=secrets.token_urlsafe();password=secrets.token_urlsafe()
+    secret=secrets.token_urlsafe()
+    owner=str(uuid.uuid4())
+    pin=dict(userId=owner,username='pilot',email='same@example.test',subject='private-owner',
+        audience=secrets.token_hex(32),issuer='https://fixture.cloudflareaccess.com')
+    edge=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+    with open(tmp+'/keys','w') as f:
+        json.dump(dict(keys=[dict(kty='RSA',kid='edge',alg='RS256',e='AQAB',
+            n=b64(edge.public_key().public_numbers().n.to_bytes(256,'big')))]),f)
     proc=None
     try:
         start()
-        salt=secrets.token_hex(16)
-        digest=hashlib.scrypt(password.encode(),salt=salt.encode(),n=32768,r=8,p=1,maxmem=67108864,dklen=64).hex()
-        owner=secrets.token_hex(16)
         with sqlite3.connect(db) as c:
-            c.execute('INSERT INTO users VALUES (?,?,?,?)',(owner,'pilot',salt,digest))
+            c.execute('INSERT INTO users VALUES (?,?,?,?)',(owner,'pilot','disabled','disabled'))
         b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'))
         a=b.new_page(viewport={'width':360,'height':800},is_mobile=True,has_touch=True,ignore_https_errors=True)
         a.set_default_timeout(7000)
@@ -118,23 +142,37 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         authenticator=cdp.send('WebAuthn.addVirtualAuthenticator',{'options':dict(protocol='ctap2',transport='internal',
             hasResidentKey=True,hasUserVerification=True,isUserVerified=True,automaticPresenceSimulation=True)})
         def click(label):a.get_by_role('button',name=label,exact=True).click()
-        def login():
-            a.fill('#username','pilot');a.fill('#password',password);a.click('button[type=submit]')
         def desk():
             if os.environ.get('LEGACY_DIR') and not a.locator('.candles').count():
                 a.get_by_role('button',name='Trade desk',exact=True).click()
             a.wait_for_selector('.quote strong')
             assert a.url==origin+'/' and a.evaluate('document.documentElement.scrollWidth')==360
         def proof():
-            a.locator('summary').click();login();a.wait_for_selector('[data-auth=register]')
-        a.goto(origin+'/');login();desk()
+            click('Confirm my practice account');a.wait_for_selector('[data-auth=register]')
+            assert a.evaluate('document.documentElement.scrollWidth')==360
+        def revoke(kind,label):
+            proof();a.locator('summary').click()
+            a.locator('input[value='+kind+']').check()
+            click('Revoke '+label);a.wait_for_url('**/login')
+            assert c.execute('SELECT count(*) FROM sessions WHERE owner=?',(owner,)).fetchone()==(0,)
+        a.goto(origin+'/');desk()
         click('Next session');a.locator('.alert').wait_for()
-        click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
         a.goto('about:blank')
         start('setup')
+        for token in (None,assertion(subject='another'),assertion(age=901)):
+            Proxy.assertion=token
+            assert a.request.get(origin+'/').status==403
+            assert a.request.post(origin+'/auth/confirm',headers={'Origin':origin}).status==403
+        Proxy.assertion=assertion()
         a.goto(origin+'/')
-        for route in ('register','link','finish'):
-            assert a.request.post(origin+'/auth/'+route,headers={'Origin':origin},data={}).status==403
+        assert not a.locator('input[type=password]').count()
+        for route in ('login','signup','enroll','auth/register','auth/link','auth/finish','auth/revoke-sso'):
+            assert a.request.post(origin+'/'+route,headers={'Origin':origin},data={}).status==403
+        assert a.request.post(origin+'/auth/confirm',headers={'Origin':'https://other.example'}).status==403
+        proof()
+        Proxy.assertion=assertion()
+        assert a.request.post(origin+'/auth/register',headers={'Origin':origin},data={}).status==403
+        a.goto(origin+'/')
         proof();click('Create a passkey');desk()
         click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
         proof();click('Link single sign-on');desk()
@@ -143,13 +181,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         start('on')
         a.goto(origin+'/')
         assert not a.locator('input[type=password]').count()
-        for route in ('signup','enroll','login','auth/link','auth/register'):
+        for route in ('signup','enroll','login','auth/link','auth/register','auth/confirm','auth/revoke-passkeys'):
             assert a.request.post(origin+'/'+route,headers={'Origin':origin},data={}).status==403
         Provider.subject='different-same-email'
         click('Continue with SSO');a.wait_for_url('**/login?failed=1')
         assert a.request.get(origin+'/api/lab').status==401
         Provider.subject='owner-id'
-        for fault in ('nonce','audience','signature'):
+        for fault in ('nonce','audience','signature','denied'):
             Provider.fault=fault
             a.goto(origin+'/')
             click('Continue with SSO');a.wait_for_url('**/login?failed=1')
@@ -167,11 +205,41 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
             assert a.request.get(origin+'/api/lab').status==401
         a.goto('about:blank')
-        start()
-        a.goto(origin+'/');login();desk()
+        a.goto(origin+'/');click('Use a passkey');desk()
+        old=a.context.cookies()
+        a.goto('about:blank')
+        start('setup')
+        a.goto(origin+'/')
+        revoke('passkeys','all passkeys')
+        click('Use a passkey')
+        a.get_by_text('Could not complete sign-in.',exact=False).wait_for()
+        assert a.request.get(origin+'/api/lab').status==401
+        click('Continue with SSO');desk()
+        click('Sign out');a.wait_for_url('**/login')
+        cdp.send('WebAuthn.clearCredentials',dict(authenticatorId=authenticator['authenticatorId']))
+        proof();click('Create a passkey');desk()
+        click('Sign out');a.wait_for_url('**/login')
+        revoke('sso','single sign-on')
+        click('Continue with SSO');a.wait_for_url('**/login?failed=1')
+        assert a.request.get(origin+'/api/lab').status==401
+        click('Use a passkey');desk()
+        click('Sign out');a.wait_for_url('**/login')
+        Provider.subject='replacement'
+        proof();click('Link single sign-on');desk()
+        a.goto('about:blank')
+        start('on')
+        a.context.add_cookies(old)
+        assert a.request.get(origin+'/api/lab').status==401
+        a.goto(origin+'/');click('Continue with SSO');desk()
         assert a.request.get(origin+'/api/lab').json()['account']['day']==2
-        assert c.execute('SELECT id FROM users').fetchall()==[(owner,)]
-        print('PASS 360px root, proof, passkey and signed SSO, wrong subject denial, logout, restart, legacy rollback')
+        a.goto('about:blank')
+        start()
+        a.goto(origin+'/');desk()
+        assert a.request.get(origin+'/api/lab').json()['account']['day']==2
+        assert c.execute('SELECT * FROM users').fetchall()==[(owner,'pilot','disabled','disabled')]
+        Proxy.assertion=None
+        assert a.request.get(origin+'/api/lab').status==403
+        print('PASS 360px Access migration, signed SSO and passkey, both revocations and replacements, session denial, Access rollback')
         b.close()
     finally:
         if proc:proc.terminate();proc.wait()
