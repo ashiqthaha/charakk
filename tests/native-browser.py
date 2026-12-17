@@ -246,7 +246,16 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 click('Sign out');a.wait_for_url('**/login')
         a.goto('about:blank')
         start('on')
+        a.context.clear_cookies()
+        r=a.request.get(origin+'/',max_redirects=0)
+        assert r.status==303 and r.headers['location']=='/login'
         a.goto(origin+'/')
+        assert a.url==origin+'/login'
+        assert a.get_by_role('button',name='Use a passkey').is_visible()
+        assert a.get_by_role('button',name='Continue with SSO').is_visible()
+        for route in ('signup','enroll','api/lab','api/academy','api/profile','api/mission','api/leaderboard','leaderboard','api/history','api/iex'):
+            denied=a.request.get(origin+'/'+route,max_redirects=0)
+            assert denied.status in (401,403) and denied.headers['cache-control']=='no-store'
         assert not a.locator('input[type=password]').count()
         for route in ('api/history?symbol=AAPL','api/iex?symbol=AAPL','api/leaderboard','api/lab'):
             assert a.request.get(origin+'/'+route).status in (401,403)

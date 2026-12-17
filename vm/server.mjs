@@ -124,7 +124,13 @@ async function show(a,mode){
  return {account:a,mode,today:easternDay(),...(mode==='replay'?{quotes:replayQuotes(a.day),status:'Synthetic prices · market replay · not live'}:await market(config))};
 }
 const server=createServer(async(req,res)=>{
- const pathname=new URL(req.url,origin).pathname,method=req.method;
+ const method=req.method;
+ let pathname;
+ try{
+  const target=new URL(req.url,origin);
+  if(!req.url.startsWith('/')||target.origin!==origin)throw Error();
+  pathname=target.pathname;
+ }catch{return response(res,400,{error:'Invalid request target.'});}
  try{
   if(method==='GET'&&pathname==='/health')return response(res,200,{ok:true,paperOnly:true});
   const assertion=req.headers['cf-access-jwt-assertion'];

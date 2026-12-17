@@ -26,6 +26,13 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
  const action=(session,kind,extra={})=>fetch(origin+'/api/lab',{method:'POST',headers:{origin,cookie:session,'Content-Type':'application/json'},body:JSON.stringify({kind,id:crypto.randomUUID(),...extra})});
  try{
   await start();
+  await t.test('ordinary routing errors are private and leave the paper service available',async()=>{
+   const missing=await get('/missing-page');
+   assert.equal(missing.status,404);
+   assert.equal(missing.headers.get('cache-control'),'no-store');
+   assert.deepEqual(await missing.json(),{error:'Not found.'});
+   assert.deepEqual(await (await get('/health')).json(),{ok:true,paperOnly:true});
+  });
   assert.deepEqual(await (await get('/health')).json(),{ok:true,paperOnly:true});
   assert.equal((await get('/api/lab')).status,401);
   for(const path of ['/signup','/login']){
