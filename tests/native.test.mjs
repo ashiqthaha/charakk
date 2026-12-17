@@ -74,3 +74,20 @@ test('recovery is atomic, scoped to the pinned owner and invalidates outstanding
  await assert.rejects(post('/auth/revoke-sso',outstanding),/Authentication unavailable/);
  db.close();
 });
+
+test('password setup requires both local pins and rejects assertion-based confirmation',async()=>{
+ const db=new DatabaseSync(':memory:');
+ db.exec('CREATE TABLE users(id TEXT PRIMARY KEY,username TEXT UNIQUE)');
+ const id=randomUUID();
+ db.prepare('INSERT INTO users VALUES (?,?)').run(id,'pilot');
+ const create=extra=>nativeAuth({db,origin:'https://practice.example',okAttempt:()=>true,sameSite:()=>true,
+  config:{CHARAKK_SIGNUPS:'closed',CHARAKK_NATIVE_AUTH:'password-setup',CHARAKK_OWNER_ID:id,
+   CHARAKK_OWNER_USERNAME:'pilot',CHARAKK_OIDC_ISSUER:'https://id.example',CHARAKK_OIDC_CLIENT_ID:'fixture',
+   CHARAKK_OIDC_CLIENT_SECRET:randomUUID(),...extra}});
+ for(const extra of [{CHARAKK_OWNER_USERNAME:undefined},{CHARAKK_OWNER_USERNAME:'other'},
+  {CHARAKK_OWNER_ID:randomUUID()},{CHARAKK_ACCESS_OWNER:'{}'},{CHARAKK_NATIVE_AUTH:'on'}])assert.throws(()=>create(extra));
+ const app=create();
+ assert.throws(()=>app.passwordProof({},randomUUID()));
+ await assert.rejects(app.handle({method:'POST',headers:{}},{},'/auth/confirm',null,{owner:id,binding:randomUUID()}));
+ db.close();
+});

@@ -11,20 +11,21 @@ const getCookie=(req,name)=>(req.headers.cookie??'').split(';').map(v=>v.trim())
 const flowCookie=id=>flowName+'='+id+'; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age='+lifetime;
 
 export function nativeAuth({db,config,origin,body,response,html,move,sameSite,okAttempt,issue}){
- const {CHARAKK_NATIVE_AUTH:mode,CHARAKK_OWNER_ID:owner,CHARAKK_OIDC_ISSUER:issuer,
+ const {CHARAKK_NATIVE_AUTH:mode,CHARAKK_OWNER_ID:owner,CHARAKK_OWNER_USERNAME:username,CHARAKK_OIDC_ISSUER:issuer,
   CHARAKK_OIDC_CLIENT_ID:clientId,CHARAKK_OIDC_CLIENT_SECRET:secret}=config;
  if(mode===undefined){
-  check([owner,issuer,clientId,secret].every(x=>x===undefined));
+  check([owner,username,issuer,clientId,secret].every(x=>x===undefined));
   return null;
  }
- const setup=mode==='setup';
- check((setup||mode==='on')&&(setup?!!config.CHARAKK_ACCESS_OWNER:config.CHARAKK_ACCESS_OWNER===undefined)&&config.CHARAKK_SIGNUPS==='closed'
+ const bridge=mode==='password-setup',setup=mode==='setup'||bridge;
+ check((setup||mode==='on')&&(mode==='setup'?!!config.CHARAKK_ACCESS_OWNER:config.CHARAKK_ACCESS_OWNER===undefined)&&config.CHARAKK_SIGNUPS==='closed'
   &&config.CHARAKK_MARKET_ENABLED!=='true'&&origin.startsWith('https://')&&owner&&issuer&&clientId&&secret);
  const provider=new URL(issuer);
  check(provider.protocol==='https:'&&!provider.username&&!provider.password&&!provider.hash&&!provider.search);
  const user=db.prepare('SELECT username FROM users WHERE id=?').get(owner);
  check(user);
- if(setup){
+ if(bridge||username!==undefined)check(username===user.username);
+ if(mode==='setup'){
   const pin=JSON.parse(config.CHARAKK_ACCESS_OWNER);
   check(pin.userId===owner&&pin.username===user.username);
  }
@@ -65,16 +66,21 @@ export function nativeAuth({db,config,origin,body,response,html,move,sameSite,ok
   check(x?.kind===kind&&x.binding===binding&&x.until>Date.now());
   return x;
  }
- function page(res,link=false,failed=false){
+ function page(res,link=false,failed=false,status=200){
   const first=setup&&!link&&!identity()&&!keys().length;
   html(res,`<main><section class="panel signin native">
    <div class="brokerHead"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" d="M3 11v9M10 3v15M17 1v10"/></svg>Charakk <span>PAPER ONLY</span></div>
-   <h1>${first?'Set up sign-in':link?'Add a sign-in method':'Sign in to practice'}</h1>
-   ${first?'':`<p>${link?'Choose one method. Confirm your private account again before each change.':'Open your private desk with a linked sign-in method.'}</p>
+   <h1>${first&&!bridge?'Set up sign-in':link?'Add a sign-in method':'Sign in to practice'}</h1>
+   ${bridge&&!link?`<form method="post" action="/login">
+   <label for="username">Username</label><input id="username" name="username" autocomplete="username" required maxlength="24">
+   <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required>
+   <button class="primary full" type="submit">Sign in</button>
+   <button class="full" type="submit" name="intent" value="manage">Manage sign-in</button></form>`:''}
+   ${first?'': `<p>${link?'Choose one method. Confirm your private account again before each change.':'Open your private desk with a linked sign-in method.'}</p>
    <button class="primary full" data-auth="${link?'register':'passkey'}">${link?'Create a passkey':'Use a passkey'}</button>
    ${link&&identity()?'<p>Single sign-on linked.</p>':'<button class="full" data-auth="'+(link?'link':'sso')+'">'+(link?'Link single sign-on':'Continue with SSO')+'</button>'}`}
    <p role="alert">${failed?'Sign-in failed. Try again with a linked account.':''}</p>
-   ${setup&&!link?`<form method="post" action="/auth/confirm">
+   ${setup&&!bridge&&!link?`<form method="post" action="/auth/confirm">
    <p>Private setup allows changes to your existing practice account. Continue only on your own device.</p>
    <button type="submit">Confirm my practice account</button></form>`:''}
    ${link?`<details><summary>Recover account</summary>
@@ -84,10 +90,10 @@ export function nativeAuth({db,config,origin,body,response,html,move,sameSite,ok
     <button>Revoke ${label}</button></form>`:'').join('')}</details>`:''}
    ${link?'<a href="/login">Back to sign in</a>':''}
    ${!setup?'<details><summary>Can’t sign in?</summary><p>Try your other linked method. For a lost device or blocked provider, ask your operator to reopen private recovery. Never share a password or sign-in code.</p></details>':''}
-  </section></main><script defer src="/assets/signin.js"></script>`);
+  </section></main><script defer src="/assets/signin.js"></script>`,status);
  }
  async function handle(req,res,path,session,verified){
-  if(setup)check(verified?.owner===owner&&verified.binding);
+  if(setup&&!bridge)check(verified?.owner===owner&&verified.binding);
   const binding=verified?.binding;
   const epoch=generation;
   const save=(kind,data)=>{
@@ -105,7 +111,7 @@ export function nativeAuth({db,config,origin,body,response,html,move,sameSite,ok
   }
   check(!session&&okAttempt('native',120));
   if(setup&&post&&sameSite(req)){
-   if(path==='/auth/confirm')return move(res,'/auth/setup',save('proof'));
+   if(!bridge&&path==='/auth/confirm')return move(res,'/auth/setup',save('proof'));
    if(path==='/auth/revoke-passkeys'||path==='/auth/revoke-sso'){
     const passkeys=path==='/auth/revoke-passkeys';
     const form=new URLSearchParams(await body(req,128));
@@ -176,5 +182,9 @@ export function nativeAuth({db,config,origin,body,response,html,move,sameSite,ok
   }
   return response(res,200,{url:'/'},undefined,{'Set-Cookie':issue(owner)});
  }
- return {owner,handle,page};
+ function passwordProof(res,id){
+  check(bridge&&id===owner);
+  return move(res,'/auth/setup',store('proof',undefined));
+ }
+ return {owner,handle,page,bridge,passwordProof};
 }

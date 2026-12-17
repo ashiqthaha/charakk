@@ -17,7 +17,7 @@ Session steps illustrate fictional prices without invented timestamps or volume.
 
 ## Private US history
 
-Choose **Markets → US history** in an existing owner-only session. This requests real, completed US stock or ETF sessions from [Market History](https://getmarkethistory.com/docs/guides/download-historical-price-data#free-download-no-key). It needs no account or API key. This private chart shows the most recent 16 available daily bars from the prior 50 calendar days. The date is the New York session date, using the [provider’s regular-session conventions](https://getmarkethistory.com/docs/bars/). The close date is explicit. Prices are unadjusted. A missing or invalid response shows an error and does not fall back to simulated values.
+Choose **Markets → US history** in an authorized owner session. For password installations, this requires a separate [private history pin](ops/OWNER-RELEASE.md) and leaves login unchanged. This requests real, completed US stock or ETF sessions from [Market History](https://getmarkethistory.com/docs/guides/download-historical-price-data#free-download-no-key). It needs no account or API key. This private chart shows the most recent 16 available daily bars from the prior 50 calendar days. The date is the New York session date, using the [provider’s regular-session conventions](https://getmarkethistory.com/docs/bars/). The close date is explicit. Prices are unadjusted. A missing or invalid response shows an error and does not fall back to simulated values.
 
 The [data license, section 5](https://getmarkethistory.com/docs/terms/#5-data-license) permits keyless internal research and prohibits redistribution of raw data. Only the single verified owner can use this view. Do not share access, publish price histories or expose the route to a wider audience. The process limits uncached requests to one per 31 seconds across the allowlist and caches each successful result in memory for six hours. A shared network address can still be rate limited. No history request is made until the user selects the tab.
 
@@ -67,4 +67,4 @@ GitHub Actions installs the pinned dependencies, builds the site, and runs the t
 
 For an existing private account, [Access-only sign-in](ops/ACCESS.md) can replace the second login.
 
-[In-app sign-in](ops/OWNER-RELEASE.md) adds owner-linked passkeys and OpenID Connect. It requires private setup and a reviewed schema change before removing any existing access gate.
+[In-app sign-in](ops/OWNER-RELEASE.md) adds owner-linked passkeys and OpenID Connect. For existing password accounts, supervised password-setup preserves normal sign-in while each new method is linked and tested. Keep the private gate active.

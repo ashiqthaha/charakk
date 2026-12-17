@@ -2,7 +2,7 @@
 All traffic stays on loopback. No real identity, credentials or database required.
 """
 import base64, hashlib, http.client, http.server, json, os, secrets, sqlite3
-import uuid, ssl, subprocess, tempfile, threading, time
+import sys, uuid, ssl, subprocess, tempfile, threading, time
 from urllib.parse import parse_qs, urlencode, urlsplit
 from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import hashes
@@ -91,7 +91,9 @@ def assertion(age=0,subject='private-owner'):
     signed=encode(dict(alg='RS256',kid='edge'))+'.'+encode(payload)
     return signed+'.'+b64(edge.sign(signed.encode(),padding.PKCS1v15(),hashes.SHA256()))
 
-def start(mode=None):
+pilot='--password-pilot' in sys.argv
+
+def start(mode=None,stage=False,history=False):
     global proc,port
     if proc:
         proc.terminate()
@@ -103,14 +105,20 @@ def start(mode=None):
             CHARAKK_OIDC_CLIENT_SECRET=secret,CHARAKK_OIDC_ISSUER=issuer)
     cmd=['node']
     Proxy.assertion=None
-    if mode!='on':
+    if pilot:
+        Proxy.assertion='forged'
+        if history:env.update(CHARAKK_HISTORY_OWNER=json.dumps(dict(userId=owner,username='pilot')))
+        if mode:
+            env.update(CHARAKK_OWNER_USERNAME='pilot')
+            if mode=='setup':env.update(CHARAKK_NATIVE_AUTH='password-setup')
+    elif mode!='on':
         Proxy.assertion=assertion()
         env.update(CHARAKK_ACCESS_OWNER=json.dumps(pin),TEST_KEYS=tmp+'/keys',TEST_ISSUER=issuer)
         cmd+=['--import',os.path.join(os.path.dirname(os.path.abspath(__file__)),'fixtures/access-keys.mjs')]
-    if mode=='on':
+    if mode=='on' or history:
         cmd+=['--import',os.path.join(os.path.dirname(os.path.abspath(__file__)),'fixtures/iex.mjs')]
     proc=subprocess.Popen(cmd+['vm/server.mjs'],env=env,stdout=subprocess.PIPE,
-        cwd=os.environ.get('LEGACY_DIR') if mode is None else os.environ.get('DESK_STAGE'))
+        cwd=os.environ.get('LEGACY_DIR') if mode is None and not stage else os.environ.get('DESK_STAGE'))
     port=int(proc.stdout.readline().split()[-1])
 
 with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
@@ -135,7 +143,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     try:
         start()
         with sqlite3.connect(db) as c:
-            c.execute('INSERT INTO users VALUES (?,?,?,?)',(owner,'pilot','disabled','disabled'))
+            password=secrets.token_urlsafe()
+            def account(uid,name):
+                salt=secrets.token_hex(16)
+                hashed=hashlib.scrypt(password.encode(),salt=salt.encode(),n=32768,r=8,p=1,maxmem=67108864,dklen=64)
+                return (uid,name,salt,hashed.hex())
+            rows=[account(owner,'pilot'),account(str(uuid.uuid4()),'other')] if pilot else [(owner,'pilot','disabled','disabled')]
+            c.executemany('INSERT INTO users VALUES (?,?,?,?)',rows)
         b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'))
         a=b.new_page(viewport={'width':360,'height':800},is_mobile=True,has_touch=True,ignore_https_errors=True)
         a.set_default_timeout(7000)
@@ -147,40 +161,89 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         def desk():
             a.wait_for_selector('.instrument .last strong')
             assert a.url==origin+'/' and a.evaluate('document.documentElement.scrollWidth')==360
+        def password_form(action='Sign in',name='pilot'):
+            a.fill('#username',name);a.fill('#password',password);click(action)
+        def anonymous():
+            for path in ('/','/signup'):
+                r=a.request.get(origin+path,max_redirects=0)
+                assert r.status==303 and r.headers['location']=='/login'
+            assert a.request.get(origin+'/api/lab').status==401
+            assert a.request.post(origin+'/signup',headers={'Origin':origin},form={}).status==403
+            a.goto(origin+'/')
         def proof():
-            click('Confirm my practice account');a.wait_for_selector('[data-auth=register]')
+            if pilot:password_form('Manage sign-in')
+            else:click('Confirm my practice account')
+            a.wait_for_selector('[data-auth=register]')
             assert a.evaluate('document.documentElement.scrollWidth')==360
         def revoke(kind,label):
             proof();a.locator('summary').click()
             a.locator('input[value='+kind+']').check()
             click('Revoke '+label);a.wait_for_url('**/login')
             assert c.execute('SELECT count(*) FROM sessions WHERE owner=?',(owner,)).fetchone()==(0,)
-        a.goto(origin+'/');desk()
+        if pilot:
+            anonymous();password_form();desk()
+        else:a.goto(origin+'/');desk()
         click('Next session →');a.locator('.alert').wait_for()
         click('Paper buy');a.fill('#qty','0.5');click('Review buy');click('Confirm paper buy')
         a.get_by_text('Bought 0.5 JOLT',exact=True).wait_for()
         saved=a.request.get(origin+'/api/lab').json()['account']
         a.goto('about:blank')
-        start('setup')
-        for token in (None,assertion(subject='another'),assertion(age=901)):
-            Proxy.assertion=token
-            assert a.request.get(origin+'/').status==403
-            assert a.request.post(origin+'/auth/confirm',headers={'Origin':origin}).status==403
-        Proxy.assertion=assertion()
-        a.goto(origin+'/')
-        assert not a.locator('input[type=password]').count()
-        for route in ('login','signup','enroll','auth/register','auth/link','auth/finish','auth/revoke-sso'):
-            assert a.request.post(origin+'/'+route,headers={'Origin':origin},data={}).status==403
-        assert a.request.post(origin+'/auth/confirm',headers={'Origin':'https://other.example'}).status==403
-        proof()
-        Proxy.assertion=assertion()
-        assert a.request.post(origin+'/auth/register',headers={'Origin':origin},data={}).status==403
-        a.goto(origin+'/')
+        if pilot:
+            start(stage=True)
+            a.goto(origin+'/');desk()
+            assert a.request.get(origin+'/api/lab').json()['account']==saved
+            assert a.request.get(origin+'/api/history?symbol=AAPL').status==403
+            click('Sign out');a.wait_for_url('**/login')
+            anonymous();password_form();desk()
+            start(stage=True,history=True)
+            a.goto(origin+'/');desk()
+            click('US history');a.wait_for_selector('.historyView .plot')
+            assert a.locator('.body').count()==16 and not a.locator('.sides,#qty').count()
+            click('Sign out');a.wait_for_url('**/login')
+            password_form(name='other');desk()
+            assert a.request.get(origin+'/api/history?symbol=AAPL').status==403
+            assert not a.get_by_text('US history',exact=True).count()
+            start('setup')
+            a.goto(origin+'/');desk()
+            click('Sign out');a.wait_for_url('**/login')
+            for name,pwd in [('other',password),('pilot',secrets.token_urlsafe())]:
+                assert a.request.post(origin+'/login',headers={'Origin':origin},
+                    form=dict(username=name,password=pwd,intent='manage')).status==401
+            for route in ('auth/confirm','auth/register','auth/link','auth/revoke-sso','signup','enroll'):
+                assert a.request.post(origin+'/'+route,headers={'Origin':origin},data={}).status==403
+            assert a.request.post(origin+'/login',headers={'Origin':'https://other.example'},
+                form=dict(username='pilot',password=password,intent='manage')).status==403
+            password_form();desk()
+            assert a.request.post(origin+'/auth/register',headers={'Origin':origin},data={}).status==403
+            click('Sign out');a.wait_for_url('**/login')
+        else:
+            start('setup')
+            for token in (None,assertion(subject='another'),assertion(age=901)):
+                Proxy.assertion=token
+                assert a.request.get(origin+'/').status==403
+                assert a.request.post(origin+'/auth/confirm',headers={'Origin':origin}).status==403
+            Proxy.assertion=assertion()
+            a.goto(origin+'/')
+            assert not a.locator('input[type=password]').count()
+            for route in ('login','signup','enroll','auth/register','auth/link','auth/finish','auth/revoke-sso'):
+                assert a.request.post(origin+'/'+route,headers={'Origin':origin},data={}).status==403
+            assert a.request.post(origin+'/auth/confirm',headers={'Origin':'https://other.example'}).status==403
+            proof()
+            Proxy.assertion=assertion()
+            assert a.request.post(origin+'/auth/register',headers={'Origin':origin},data={}).status==403
+            a.goto(origin+'/')
         proof();click('Create a passkey');desk()
         assert a.request.get(origin+'/api/history?symbol=AAPL').status==403
         click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
         proof();click('Link single sign-on');desk()
         click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
+        if pilot:
+            for method in ('Continue with SSO','Use a passkey','Sign in'):
+                if method=='Sign in':password_form()
+                else:click(method)
+                desk()
+                assert a.request.get(origin+'/api/lab').json()['account']==saved
+                click('Sign out');a.wait_for_url('**/login')
         a.goto('about:blank')
         start('on')
         a.goto(origin+'/')
@@ -246,13 +309,21 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         a.goto(origin+'/');click('Continue with SSO');desk()
         assert a.request.get(origin+'/api/lab').json()['account']==saved
         a.goto('about:blank')
-        start()
-        a.goto(origin+'/');desk()
+        if pilot:
+            start('setup')
+            a.goto(origin+'/');click('Use a passkey');desk()
+            start()
+            anonymous();password_form();desk()
+            print('PASS 360px password baseline, desk restart, scoped history, supervised linking, both trials, native recovery, password rollback')
+        else:
+            start()
+            a.goto(origin+'/');desk()
+            Proxy.assertion=None
+            assert a.request.get(origin+'/api/lab').status==403
+            Proxy.assertion=assertion()
+            print('PASS 360px Access migration, signed SSO and passkey, both revocations and replacements, session denial, Access rollback')
         assert a.request.get(origin+'/api/lab').json()['account']==saved
-        assert c.execute('SELECT * FROM users').fetchall()==[(owner,'pilot','disabled','disabled')]
-        Proxy.assertion=None
-        assert a.request.get(origin+'/api/lab').status==403
-        print('PASS 360px Access migration, signed SSO and passkey, both revocations and replacements, session denial, Access rollback')
+        assert c.execute('SELECT * FROM users').fetchall()==rows
         b.close()
     finally:
         if proc:proc.terminate();proc.wait()
