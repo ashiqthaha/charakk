@@ -31,3 +31,72 @@ export async function market(env:Settings):Promise<{quotes:Quote[];status:string
   return {quotes,status:'Alpaca · completed daily bars · not real-time'};
  }catch{return {quotes:[],status:'Daily source unavailable. Daily trades are disabled; replay still works.'};}
 }
+
+// Independent, display-only IEX path. Never produce a lab Quote or an order price.
+type IexSettings={CHARAKK_IEX_ENABLED?:string;CHARAKK_IEX_KEY?:string;CHARAKK_IEX_SECRET?:string};
+const easternTime=new Intl.DateTimeFormat('en-GB',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const priceOk=(v:number)=>Number.isFinite(v)&&v>0&&v<1e6;
+function instant(s:string,now:number){
+ const t=Date.parse(s);
+ if(typeof s!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(s)||!Number.isFinite(t)||t>now||new Date(t).toISOString().slice(0,19)!==s.slice(0,19))throw Error('Invalid timestamp');
+ return t;
+}
+export function regularWindow(now:number){
+ const d=new Date(now),time=easternTime.format(d);
+ const day=new Date(easternDay(d)+'T00:00:00Z').getUTCDay();
+ return day>0&&day<6&&time>='09:30'&&time<'16:00';
+}
+async function loadIex(symbol:string,headers:Record<string,string>){
+ const base='https://data.alpaca.markets/v2/stocks/'+symbol;
+ async function request(path:string){
+  const r=await fetch(base+path,{headers,redirect:'error',signal:AbortSignal.timeout(5000)});
+  if(!r.ok)throw Error('IEX unavailable');
+  return r.json();
+ }
+ const [snapshot,data]=await Promise.all([request('/snapshot?feed=iex'),request('/bars?feed=iex&timeframe=1Min&sort=desc&limit=17&adjustment=raw&start='+encodeURIComponent(new Date(Date.now()-7*86400000).toISOString()))]);
+ const now=Date.now(),trade=snapshot.latestTrade,q=snapshot.latestQuote;
+ if(snapshot.symbol!==symbol||data.symbol!==symbol||trade?.x!=='V'||!priceOk(trade.p)||!Array.isArray(data.bars)||data.bars.length>17)throw Error('Invalid snapshot');
+ const at=instant(trade.t,now);
+ const quote=q?.ax==='V'&&q?.bx==='V'&&priceOk(q.bp)&&priceOk(q.ap)&&q.ap>=q.bp?
+  {bid:q.bp,ask:q.ap,at:instant(q.t,now)}:null;
+ const bars:{date:string;open:number;high:number;low:number;close:number;volume:number;at:number}[]=[];
+ let previous=Infinity;
+ for(const b of data.bars){
+  const t=instant(b.t,now);
+  if(t>=previous||t%60000!==0||![b.o,b.h,b.l,b.c].every(priceOk)||b.l>Math.min(b.o,b.c)||b.h<Math.max(b.o,b.c)||!Number.isSafeInteger(b.v)||b.v<0)throw Error('Invalid bar');
+  previous=t;
+  if(t+60000>now||bars.length>=16)continue;
+  const d=new Date(t);
+  bars.push({date:easternDay(d)+' '+easternTime.format(d),open:b.o,high:b.h,low:b.l,close:b.c,volume:b.v,at:t});
+ }
+ return {symbol,at,last:trade.p,quote,bars:bars.reverse()};
+}
+export type MarketSnapshot={
+ source:{provider:string;feed:string;coverage:string;currency:string;intervalSeconds:number};
+ session:{regular:boolean;basis:string;zone:string};
+ freshness:{asOf:number;tradeAgeSeconds:number;quoteAgeSeconds:number|null;barAgeSeconds:number|null;staleSeconds:number};
+ symbol:string;last:number;at:number;
+ quote:{bid:number;ask:number;at:number}|null;
+ bars:{date:string;open:number;high:number;low:number;close:number;volume:number;at:number}[];
+};
+export function privateIex(env:IexSettings,verifiedOwnerMode:boolean){
+ if(!verifiedOwnerMode||env.CHARAKK_IEX_ENABLED!=='true'||!env.CHARAKK_IEX_KEY?.trim()||!env.CHARAKK_IEX_SECRET?.trim())return null;
+ const headers={'APCA-API-KEY-ID':env.CHARAKK_IEX_KEY,'APCA-API-SECRET-KEY':env.CHARAKK_IEX_SECRET};
+ // Cache failures too. Five fixed symbols, at most two upstream GETs per symbol per 15 seconds.
+ const cache=new Map<string,{until:number;result:ReturnType<typeof loadIex>}>();
+ return async(symbol:string):Promise<MarketSnapshot>=>{
+  if(!Object.hasOwn(dailySymbols,symbol))throw Error('Unsupported instrument');
+  const entry=cache.get(symbol);
+  const result=entry&&entry.until>Date.now()?entry.result:loadIex(symbol,headers);
+  if(result!==entry?.result)cache.set(symbol,{until:Date.now()+15000,result});
+  const value=await result,now=Date.now();
+  const age=(at:number)=>Math.max(0,Math.floor((now-at)/1000));
+  const lastBar=value.bars.at(-1);
+  return {...value,
+   source:{provider:'Alpaca Basic',feed:'IEX',coverage:'Single exchange',currency:'USD',intervalSeconds:60},
+   session:{regular:regularWindow(now),basis:'Weekday schedule estimate',zone:'America/New_York'},
+   freshness:{asOf:now,tradeAgeSeconds:age(value.at),quoteAgeSeconds:value.quote?age(value.quote.at):null,
+    barAgeSeconds:lastBar?age(lastBar.at):null,staleSeconds:60}
+  };
+ };
+}

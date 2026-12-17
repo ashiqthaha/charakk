@@ -24,7 +24,7 @@ def fixture(route):
 
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM','/usr/bin/chromium'))
-    for width in [360,1366]:
+    for width in [360,390,768,1366]:
         a=browser.new_page(viewport={'width':width,'height':800},has_touch=width==360,is_mobile=width==360)
         a.route('**/*',fixture)
         a.set_default_timeout(5000)
@@ -43,20 +43,20 @@ with sync_playwright() as pw:
         load(csv.replace('88888','10'));a.get_by_role('alert').wait_for();fit()
         assert not a.locator('.candles').count()
         load(csv);a.wait_for_selector('.candles svg');fit()
-        assert a.locator('.candles rect').count()==1
+        assert a.locator('.candles .body').count()==1
         plot=a.locator('.candles svg')
         assert plot.bounding_box()['y']+plot.bounding_box()['height']<800
         html=a.locator('.imported').inner_html()
         assert all(x not in html for x in ['88888','2020-01-06','12,345','NaN','Infinity'])
-        assert 'Imported CSV' in html and 'FIX.TST' in html and 'Unverified' in html
+        assert 'Historical · CSV' in html and 'FIX.TST' in html and 'Unverified' in html
         click('Next day');fit()
-        assert a.locator('.candles rect').count()==2 and a.get_by_text('End of file').is_disabled()
-        assert a.locator('.quote strong').inner_text()=='$8.00'
+        assert a.locator('.candles .body').count()==2 and a.get_by_text('End of file').is_disabled()
+        assert a.locator('.last strong').inner_text()=='$8.00'
         a.locator('.candles summary').click();fit()
         assert a.locator('.candles tbody tr').count()==2
         click('Restart');assert '88888' not in a.locator('.imported').inner_html()
         click('Clear file');load(csv);a.wait_for_selector('.candles svg')
-        click('Simulator');assert 'Synthetic candles' in a.locator('.candles').inner_text()
+        click('Simulator');assert 'Simulated' in a.locator('.candles').inner_text()
         click('Historical CSV');assert a.locator('#bars').count()==1
         click('Simulator');fit()
         assert requests==[],requests

@@ -9,9 +9,25 @@ An educational web app, not a brokerage or lender. No real money, deposits, secu
 - **Risk check:** the desk shows the largest holding as a percentage of cash plus positions, not a recommendation or a complete diversification measure.
 - **Daily closes:** separate account, optional Alpaca completed U.S. bars, not intraday quotes. With no configured feed, this mode refuses price-dependent orders. Fees, slippage, dividends and corporate actions are not modeled.
 
+## Paper desk
+
+Markets opens on simulated instruments. Select a watchlist row, inspect a candle by touch or with arrow keys, then choose Paper buy or Paper sell. Review uses the simulator’s quantity, holdings and cash checks. Only explicit confirmation sends the paper action. The server validates the order again. Portfolio contains balances, positions, activity, daily-close mode and virtual bank controls. The decision journal is under More → Academy.
+
+Session steps illustrate fictional prices without invented timestamps or volume. Imported daily candles and private IEX minute candles are separate, read-only views. Every candle and its volume come from one source. No fallback combines feeds.
+
+## Optional private US equity view
+
+The [Alpaca Basic feed](https://docs.alpaca.markets/us/docs/about-market-data-api) covers IEX alone. Prices, spreads and volume can differ from consolidated US data. This view polls while visible and shows the last trade, available bid and ask, and up to 16 completed minute bars. No chart, trade or credentials are stored by the adapter.
+
+The feature defaults to off. Only after confirming provider terms permit this private use, an authorized operator can supply CHARAKK_IEX_ENABLED=true and separate CHARAKK_IEX_KEY and CHARAKK_IEX_SECRET in the protected server environment. Keep the original pinned Access owner and closed signup. Keep CHARAKK_MARKET_ENABLED=false for this setup. That separate legacy setting controls daily-close practice. Never include keys in client code or logs.
+
+Only the authenticated owner can request GET /api/iex for the five supported symbols. Upstream reads are restricted to Alpaca data snapshots and bars with feed=iex. The server caches per symbol for 15 seconds including failures. The panel reports New York timestamps and marks trades or quotes older than 60 seconds and bars starting over 180 seconds ago as stale. Session indicators use weekday clock bounds. They cannot verify exchange holidays, early closes or trading halts. Failure clears the view. The IEX route cannot submit orders.
+
+Run `python tests/desk-browser.py` after building with Chromium, Python Playwright, cryptography and OpenSSL. The loopback test uses disposable SQLite, signed fixture identities and a mock data provider. DESK_STAGE can point to the 11-file assembled release. The test requires no provider account.
+
 ## Historical CSV replay
 
-Choose **Trade desk → Historical CSV** and select a file you have permission to use. The simulator opens by default. Imported bars stay in this browser view and clear on exit or reload. They never enter orders, account storage, missions or leaderboards.
+Choose **Markets → Historical CSV** and select a file you have permission to use. The simulator opens by default. Imported bars stay in this browser view and clear on exit or reload. They never enter orders, account storage, missions or leaderboards.
 
 Use UTF-8, unquoted comma-separated columns in any order with a header of `symbol,date,open,high,low,close,volume`. Omit the volume column for OHLC. This is separate from the operator CLI format.
 

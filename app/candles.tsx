@@ -1,47 +1,99 @@
+import {useLayoutEffect,useRef,useState} from 'react';
 import {replayCandles} from '../lib/candles';
 import type {Quote} from '../lib/lab';
 
-const price=(cents:number)=>'$'+(cents/100).toFixed(2);
-export default function Candles({quote,day}:{quote:Quote;day:number}){
- const bars=replayCandles(quote,day);
- const low=Math.min(...bars.map(b=>b.low)),high=Math.max(...bars.map(b=>b.high));
+type Bar={open:number;high:number;low:number;close:number;volume?:number;date?:string};
+const currency=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6,useGrouping:false});
+const price=currency.format;
+const up='#20c6a2',down='#ff657c';
 
- return <figure className="candles">
-  <figcaption>Synthetic candles · Session {day} of 252</figcaption>
-  <CandlePlot bars={bars} format={price} label={quote.symbol+' simulated session. Open '+price(bars[0].open)+', high '+price(high)+', low '+price(low)+', close '+price(quote.cents)}/>
-  <details>
-   <summary>Open, high, low &amp; close</summary>
-   <p>Each candle illustrates one part of this completed session. Hollow bodies closed at or above their open. Filled bodies fell. Wicks mark highs and lows.</p>
-   <p>Only session closes are replay prices. The first session opens at the simulator’s starting price. Practice orders use the displayed session close.</p>
-   <div className="tableWrap" tabIndex={0}><table aria-label="Synthetic candle prices in dollars">
-    <thead><tr>{['#','Open','High','Low','Close'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
-    <tbody>{bars.map((b,i)=><tr key={i}><th scope="row">{i+1}</th>{[b.open,b.high,b.low,b.close].map((v,j)=><td key={j}>{price(v)}</td>)}</tr>)}</tbody>
-   </table></div>
-  </details>
- </figure>;
+export function Change({value,previous}:{value:number;previous?:number}){
+ if(!previous)return <span className="muted">First close</span>;
+ const diff=value-previous,sign=diff>0?'+':diff<0?'−':'';
+ return <span className={diff>0?'gain':diff<0?'loss':'muted'}>{sign}{price(Math.abs(diff))} ({sign}{Math.abs(diff/previous*100).toFixed(2)}%)</span>;
 }
 
-export function CandlePlot({bars,label,format}:{
- bars:{open:number;high:number;low:number;close:number}[];label:string;format:(value:number)=>string
-}){
- const low=Math.min(...bars.map(b=>b.low)),high=Math.max(...bars.map(b=>b.high));
- const step=216/Math.max(1,bars.length-1);
- const ticks=[0,1,2,3,4].map(i=>high-(high-low)*i/4);
- const y=(n:number)=>low===high?90:160-140*(n-low)/(high-low);
- return <svg viewBox="0 0 328 180" role="img" aria-label={label}>
-   {ticks.map((value,i)=>{
-    if(i>0&&format(value)===format(ticks[i-1]))return null;
-    return <g key={i} transform={'translate(0 '+y(value)+')'}>
-     <path d="M6 0H235" stroke="#35483f" strokeDasharray="3 4"/>
-     <text x="322" y="4" fontSize="11" textAnchor="end" fill="#bdcec6">{format(value)}</text>
-    </g>;
-   })}
-   {bars.map(({open,high,low,close},i)=>{
-    const color=close>=open?'#86efc1':'#ff9686';
-    return <g key={i} transform={'translate('+(12+i*step)+' 0)'} stroke={color} strokeWidth="1.6">
-     <line y1={y(high)} y2={y(low)}/>
-     <rect x="-4.5" width="9" y={y(Math.max(open,close))} height={Math.max(1,Math.abs(y(open)-y(close)))} fill={close>=open?'#101c18':color}/>
-    </g>;
-   })}
-  </svg>;
+export default function Candles({quote,day}:{quote:Quote;day:number}){
+ const bars=replayCandles(quote,day).map(b=>({open:b.open/100,high:b.high/100,low:b.low/100,close:b.close/100}));
+ return <CandlePlot bars={bars} label={'Simulated · Session '+day+' of 252'}/>;
+}
+
+// The parent supplies only revealed observations. Session steps have no clock times or volume.
+export function CandlePlot({bars,label}:{bars:Bar[];label:string}){
+ const box=useRef<HTMLDivElement>(null);
+ const [width,setWidth]=useState(320),[range,setRange]=useState(16),[index,pick]=useState<number|null>(null);
+ useLayoutEffect(()=>{
+  const observer=new ResizeObserver(([entry])=>setWidth(Math.max(240,Math.floor(entry.contentRect.width))));
+  observer.observe(box.current!);
+  return ()=>observer.disconnect();
+ },[]);
+ const minute=bars[0].date?.includes(' '),daily=!!bars[0].date,shown=bars.slice(-range),last=shown.length-1;
+ const selected=index??last,bar=shown[selected],volume=bar.volume!==undefined;
+ const caption=(i:number)=>shown[i].date??'Step '+(bars.length-last+i);
+ const lo=Math.min(...shown.map(b=>b.low)),hi=Math.max(...shown.map(b=>b.high));
+ const low=hi===lo?lo-Math.min(lo*.01,.5):lo,high=hi===lo?hi+Math.min(hi*.01,.5):hi;
+ const digits=Math.max(...[low,high,shown[last].close].map(v=>price(v).length));
+ const edge=width-Math.max(62,digits*7.6+12),height=Math.min(360,Math.max(248,width*.55));
+ const step=edge/Math.max(1,shown.length),body=Math.min(24,step*.63);
+ const x=(i:number)=>step*(i+.5),y=(v:number)=>18+(height-36)*(high-v)/(high-low);
+ const maxVol=Math.max(1,...shown.map(b=>b.volume??0)),bottom=height+(volume?64:0);
+ const close=shown[last].close,line=y(close),color=close>=shown[last].open?up:down;
+ const ticks=Array.from({length:6},(_,i)=>high-(high-low)*i/5);
+ const axis=(v:number)=>daily?price(v).slice(1):v.toFixed(2);
+ const labels=Array.from({length:shown.length},(_,i)=>i).filter(i=>{
+  if(i===0||i===last)return true;
+  const spacing=Math.ceil((daily?90:64)/step);
+  return i%spacing===0&&last-i>=spacing;
+ });
+ const fields=['open','high','low','close'] as const;
+ const reading=caption(selected)+', '+fields.map(k=>k+' '+price(bar[k])).join(', ')+(volume?', volume '+bar.volume:'');
+ return <figure className="candles">
+  <figcaption><span>{label}</span><span>{caption(selected)}</span></figcaption>
+  <div className="readout">{fields.map(k=><span key={k}>{k[0].toUpperCase()} <b>{price(bar[k]).slice(1)}</b></span>)}
+   {volume&&<span>Vol <b>{bar.volume!.toLocaleString('en-US')}</b></span>}
+  </div>
+  <div ref={box} className="plot" role="slider" aria-label={label+' candle'} aria-valuemin={1} aria-valuemax={shown.length}
+   aria-valuenow={selected+1} aria-valuetext={reading} tabIndex={0}
+   onKeyDown={e=>{
+    const next=({ArrowLeft:selected-1,ArrowDown:selected-1,ArrowRight:selected+1,ArrowUp:selected+1,Home:0,End:last,Escape:last} as Record<string,number>)[e.key];
+    if(next!==undefined){e.preventDefault();pick(Math.min(last,Math.max(0,next)));}
+   }}
+   onPointerDown={e=>{e.currentTarget.focus({preventScroll:true});pick(Math.min(last,Math.max(0,Math.floor((e.clientX-e.currentTarget.getBoundingClientRect().left)/step))));}}
+   onPointerMove={e=>{if(e.buttons===1)pick(Math.min(last,Math.max(0,Math.floor((e.clientX-e.currentTarget.getBoundingClientRect().left)/step))));}}>
+   <svg viewBox={'0 0 '+width+' '+(bottom+26)} aria-hidden="true">
+    {ticks.map((v,i)=><g key={i}>
+     <path d={'M0 '+y(v)+'H'+edge} stroke="#212b3a"/>
+     {Math.abs(y(v)-line)>18&&axis(v)!==axis(close)&&(!i||axis(v)!==axis(ticks[i-1]))&&<text x={width-6} y={y(v)+4} textAnchor="end">{axis(v)}</text>}
+    </g>)}
+    {labels.map(i=><g key={i}>
+     <path d={'M'+x(i)+' 0V'+bottom} stroke="#1c2635"/>
+     <text x={Math.min(edge-21,Math.max(25,x(i)))} y={bottom+17} textAnchor="middle">{minute?caption(i).slice(-5):daily?caption(i).slice(5):caption(i)}</text>
+    </g>)}
+    {volume&&<path d={'M0 '+height+'H'+edge} stroke="#354052"/>}
+    {shown.map((b,i)=>{
+     const ink=b.close>=b.open?up:down;
+     return <g key={i} transform={'translate('+x(i)+' 0)'} fill={ink}>
+      <line y1={y(b.high)} y2={y(b.low)} stroke={ink} strokeWidth="1.5"/>
+      <rect className="body" x={-body/2} width={body} y={y(Math.max(b.open,b.close))} height={Math.max(1,Math.abs(y(b.open)-y(b.close)))}/>
+      {volume&&<rect opacity=".55" x={-body/2} width={body} y={bottom-54*b.volume!/maxVol} height={54*b.volume!/maxVol}/>}
+     </g>;
+    })}
+    <path d={'M'+x(selected)+' 0V'+bottom} stroke="#b3c7e0" strokeDasharray="3 4"/>
+    <path d={'M0 '+line+'H'+edge} stroke={color} strokeDasharray="3 3"/>
+    <rect x={edge} y={line-10} width={width-edge} height="20" rx="3" fill={color}/>
+    <text x={width-6} y={line+4} textAnchor="end" className="marker">{price(close).slice(1)}</text>
+    <circle cx={x(selected)} cy={y(bar.close)} r="4" stroke="#edf5ff" fill="#111925" strokeWidth="2"/>
+   </svg>
+  </div>
+  <div className="ranges" role="group" aria-label="Visible candles">
+   {[4,8,16].filter(n=>n<bars.length).concat(bars.length).map(n=><button key={n} aria-pressed={Math.min(range,bars.length)===n} onClick={()=>{setRange(n);pick(null)}}>{n} {minute?'bars':daily?(n===1?'day':'days'):'steps'}</button>)}
+   <span>{volume?'Volume below':'No volume data'}</span>
+  </div>
+  <details><summary>Chart guide &amp; prices</summary>
+   <p>Tap or use arrow keys to inspect a candle. O, H, L and C show open, high, low and close in USD. Teal means close ≥ open. Red means close &lt; open. The dotted price line marks the latest close.</p>
+   <p>{daily?'Each candle is one supplied observation in New York time. Gaps are skipped.':'Steps illustrate a completed fictional session. They have no real time scale. Paper orders use the session close.'}</p>
+   <div className="tableWrap" tabIndex={0}><table aria-label="Visible prices in USD"><thead><tr>{[daily?'Date':'Step','Open','High','Low','Close'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+   <tbody>{shown.map((b,i)=><tr key={i}><th scope="row">{caption(i)}</th>{fields.map(k=><td key={k}>{price(b[k])}</td>)}</tr>)}</tbody></table></div>
+  </details>
+ </figure>;
 }

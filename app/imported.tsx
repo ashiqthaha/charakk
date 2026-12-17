@@ -1,32 +1,20 @@
 import {useEffect,useRef,useState} from 'react';
 import {parseDaily,maxBytes,visibleDays,type DailyBar} from '../lib/imported';
-import {CandlePlot} from './candles';
+import {CandlePlot,Change} from './candles';
 
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6,useGrouping:false});
 function Replay({days}:{days:DailyBar[]}){
  const [count,setCount]=useState(1);
  const shown=visibleDays(days,count),bar=shown[shown.length-1];
- const label=bar.symbol+' · '+bar.date+' · Imported daily bar';
  return <>
-  <div className="quote" aria-live="polite"><div><h3>{bar.symbol}</h3><p>{bar.date} · New York</p></div><strong>{usd.format(bar.close)}</strong></div>
-  <figure className="candles">
-   <figcaption>Imported CSV · Daily USD · Unverified</figcaption>
-   <CandlePlot bars={shown} label={label+', close '+usd.format(bar.close)} format={usd.format}/>
-   <div className="range"><span>{shown[0].date}</span>{shown.length>1&&<span>{bar.date}</span>}</div>
-   <div className="barValues">{(['open','high','low','close'] as const).map(key=><span key={key}>{key} <b>{usd.format(bar[key])}</b></span>)}</div>
-   {bar.volume!==undefined&&<small>Volume {bar.volume.toLocaleString('en-US')}</small>}
-   <div className="deskActions">
-    <button disabled={count===1} onClick={()=>setCount(1)}>Restart</button>
-    <button className="primary" disabled={count===days.length} onClick={()=>setCount(count+1)}>{count===days.length?'End of file':'Next day'}</button>
-   </div>
-   <details><summary>How to read this chart</summary>
-    <p>Each candle is one file row. Missing days stay missing. Hollow means the close matched or exceeded the open. Filled means it fell. Wicks show the high and low. The price above is the latest revealed close.</p>
-    <div className="tableWrap" tabIndex={0}><table aria-label="Revealed daily bars in USD">
-     <thead><tr>{['Date','Open','High','Low','Close'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-     <tbody>{shown.map(day=><tr key={day.date}><th scope="row">{day.date}</th>{[day.open,day.high,day.low,day.close].map((v,i)=><td key={i}>{usd.format(v)}</td>)}</tr>)}</tbody>
-    </table></div>
-   </details>
-  </figure>
+  <div className="instrument" aria-live="polite"><h2>{bar.symbol} <small>Historical · CSV · Not live</small></h2>
+   <div className="last"><strong>{usd.format(bar.close)}</strong><Change value={bar.close} previous={shown.at(-2)?.close}/></div>
+  </div>
+  <CandlePlot key={count} bars={shown} label="Historical · New York · USD"/>
+  <div className="deskActions">
+   <button disabled={count===1} onClick={()=>setCount(1)}>Restart</button>
+   <button className="primary" disabled={count===days.length} onClick={()=>setCount(count+1)}>{count===days.length?'End of file':'Next day'}</button>
+  </div>
  </>;
 }
 
@@ -48,7 +36,7 @@ export default function Imported(){
   }catch(e){if(generation.current===id)setError((e as Error).message);}
   finally{if(generation.current===id)setBusy(false);}
  }
- return <section className="panel imported">
+ return <section className={days.length?"imported loaded":"imported"}>
   {days.length?<><Replay days={days}/><button onClick={()=>setDays([])}>Clear file</button></>:<>
    <h2>Historical replay</h2>
    <p>Choose a daily CSV you have permission to use. Start with one candle and reveal one trading day at a time.</p>
@@ -62,6 +50,6 @@ export default function Imported(){
    <code>symbol,date,open,high,low,close,volume</code>
    <p className="quiet">Volume is optional. Use one uppercase ticker and past New York session dates (YYYY-MM-DD), oldest first. Up to 10,000 rows or 1 MiB.</p>
   </>}
-  <p className="quiet">Chart only · No orders or live feed. The file stays in this tab and clears when you leave this view.</p>
+  <p className="quiet">Unverified CSV · Chart only · No orders or live feed. The file stays in this tab and clears when you leave this view.</p>
  </section>;
 }

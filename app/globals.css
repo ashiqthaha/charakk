@@ -19,54 +19,101 @@
 .sizing .quiet{margin:.6rem 0 .8rem}
 
 /* Signed-in practice workspace */
-body>main:has(+ #root[data-signed="1"]){position:relative;padding:0}
-body>main:has(+ #root[data-signed="1"])>form{position:absolute;top:.6rem;right:1rem}
-body>main:has(+ #root[data-signed="1"]) button{background:transparent;font-size:.875rem;padding:.3rem .65rem}
-.practice{padding-top:.6rem}
-.practice .mast{justify-content:flex-start;min-height:54px;padding:0 0 .55rem;gap:.8rem}
-.practice .pill{font-size:.78rem;letter-spacing:.03em;padding:.2rem .5rem}
-.practiceNav{margin:.65rem 0 0}
-.practiceNav .extras{flex-basis:100%;margin:0}
-.practice summary{cursor:pointer;min-height:44px;padding:.7rem 0;color:var(--muted);font-size:.9rem}
-.accountSummary[open]{margin-bottom:1rem}
-.practice .symbols{margin:0 0 .8rem}
-.practice .market,.practice .rail{min-width:0}
-.candles{margin:.65rem 0 0}
-.candles figcaption{color:var(--accent);font-size:.86rem;font-weight:600;margin-bottom:.45rem}
-.candles svg{display:block;width:100%;background:#101c18;border:1px solid var(--line);border-radius:.7rem}
-.candles details{font-size:.88rem;color:var(--muted)}
-.candles table{font-variant-numeric:tabular-nums}
-.deskActions{display:flex;gap:.5rem}
-.deskActions button{flex:1}
-.jumpOrder{display:none}
-.holdings{margin-top:.7rem;border-top:1px solid var(--line)}
-@media(max-width:700px){
- .practice{padding-inline:.7rem}
- .practiceNav{gap:.28rem}
- .practiceNav button{flex:auto;font-size:.9rem;padding:.45rem .3rem}
- .practice .market{padding:.8rem .7rem .2rem}
- .practice .symbols{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.22rem}
- .practice .symbols button{font-size:.82rem;padding:.2rem 0}
- .practice .quote{align-items:center;gap:.5rem}
- .practice .quote h3 small{display:block;font-size:.92rem}
- .practice .quote p{font-size:.8rem;margin:0}
- .practice .quote strong{font-size:1.6rem}
- .candles td,.candles th{padding:.42rem .12rem;font-size:.76rem}
- .jumpOrder{display:block}
- #qty{scroll-margin-block:9rem}
-}
-@media(min-width:701px){
- .candles svg{max-height:306px}
- .deskActions button{flex:none;margin-left:auto}
-}
-.practice .sources{margin:.6rem 0 0}
-.sources button{flex:1;max-width:16rem;padding:.4rem;min-height:44px}
-.imported{margin:.7rem 0;max-width:44rem;overflow-wrap:anywhere}
-.imported input{width:100%;min-width:0;max-width:100%}
+/* Paper markets workspace */
+body:has(.practice){--bg:#0b1019;--panel:#101824;--line:#222e40;--muted:#9dabbe;--fg:#edf2fb;--accent:#86b8ff;--warn:#ff8294;background:var(--bg)}
+body>main:has(+ #root[data-signed="1"]){position:relative;padding:0;max-width:1520px}
+body>main:has(+ #root[data-signed="1"])>form{position:absolute;top:3px;right:14px}
+body>main:has(+ #root[data-signed="1"]) button{background:transparent;color:#acbcd2;border:0;font-size:13px;padding:0 4px}
+.practice{max-width:1520px;padding:0 16px 24px;font-size:14px;font-variant-numeric:tabular-nums}
+.practice button,.order button{background:#1b283c;border-color:transparent;border-radius:6px;font-size:14px;padding:6px 12px}
+.practice :focus-visible{outline:2px solid #91bcff;outline-offset:-2px}
+.practice summary{cursor:pointer;min-height:44px;padding:12px 0;color:var(--muted);font-size:13px}
+.brokerHead{display:flex;align-items:center;height:50px;gap:7px;font-size:19px;font-weight:750;letter-spacing:-.6px}
+.brokerHead svg,.balance button,.practice .edit{color:var(--accent)}
+.brokerHead span,.sourceTag{font-size:10px;font-weight:700;letter-spacing:1px;color:var(--muted)}
+.brokerHead span{border-left:1px solid #40516a;padding-left:10px;margin-left:4px}
+.deskNav,.sourceBar,.ranges,.sides,.deskActions,.line,.last{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.deskNav,.sourceBar{border-bottom:1px solid var(--line);flex-wrap:wrap;gap:0}
+.deskNav button,.sourceBar button,.ranges button,.balance button,.practice .edit{background:none;border:0;padding:0;color:var(--muted);border-radius:0}
+.deskNav button{font-size:15px;border-bottom:2px solid transparent}
+.deskNav button[aria-pressed=true]{border-color:var(--accent);color:white}
+.extras{width:100%;display:flex;gap:20px}
+.sourceBar button,.ranges button{font-size:12px;font-weight:600}
+.sourceBar button[aria-pressed=true],.ranges button[aria-pressed=true],.balance button{color:var(--accent)}
+.sourceBar button:disabled{opacity:1;color:#8794a8}
+.instrument,.watch,.ticket,.imported{min-width:0;padding-top:16px}
+.instrument h2,.watch h2,.order h2{font:700 18px/1.3 system-ui;margin:0;letter-spacing:-.3px}
+.instrument h2 small,.orderTitle span{font-size:13px;color:var(--muted);font-weight:450;letter-spacing:0;margin-left:4px}
+.sourceTag{color:#f0bf7a}
+.last{justify-content:flex-start;gap:12px;flex-wrap:wrap;margin:3px 0 8px}
+.last strong{font-size:32px;letter-spacing:-1px;line-height:1.3}
+.last span{font-weight:600}
+.gain{color:#2bd1ae}.loss,.order [role=alert]{color:#ff788e}.muted{color:var(--muted)}
+.candles{margin:0}
+.candles figcaption,.readout,.ranges span{font-size:12px;color:var(--muted)}
+.candles figcaption{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:9px 0 4px}
+.readout{display:flex;gap:2px 12px;flex-wrap:wrap}
+.readout b{color:#e3eaf7;font-weight:550}
+.plot{touch-action:pan-y;cursor:crosshair;margin:5px 0 0}
+.plot svg{display:block;width:100%;font:11px system-ui;fill:#9cabc3}
+.plot .marker{fill:#07131c;font-weight:750}
+.ranges{border-block:1px solid var(--line);gap:0}
+.ranges button{padding:0 4px}
+.ranges button[aria-pressed=true]{border-bottom:2px solid var(--accent)}
+.candles details{color:var(--muted);font-size:13px}
+.candles table{white-space:nowrap}
+.candles th,.candles td{padding:7px}
+.balance{border-top:1px solid var(--line);color:var(--muted);min-height:48px;font-size:13px}
+.balance b{color:var(--fg)}
+.sides button,.deskActions button{flex:1;min-height:46px;font-size:15px}
+.practice .buy,.practice .sell{color:#041512;background:#23cfab;font-weight:750}
+.practice .sell{background:#ff7489;color:#250811}
+.sides button[aria-pressed=false]{background:#1c2839;color:#b6c4d8}
+.watch{margin-top:20px;border-top:1px solid var(--line)}
+.watchRow,.watch button.watchRow{display:grid;width:100%;grid-template-columns:1.4fr 1fr 1fr;text-align:right;align-items:center;padding:9px 6px;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;gap:3px}
+.watch div.watchRow{color:var(--muted);font-size:12px}
+.watchRow span:first-child{text-align:left}
+.watchRow small{display:block;color:var(--muted);font-weight:400;font-size:11px}
+.watch button.watchRow[aria-pressed=true]{background:#14243a;box-shadow:inset 2px 0 var(--accent)}
+.watch button.watchRow:hover{background:#182436}
+.mobileOrder dialog{width:min(100%,440px);max-width:100%;background:#101926;color:var(--fg);padding:18px;margin:auto auto 0;border:1px solid #33435a;border-radius:12px 12px 0 0}
+.mobileOrder dialog::backdrop{background:#02050bbf}
+.order .line{min-height:34px;color:var(--muted)}
+.order .line b,.order h2{color:var(--fg)}
+.order .sides,.order .full,.order label{margin-top:14px}
+.order input{background:#0b1019;color:white;border:1px solid #3b506e;font-size:18px;padding:10px;margin:6px 0 14px}
+.orderTitle{font-size:17px;font-weight:650}
+.order .total{border-top:1px solid var(--line);padding-top:10px;margin-top:8px}
+.order .total b{font-size:18px}
+.imported{max-width:850px;margin:auto;overflow-wrap:anywhere}
+.imported input{max-width:100%;min-width:0}
 .imported code{color:var(--accent)}
-.imported .range{display:flex;width:72%;justify-content:space-between;font-size:.8rem;color:var(--muted)}
-.barValues{display:grid;grid-template-columns:1fr 1fr;gap:.35rem;margin:.6rem 0;font-size:.88rem;text-transform:capitalize;font-variant-numeric:tabular-nums}
-.barValues b{display:block}
-.imported .deskActions{margin-top:.6rem}
-.imported .deskActions button{flex:1}
-.imported .quote{flex-wrap:wrap}
+.imported.loaded{padding:0}
+.imported.loaded>button{margin-top:12px}
+.practice .holdings,.practice .panel{margin-block:14px}
+.practice footer{margin-top:30px;border-color:var(--line);color:var(--muted)}
+@media(min-width:600px){
+ .deskNav,.sourceBar,.ranges{justify-content:flex-start;gap:26px}
+ .ranges span{margin-left:auto}
+ .terminal{display:grid;grid-template-columns:minmax(0,1fr) 220px;grid-template-rows:auto 1fr;gap:12px 18px}
+ .watch{grid-column:2;grid-row:1/3;margin:0;border-top:0;border-left:1px solid var(--line);padding-left:12px}
+ .watch button.watchRow{font-size:12px}
+ .mobileOrder{grid-column:1}
+}
+@media(min-width:1000px){
+ .practice{padding-inline:24px}
+ .brokerHead{position:absolute;height:58px}
+ .deskNav{padding-left:254px;height:58px;position:relative;margin-right:100px}
+ .deskNav button{height:58px}
+ .extras{position:absolute;left:0;top:58px;padding-inline:18px;background:#152033;z-index:2}
+ .terminal{grid-template-columns:minmax(235px,22%) minmax(0,1fr) minmax(268px,23%);gap:22px}
+ .watch{grid-column:1;grid-row:1;padding:22px 16px 0 0;border:0;border-right:1px solid var(--line)}
+ .watch button.watchRow{font-size:14px;padding-block:14px}
+ .ticket{grid-column:3;grid-row:1;border-left:1px solid var(--line);padding:16px 0 0 18px}
+ .instrument{grid-column:2;grid-row:1;padding-top:22px}
+ .instrument h2{font-size:22px}
+ .last strong{font-size:38px}
+ .plot svg{font-size:12px}
+ .readout,.candles figcaption{font-size:13px}
+}
+.imported select{min-height:44px;background:#152236;color:var(--fg);font:inherit;padding:0 12px;border:1px solid var(--line)}

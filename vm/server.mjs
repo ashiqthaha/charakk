@@ -6,7 +6,7 @@ import {promisify} from 'node:util';
 import {readFileSync,mkdirSync,unlinkSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {apply,initial,replayQuotes} from '../lib/lab.ts';
-import {easternDay,market} from '../lib/market.ts';
+import {easternDay,market,privateIex} from '../lib/market.ts';
 import {academyView,answer,blankAcademy,writeJournal} from '../lib/academy.ts';
 import {profileFields,worldRanking} from '../lib/profile.ts';
 import {missionView,todayKey,validateDecision} from '../lib/mission.ts';
@@ -15,6 +15,7 @@ let origin=new URL(config.PUBLIC_ORIGIN??('http://127.0.0.1:'+port)).origin;
 const secure=origin.startsWith('https:');
 if(!secure&&origin!=='http://127.0.0.1:'+port)throw Error('Set an HTTPS PUBLIC_ORIGIN for non-local use.');
 const access=ownerAccess(config.CHARAKK_ACCESS_OWNER,origin,config.CHARAKK_SIGNUPS);
+const iex=privateIex(config,!!access);
 const cookieName=secure?'__Host-charakk':'charakk-local',file=resolve(config.CHARAKK_DB??'data/charakk.sqlite');
 process.umask(0o077);
 mkdirSync(dirname(file),{recursive:true,mode:0o700});
@@ -100,12 +101,18 @@ const server=createServer(async(req,res)=>{
    if(pathname==='/login'&&method==='GET')return move(res,'/');
    if(['/login','/signup','/enroll'].includes(pathname))return response(res,403,{error:'Local authentication disabled.'});
   }
+  if(pathname==='/api/iex'){
+   if(!iex||!access||!session)return response(res,403,{error:'Private feed disabled.'});
+   if(method!=='GET')return response(res,405,{error:'Read only.'});
+   try{return response(res,200,await iex(new URL(req.url,origin).searchParams.get('symbol')));}
+   catch{return response(res,503,{error:'IEX data unavailable.'});}
+  }
   const asset=assets.get(pathname);
   if(method==='GET'&&asset)return response(res,200,asset[1],asset[0]);
 
   if(method==='GET'&&pathname==='/'){
    if(!session)return move(res,'/login');
-   return html(res,'<main><form method="post" action="/logout"><button>Sign out</button></form></main><div id="root" data-signed="1"></div><script defer src="/assets/client.js"></script>');
+   return html(res,'<main><form method="post" action="/logout"><button>Sign out</button></form></main><div id="root" data-signed="1"'+(iex?' data-iex="1"':'')+'></div><script defer src="/assets/client.js"></script>');
   }
   if(method==='GET'&&pathname==='/leaderboard'){
    return html(res,'<div id="root" data-view="leaderboard"></div><script defer src="/assets/client.js"></script>');
@@ -237,7 +244,8 @@ const server=createServer(async(req,res)=>{
   }
   if(pathname==='/api/lab'&&(method==='GET'||method==='POST')){
    if(!session)return response(res,401,{error:'Sign in to use the practice account.'});
-   const mode=new URL(req.url,origin).searchParams.get('mode')==='daily'?'daily':'replay',owner=session.owner;
+   const mode=new URL(req.url,origin).searchParams.get('mode')??'replay',owner=session.owner;
+   if(!['replay','daily'].includes(mode))return response(res,400,{error:'Unknown practice mode.'});
    const row=db.prepare('SELECT rev,saved FROM practice_account WHERE owner=? AND mode=?').get(owner,mode);
    const v=await show(row?JSON.parse(row.saved):initial(),mode);
    if(method==='GET')return response(res,200,v);
