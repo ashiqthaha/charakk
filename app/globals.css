@@ -154,3 +154,37 @@
  .practice .exitDesk{grid-column:3}
  .practice .deskNav button{height:58px}
 }
+
+/* Shared, isolated entry-page layout; the trading desk keeps its own styles. */
+body:has(> main.auth-shell){background:#f3f6fa}
+main.auth-shell{
+ --auth-ink:#162337;--auth-muted:#51627a;--auth-accent:#174db3;
+ display:flex;flex-direction:column;gap:20px;width:min(100%,470px);
+ min-height:100svh;margin:0 auto;padding:clamp(28px,9vh,104px) clamp(14px,4vw,28px) 20px;
+ color:var(--auth-ink);font:15px/1.5 system-ui,sans-serif;
+}
+.auth-brand{display:flex;align-items:center;gap:10px;padding:0 2px}
+.auth-brand svg{color:var(--auth-accent)}
+.auth-brand strong{font-size:1.25rem;letter-spacing:-.03em}
+.auth-brand span{margin-left:auto;padding:3px 9px;border:1px solid #cad7e8;border-radius:4px;color:#284773;background:#edf3fb;font-size:.75rem;font-weight:650}
+.auth-shell .auth-card{
+ width:100%;max-width:none;margin:0;padding:clamp(18px,5vw,30px);
+ border:1px solid #d0dbe9;border-radius:12px;background:#fff;color:var(--auth-ink);
+ box-shadow:0 8px 24px #233a6010;overflow-wrap:anywhere;
+}
+.auth-shell .auth-card h1{font:700 clamp(1.45rem,4vw,1.8rem)/1.2 system-ui;letter-spacing:-.035em;margin:0 0 10px}
+.auth-shell .auth-card p{color:var(--auth-muted);margin:0 0 16px}
+.auth-shell .auth-card form{margin:12px 0 14px}
+.auth-shell label{display:block;margin:12px 0 6px;font-size:.875rem;font-weight:650}
+.auth-shell input:not([type=checkbox]),.auth-shell .auth-card button{
+ box-sizing:border-box;width:100%;min-height:46px;border:1px solid #8194af;border-radius:7px;padding:9px 12px;font:inherit;
+}
+.auth-shell input:not([type=checkbox]){margin:0;background:#fff;color:var(--auth-ink)}
+.auth-shell .auth-card button{display:block;margin:9px 0 0;background:#f6f8fc;color:var(--auth-ink);font-weight:650}
+.auth-shell .auth-card button.primary,.auth-shell .auth-card form[action="/auth/confirm"] button{background:var(--auth-accent);border-color:var(--auth-accent);color:#fff}
+.auth-shell form > p:last-child{margin:14px 0 0}
+.auth-shell .auth-card a,.auth-shell summary{color:var(--auth-accent)}
+.auth-shell .auth-card [role=alert]{color:#9b2026;margin-top:10px}
+.auth-shell .auth-card [role=alert]:empty{display:none}
+.auth-shell .auth-card :focus-visible{outline:2px solid var(--auth-accent);outline-offset:2px}
+.auth-footer{display:block;margin:0;padding:0;color:var(--auth-muted);font-size:.8rem;text-align:center;border:0}
