@@ -9,6 +9,19 @@ An educational web app, not a brokerage or lender. No real money, deposits, secu
 - **Risk check:** the desk shows the largest holding as a percentage of cash plus positions, not a recommendation or a complete diversification measure.
 - **Daily closes:** separate account, optional Alpaca completed U.S. bars, not intraday quotes. With no configured feed, this mode refuses price-dependent orders. Fees, slippage, dividends and corporate actions are not modeled.
 
+## Historical CSV replay
+
+Choose **Trade desk → Historical CSV** and select a file you have permission to use. The simulator opens by default. Imported bars stay in this browser view and clear on exit or reload. They never enter orders, account storage, missions or leaderboards.
+
+Use UTF-8, unquoted comma-separated columns in any order with a header of `symbol,date,open,high,low,close,volume`. Omit the volume column for OHLC. This is separate from the operator CLI format.
+
+- Use one uppercase ticker, oldest first, with unique YYYY-MM-DD session dates in America/New_York. Only past weekdays from 1900 onward are accepted, using the device clock.
+- Use positive USD prices below $1 million with up to six decimal places. High and low must contain the open and close. Volume must be a nonnegative safe integer. Limit the file to 1 MiB and 10,000 bars.
+- The chart starts with one row. Next day reveals the next supplied row. The chart, scale and table use up to 16 revealed rows. Gaps stay empty of invented observations. Horizontal spacing represents rows.
+- Charakk checks format and consistency. Verify the source, permissions, exchange holidays, adjustment basis and dates yourself. The full file is available to its owner in browser memory. This is a learning exercise without anti-cheating guarantees.
+
+After building, run `python tests/imported-browser.py` with Playwright and Chromium (set CHROMIUM to override the executable). The isolated browser test uses invented prices only.
+
 ## Run on a development machine
 Requires Node.js 24 and npm. From the repository root:
 
