@@ -31,3 +31,5 @@ Set `CHARAKK_MARKET_ENABLED=true` only after confirming the intended display is 
 GitHub Actions installs the pinned dependencies, builds the site, and runs the tests on main and pull requests. It does not log in to or deploy to the VM.
 
 For an existing private account, [Access-only sign-in](ops/ACCESS.md) can replace the second login.
+
+[Draft in-app sign-in](ops/NATIVE-SIGNIN.md) adds owner-linked passkeys and OpenID Connect. It requires private setup and a reviewed schema change before removing any existing access gate.

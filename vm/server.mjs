@@ -1,3 +1,4 @@
+import {nativeAuth} from './dist/native.mjs';
 import {ownerAccess} from './dist/access.mjs';
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
@@ -15,7 +16,7 @@ let origin=new URL(config.PUBLIC_ORIGIN??('http://127.0.0.1:'+port)).origin;
 const secure=origin.startsWith('https:');
 if(!secure&&origin!=='http://127.0.0.1:'+port)throw Error('Set an HTTPS PUBLIC_ORIGIN for non-local use.');
 const access=ownerAccess(config.CHARAKK_ACCESS_OWNER,origin,config.CHARAKK_SIGNUPS);
-const cookieName=secure?'__Host-charakk':'charakk-local',file=resolve(config.CHARAKK_DB??'data/charakk.sqlite');
+const cookieName=config.CHARAKK_NATIVE_AUTH!==undefined?'__Host-charakk-native':secure?'__Host-charakk':'charakk-local',file=resolve(config.CHARAKK_DB??'data/charakk.sqlite');
 process.umask(0o077);
 mkdirSync(dirname(file),{recursive:true,mode:0o700});
 const db=new DatabaseSync(file);
@@ -44,13 +45,23 @@ const dig=t=>createHash('sha256').update(t).digest('hex');
 const derive=promisify(scrypt), dummy=randomBytes(16).toString('hex');
 const ttl=7*86400, windowMs=15*60000;
 const attempts=new Map();let hashing=0;
-const assets=new Map([['/assets/client.js',['text/javascript; charset=utf-8','client.js']],['/assets/style.css',['text/css; charset=utf-8','style.css']],['/favicon.svg',['image/svg+xml','favicon.svg']]].map(([url,[mime,path]])=>[url,[mime,readFileSync(new URL('./dist/'+path,import.meta.url))]]));
+// Never accept a legacy token re-labelled as a native cookie (or the reverse).
+const sessionDigest=token=>dig(config.CHARAKK_NATIVE_AUTH===undefined?token:'native:'+token);
+function issue(owner,session){
+ db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
+ if(session)db.prepare('DELETE FROM sessions WHERE digest=?').run(session.digest);
+ const token=randomBytes(32).toString('hex');
+ db.prepare('INSERT INTO sessions(digest,owner,expires) VALUES(?,?,?)').run(sessionDigest(token),owner,Date.now()+ttl*1000);
+ return cookie(token,ttl);
+}
+const assets=new Map([['/assets/signin.js',['text/javascript; charset=utf-8','signin.js']],['/assets/client.js',['text/javascript; charset=utf-8','client.js']],['/assets/style.css',['text/css; charset=utf-8','style.css']],['/favicon.svg',['image/svg+xml','favicon.svg']]].map(([url,[mime,path]])=>[url,[mime,readFileSync(new URL('./dist/'+path,import.meta.url))]]));
 function response(res,code,body,mime='application/json; charset=utf-8',extra={}){
  res.writeHead(code,{'Content-Type':mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; connect-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",...extra});
  res.end(mime.startsWith('application/json')?JSON.stringify(body):body);
 }
 // Native form POSTs need the document origin for the exact-origin check.
 const html=(res,markup,status=200)=>response(res,status,'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Charakk · Paper trading lab</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assets/style.css">'+markup+'</html>','text/html; charset=utf-8',{'Referrer-Policy':'same-origin'});
+const native=nativeAuth({db,config,origin,body,response,html,move,sameSite,okAttempt,issue});
 const allow=config.CHARAKK_SIGNUPS==='open';
 const enrollment=secure&&config.CHARAKK_SIGNUPS==='closed';
 function validCode(username,code){
@@ -63,13 +74,14 @@ function validCode(username,code){
  }catch{return false;}
 }
 function login(res,err='',status=200,isSignup=false,enroll=false){
+ if(native)return native.page(res,false,true);
  const codeField=enroll?'<label for="code">One-time enrollment code</label><input id="code" name="code" type="password" autocomplete="one-time-code" required maxlength="43">':'';
  html(res,`<main><header class="mast"><div class="brand"><span>C</span>Charakk</div><span class="pill">PAPER MONEY ONLY</span></header><div class="intro"><div><p class="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Start with $500 in virtual cash. No real money.</p></div></div><section class="panel signin"><h2>${isSignup?'Create a practice account':'Sign in'}</h2>${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${enroll?'/enroll':isSignup?'/signup':'/login'}"><label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24">${codeField}<label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${isSignup?'Create practice account':'Sign in'}</button></p></form>${isSignup?'<a href="/login">Already have an account? Sign in</a>':allow?'<a href="/signup">Create practice account</a>':''}<p><a href="/leaderboard">World leaderboard</a></p></section></main>`,status);
 }
 function getSession(req){
  const token=(req.headers.cookie??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
  if(!token||!(/^[a-f0-9]{64}$/).test(token))return null;
- const digest=dig(token), row=db.prepare('SELECT owner FROM sessions WHERE digest=? AND expires>?').get(digest,Date.now());
+ const digest=sessionDigest(token), row=db.prepare('SELECT owner FROM sessions WHERE digest=? AND expires>?').get(digest,Date.now());
  return row?{digest,owner:row.owner}:null;
 }
 function move(res,path,cookie){res.writeHead(303,{'Location':path,'Cache-Control':'no-store',...(cookie?{'Set-Cookie':cookie}:{})});res.end();}
@@ -99,6 +111,18 @@ const server=createServer(async(req,res)=>{
    if(!session)return response(res,403,{error:'Access denied.'});
    if(pathname==='/login'&&method==='GET')return move(res,'/');
    if(['/login','/signup','/enroll'].includes(pathname))return response(res,403,{error:'Local authentication disabled.'});
+  }
+  if(native){
+   if(session&&session.owner!==native.owner)return response(res,403,{error:'Access denied.'});
+   if(pathname.startsWith('/auth/')||pathname==='/signup'||pathname==='/enroll'||
+      (pathname==='/login'&&(method!=='POST'||config.CHARAKK_NATIVE_AUTH!=='setup'))){
+    try{return await native.handle(req,res,pathname,session);}
+    catch{
+     if(pathname==='/auth/callback')return move(res,'/login?failed=1');
+     return response(res,403,{error:'Sign-in failed.'});
+    }
+   }
+   if(!session&&['/leaderboard','/api/leaderboard'].includes(pathname))return response(res,401,{error:'Sign in first.'});
   }
   const asset=assets.get(pathname);
   if(method==='GET'&&asset)return response(res,200,asset[1],asset[0]);
@@ -158,11 +182,11 @@ const server=createServer(async(req,res)=>{
      if(!record||!timingSafeEqual(hash,Buffer.from(record.pass,'hex')))return login(res,'Username or password not recognized.',401);
      owner=record.id;
     }
-    db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
-    if(session)db.prepare('DELETE FROM sessions WHERE digest=?').run(session.digest);
-    const token=randomBytes(32).toString('hex');
-    db.prepare('INSERT INTO sessions(digest,owner,expires) VALUES(?,?,?)').run(dig(token),owner,Date.now()+ttl*1000);
-    return move(res,'/',cookie(token,ttl));
+    if(native){
+     if(owner!==native.owner)return native.page(res,false,true);
+     return native.proof(res,owner);
+    }
+    return move(res,'/',issue(owner,session));
    }finally{hashing--;}
   }
   if(pathname==='/api/mission'&&(method==='GET'||method==='POST')){
