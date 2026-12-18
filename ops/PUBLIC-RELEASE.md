@@ -1,0 +1,28 @@
+# After Hours public password release
+
+This is the public password workflow. Do not apply owner-only setup or edge-removal instructions from other releases. This release contains the original After Hours artwork, password sign-in and signup, and optional public login pageviews. No database migration, provider changes or new sign-in methods.
+
+## Coordinator checklist
+
+- [ ] Verify exact green revision and complete 14-file VM manifest including vm/dist/after-hours.jpg. Do not use the old 13-file packager. Keep the prior runtime, environment, database path, working backup and release lock. Require tested restore, adequate capacity and loopback-only service. Keep HTTPS and routing unchanged.
+- [ ] Verify the existing Nginx per-client POST limiter covers /signup and /login and is active on every external route. Verify client attribution at the trusted ingress and no alternate public route to Node. No raw headers, bodies, secrets, cookies or query strings in logs. Stop on uncertainty. The app uses the socket address, so its 120 attempts per 15 minutes may be shared behind the proxy. It also limits each normalized name to 12 attempts per 15 minutes and four simultaneous hashes. It never uses client-supplied forwarded headers for these checks.
+- [ ] Require existing password mode and no enrollment sidecar. CHARAKK_ACCESS_OWNER, CHARAKK_NATIVE_AUTH, CHARAKK_OWNER_ID, CHARAKK_OWNER_USERNAME, CHARAKK_OIDC_* and CHARAKK_HISTORY_OWNER must be absent. Stop on unexpected configuration. Do not expose owner-licensed data. Keep CHARAKK_IEX_ENABLED and CHARAKK_MARKET_ENABLED off. Preserve PUBLIC_ORIGIN, service identity, existing protections and SQLite storage.
+- [ ] After acceptance and separate operator authority, stage the exact candidate and set **CHARAKK_SIGNUPS=open** and **CHARAKK_RYBBIT=login** together for this service only. Restart only Charakk. Neither switch defaults on. No dashboard changes or API keys required.
+- [ ] Verify paper-only /health, anonymous / redirecting to /login, public GET /signup, denied /api/lab and /api/academy, and no owner-only quote access. In a clean browser verify the poster, Create account, registration instructions and feedback link. Confirm the existing account privately. Use disposable local accounts for write tests. If an upstream gate still prevents the ordinary visitor flow, report that separately. Do not weaken it in this procedure.
+- [ ] Rollback by closing registration with CHARAKK_SIGNUPS=closed and unsetting CHARAKK_RYBBIT. Restart and verify /signup redirects, existing accounts can sign in, and the private APIs still require sessions. If needed restore the old release link and original environment while retaining the current database. Do not restore an older snapshot over new registrations.
+
+## Rybbit scope
+
+The local login-view.js sends one fixed browser pageview to https://stats.ashiqthaha.com/api/track for site 443c974d878d using the [HTTP API](https://www.rybbit.io/docs/api/sending-events). It runs only on clean, anonymous GET /login in open password mode, including a clean return to login after logout. It skips query strings, fragments, Do Not Track and Global Privacy Control. No events on signup, form submissions, errors, callbacks, recovery, leaderboard or private pages. No external script, replay library, DOM inspection, custom ID or storage access. Only the public hostname, fixed path, type and site ID are sent. Fetch omits credentials and referrer and disallows redirects. The receiving service still sees standard connection information including IP, browser headers and origin. No unique-user accuracy claim.
+
+The original all-page script is excluded. At review the public site configuration disabled replay, forms, copy, errors, buttons and flags but enabled URL parameters, outbound links, pageviews and SPA tracking. Settings can change. The tracker defaults to query capture on configuration failure. Its full-page access is unnecessary for this count. Public configuration GET and a CORS preflight were verified. Event ingestion and dashboard reporting need an authorized clean-browser check after rollout. Verify a single pageview without recording account data and stop counting if the payload differs.
+
+## Pending Google eligibility
+
+Do not turn on native owner mode. It requires closed signup and links a single pinned account. Google's public discovery supports code flow, PKCE S256 and RS256, which does not prove client readiness. The authorized provider administrator must revoke and replace the prior client secret. Never reuse it. Verify the intended web client, exact HTTPS callback and audience privately.
+
+A separate multi-account implementation and review are required. Keep password login. Require fresh password proof before linking an existing user. Require explicit new-account consent for registration. Use established OIDC verification with state, nonce, PKCE, issuer, audience, expiry and signature checks. Enforce unique issuer and subject atomically, reject collisions, repeated callbacks and account mismatches, and never link by email. Rehearse recovery and both new and existing identities before real Google acceptance.
+
+## Reproduction
+
+Use Node 24, npm ci --ignore-scripts, npm run build and npm test. Assemble the keep list in ops/release-runner.sh in a clean folder without node_modules. Set DESK_STAGE to its absolute path. Run python tests/public-browser.py with Playwright and Chromium. This uses only loopback, a disposable SQLite file and intercepted analytics requests. It checks old and new account persistence, independent balances and positions, duplicate and invalid names, mocks pageview requests and verifies closed rollback. Run tests/login-browser.py for closed-mode keyboard checks.
