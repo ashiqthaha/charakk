@@ -34,7 +34,7 @@ Restore the original protected environment without the optional variables and, i
 
 ## Rehearsal
 
-Build with Node 24, npm ci, npm run build and npm test. Assemble only the 13 paths in ops/release-runner.sh, including vm/dist/native.mjs and vm/dist/signin.js. Set DESK_STAGE to that destination without node_modules and LEGACY_DIR to the assembled prior release. With Python Playwright, Chromium, cryptography and OpenSSL run `python tests/native-browser.py --password-pilot`, then the same command without the flag for separate signed-assertion installations. Run tests/desk-browser.py and tests/imported-browser.py too. Browser fixtures use disposable loopback TLS, synthetic identities and a virtual authenticator.
+Build with Node 24, npm ci, npm run build and npm test. Assemble only the 14 paths in ops/release-runner.sh, including vm/dist/native.mjs and vm/dist/signin.js. Set DESK_STAGE to that destination without node_modules and LEGACY_DIR to the assembled prior release. With Python Playwright, Chromium, cryptography and OpenSSL run `python tests/native-browser.py --password-pilot`, then the same command without the flag for separate signed-assertion installations. Run tests/desk-browser.py and tests/imported-browser.py too. Browser fixtures use disposable loopback TLS, synthetic identities and a virtual authenticator.
 
 ## 5. Separate edge decision • Charakk first
 

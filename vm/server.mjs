@@ -57,7 +57,7 @@ function issue(owner,session,linked=false){
  db.prepare('INSERT INTO sessions(digest,owner,expires) VALUES(?,?,?)').run(sessionDigest(token,linked),owner,Date.now()+ttl*1000);
  return cookie(token,ttl);
 }
-const assets=new Map([['/assets/signin.js',['text/javascript; charset=utf-8','signin.js']],['/assets/client.js',['text/javascript; charset=utf-8','client.js']],['/assets/style.css',['text/css; charset=utf-8','style.css']],['/favicon.svg',['image/svg+xml','favicon.svg']]].map(([url,[mime,path]])=>[url,[mime,readFileSync(new URL('./dist/'+path,import.meta.url))]]));
+const assets=new Map([['/assets/after-hours.jpg',['image/jpeg','after-hours.jpg']],['/assets/signin.js',['text/javascript; charset=utf-8','signin.js']],['/assets/client.js',['text/javascript; charset=utf-8','client.js']],['/assets/style.css',['text/css; charset=utf-8','style.css']],['/favicon.svg',['image/svg+xml','favicon.svg']]].map(([url,[mime,path]])=>[url,[mime,readFileSync(new URL('./dist/'+path,import.meta.url))]]));
 function response(res,code,body,mime='application/json; charset=utf-8',extra={}){
  res.writeHead(code,{'Content-Type':mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; connect-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",...extra});
  res.end(mime.startsWith('application/json')?JSON.stringify(body):body);
@@ -92,7 +92,29 @@ function validCode(username,code){
 function login(res,err='',status=200,isSignup=false,enroll=false){
  if(native)return native.page(res,false,true,status);
  const codeField=enroll?'<label for="code">One-time enrollment code</label><input id="code" name="code" type="password" autocomplete="one-time-code" required maxlength="43">':'';
- html(res,`<main><header class="mast"><div class="brand"><span>C</span>Charakk</div><span class="pill">PAPER MONEY ONLY</span></header><div class="intro"><div><p class="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Start with $500 in virtual cash. No real money.</p></div></div><section class="panel signin"><h2>${isSignup?'Create a practice account':'Sign in'}</h2>${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${enroll?'/enroll':isSignup?'/signup':'/login'}"><label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24">${codeField}<label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${isSignup?'Create practice account':'Sign in'}</button></p></form>${isSignup?'<a href="/login">Already have an account? Sign in</a>':allow?'<a href="/signup">Create practice account</a>':''}<p><a href="/leaderboard">World leaderboard</a></p></section></main>`,status);
+ const form=`${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${enroll?'/enroll':isSignup?'/signup':'/login'}"><label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24">${codeField}<label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${isSignup?'Create practice account':'Sign in'}</button></p></form>`;
+ if(!isSignup&&!enroll)return html(res,`<main class="afterHours">
+  <div class="cover">
+   <img src="/assets/after-hours.jpg" width="1122" height="1402" alt="Charakk After Hours. Cherries with price-chart stems and a loss receipt. You saw the red flags. You bought more. 18+ · Paper trading only · No real money.">
+  </div>
+  <div class="edition">
+   <section aria-labelledby="enter">
+    <p class="kicker">Practice account</p>
+    <h1 id="enter">Sign in<span aria-hidden="true">.</span></h1>
+    <p class="paperNote">18+ · Paper trading only · No real money</p>
+    ${form}
+    ${allow?'<a href="/signup">Create practice account</a>':''}
+    <aside aria-label="Feedback">
+     <h2>Charakk is still in development.</h2>
+     <p>Found a bug or have an idea? We’d love to hear what would make Charakk better.</p>
+     <a href="https://github.com/ashiqthaha/charakk/issues" rel="noreferrer">Share feedback on GitHub <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
+     <small>Issues are public. Leave out personal details.</small>
+    </aside>
+    <a class="boardLink" href="/leaderboard">World leaderboard</a>
+   </section>
+  </div>
+ </main>`,status);
+ html(res,`<main><header class="mast"><div class="brand"><span>C</span>Charakk</div><span class="pill">PAPER MONEY ONLY</span></header><div class="intro"><div><p class="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Start with $500 in virtual cash. No real money.</p></div></div><section class="panel signin"><h2>${isSignup?'Create a practice account':'Sign in'}</h2>${form}${isSignup?'<a href="/login">Already have an account? Sign in</a>':allow?'<a href="/signup">Create practice account</a>':''}<p><a href="/leaderboard">World leaderboard</a></p></section></main>`,status);
 }
 function getSession(req){
  const token=(req.headers.cookie??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);

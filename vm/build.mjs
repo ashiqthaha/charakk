@@ -3,6 +3,7 @@ import {mkdir,copyFile} from 'node:fs/promises';
 await mkdir('vm/dist',{recursive:true});
 await build({entryPoints:['vm/client.tsx'],bundle:true,jsx:'automatic',minify:true,outfile:'vm/dist/client.js',define:{'process.env.NODE_ENV':'"production"'}});
 await copyFile('app/globals.css','vm/dist/style.css');
+await copyFile('vm/after-hours.jpg','vm/dist/after-hours.jpg');
 await copyFile('public/favicon.svg','vm/dist/favicon.svg');
 // Staged releases run without node_modules.
 await build({entryPoints:['vm/access.mjs'],bundle:true,platform:'node',format:'esm',outfile:'vm/dist/access.mjs'});
