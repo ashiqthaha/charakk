@@ -262,3 +262,5 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
  .afterHours.joining h1{margin:0 0 5px}
  .afterHours .joinHelp{font-size:13px}
 }
+.afterHours .googleEntry{width:100%;align-items:center;color:var(--ink);background:#fffefb;border-color:#998884;border-radius:5px}
+.afterHours [data-google-error]{color:var(--wine);font-size:14px}
