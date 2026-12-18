@@ -1,0 +1,24 @@
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+class El { constructor(){this.value='';this.attrs={};this.children=[]} setAttribute(k,v){this.attrs[k]=v} append(...items){this.children.push(...items)} replaceChildren(...items){this.children=items} focus(){} querySelector(q){return this.children.flatMap(e=>e.children).find(e=>q.includes(e.dataset.symbol))} dataset={} }
+const elements={};const doc={getElementById(k){return elements[k]??=new El()},createElement(){return new El()}};
+doc.getElementById('example-state').value='closed';
+const preview=readFileSync(new URL('../preview/practice-arena.html',import.meta.url),'utf8');
+vm.runInNewContext(preview.split('<script>')[1].split('</script>')[0],{document:doc,Intl});
+assert.equal(elements.chart.attrs['aria-label'],'1 fictional ten-minute candles for AAPL');
+assert.equal(elements.transfer.disabled,true);
+elements.search.value='meta';elements.search.oninput();
+assert.equal(elements.count.textContent,'1 / 12');
+elements.symbols.children[0].children[0].onclick();assert.match(elements.company.textContent,/META/);
+elements.next.onclick();assert.equal(elements.pnl.textContent,'-1.4%');elements.reset.onclick();
+assert.equal(elements.pnl.textContent,'0.0%');
+for(let i=0;i<5;i++)elements.next.onclick();
+assert.equal(elements.pnl.textContent,'+10.4%');assert.equal(elements.transfer.disabled,false);
+elements.transfer.onclick();assert.equal(elements.balance.textContent,'$552.00');assert.equal(elements.transfer.disabled,true);
+assert.equal(elements.price.textContent,'—');assert.equal(elements['market-state'].textContent,'CLOSED UI EXAMPLE');
+elements['example-state'].value='delayed';elements['example-state'].onchange();assert.equal(elements['market-state'].textContent,'DELAYED UI EXAMPLE');
+elements['example-state'].value='live';elements['example-state'].onchange();assert.equal(elements['market-state'].textContent,'LIVE UI EXAMPLE');
+elements.kalari.onclick();assert.equal(elements.balance.textContent,'$0.00');assert.equal(elements.ledger.textContent,'Run closed');elements.transfer.onclick();
+elements.arena.onclick();assert.equal(elements.balance.textContent,'$552.00');
+console.log('Preview DOM interaction checks passed');
