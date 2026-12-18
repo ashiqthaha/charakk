@@ -4,6 +4,7 @@ import type {Account,Quote,Mode,Action} from '../lib/lab';
 import Imported from './imported';
 import HistoryChart from './history';
 import Live from './live';
+import Positions,{Level} from './positions';
 import Ticket from './ticket';
 import {replayStart} from '../lib/lab';
 import Candles,{Change} from './candles';
@@ -77,7 +78,7 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false}:
    {history&&tab==='us'&&<HistoryChart/>}
    {iex&&tab==='live'&&<Live/>}
    {(tab==='desk'||tab==='history')&&<>
-    {(error||notice)&&<p className={error?'alert error':'alert'} role={error?'alert':'status'}>{error||notice}</p>}
+    {error&&<p className={error?'alert error':'alert'} role={error?'alert':'status'}>{error||notice}</p>}
    </>}
    {tab==='desk'&&(q&&a?<div className="terminal">
     <section className="instrument" aria-label="Instrument">
@@ -90,8 +91,11 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false}:
      <div className="line balance"><span>Paper cash <b>{usd(a.cash)}</b></span>
       {mode==='replay'&&<button disabled={busy||a.day>=252} onClick={()=>act('next')}>{a.day===252?'Replay complete':'Next session →'}</button>}
      </div>
+     <Level p={a.positions[q.symbol]} q={q}/>
+
     </section>
-    <Ticket key={JSON.stringify([mode,q.symbol,q.cents,a.day,a.log[0]?.id])} account={a} q={q} mode={mode} act={act} busy={busy} error={error}/>
+    <Ticket notice={notice} key={mode+q.symbol+q.cents+'-'+a.day} account={a} q={q} mode={mode} act={act} busy={busy} error={error}/>
+
     <section className="watch" aria-label="Watchlist">
      <h2>Watchlist</h2>
      <div className="watchRow"><span>Symbol</span><span>Last</span><span>Change</span></div>
@@ -110,8 +114,8 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false}:
    {tab==='history'&&<>
     <details className="accountSummary" key={tab} open={tab==='history'}>
      <summary>{mode==='replay'?'Replay':'Daily closes'} · Cash {a?usd(a.cash):'…'} · Account</summary>
-     <div className="mode" aria-label="Practice mode"><button disabled={busy} data-on={mode==='replay'} onClick={()=>setMode('replay')}>Market replay</button><button disabled={busy} data-on={mode==='daily'} onClick={()=>setMode('daily')}>Daily closes</button></div>
-     <div className="status"><span>{active?.status??'Loading practice account…'}</span><button disabled={busy} onClick={()=>reload(n=>n+1)}>Refresh</button></div>
+     <div className="mode" aria-label="Practice mode"><button disabled={busy} data-on={mode==='replay'} onClick={()=>setMode('replay')}>Market replay</button><button disabled={busy} data-on={mode==='daily'} onClick={()=>setMode('daily')}>Daily closes</button><button disabled={busy} onClick={()=>reload(n=>n+1)}>Refresh</button></div>
+     <div className="status"><span>{active?.status??'Loading practice account…'}</span></div>
    <div className="metrics">
     <div><small>VIRTUAL CASH</small><strong>{a?usd(a.cash):'—'}</strong></div>
     <div><small>NET EQUITY</small><strong>{equity!==null?usd(equity):'—'}</strong></div>
@@ -119,14 +123,16 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false}:
     <div><small>NET RESULT</small><strong className={net!=null?(net<0?'down':'up'):''}>{net!==null?(net>0?'+':'')+usd(net):'—'}</strong></div>
    </div>
     </details>
-     <details className="holdings"><summary>Positions &amp; risk ({Object.keys(a?.positions??{}).length})</summary>
+     <div className="portfolioGrid"><div>
+     <section className="holdings">
+     <div className="line"><h2>Positions · {Object.keys(a?.positions??{}).length}</h2>{a&&<small>Realized {usd(a.realized)}</small>}</div>
+     {a&&Object.keys(a.positions).length?<Positions account={a} quotes={active?.quotes??[]} {...{mode,act,busy,error}}/>:<p className="quiet">No holdings yet. Choose a symbol in Markets.</p>}
+     {notice&&<p role="status" className="receipt">{notice}</p>}
      {largest!==null&&<div className="riskRead" aria-label="Largest position as a percent of gross account assets"><span>Largest holding</span><progress value={largest} max={100}/><strong>{largest.toFixed(0)}%</strong><small>Share of cash plus holdings. A few holdings can still share the same risk.</small></div>}
-     <div className="bar positionsHeader"><h2>Positions</h2>{a&&<span>Realized {usd(a.realized)}</span>}</div>
-     {a&&Object.keys(a.positions).length>0?<div className="tableWrap"><table><thead><tr><th>Symbol</th><th>Shares</th><th>Cost</th><th>Value</th></tr></thead><tbody>{Object.entries(a.positions).map(([s,p])=>{const k=active?.quotes.find(x=>x.symbol===s);return <tr key={s}><th scope="row">{s}</th><td>{p.units/1000}</td><td>{usd(p.cost)}</td><td>{k?usd(Math.floor(k.cents*p.units/1000)):'—'}</td></tr>})}</tbody></table></div>:<p className="quiet">No holdings yet. Pick a symbol and place a practice order.</p>}
-     </details>
-     <section className="panel"><h2>Virtual bank</h2><p className="quiet">No real deposits, loans, or payments.</p><button className="full" disabled={busy||!a||a.lastDeposit===(mode==='daily'?active?.today:q?.date)} onClick={()=>act('deposit')}>Add virtual $50</button>{mode==='replay'&&<><div className="estimate">Practice debt <strong>{a?usd(a.debt):'—'}</strong></div><div className="loan"><button disabled={busy||!a||a.debt>0} onClick={()=>act('borrow')}>Borrow virtual $100</button><button disabled={busy||!a||!a.debt||!a.cash} onClick={()=>act('repay')}>Repay</button></div><small className="quiet loanNote">0.2% interest per advanced session.</small></>}</section>
-   </>}
-   {tab==='history'&&<section className="panel"><h2>Practice activity</h2><p className="quiet">Contributions, simulated orders and bank activity are recorded separately.</p>{a?.log.length?<div className="tableWrap"><table><thead><tr><th>When</th><th>Event</th><th>Cash change</th><th>Cash balance</th></tr></thead><tbody>{a.log.map(x=><tr key={x.id}><td>{x.date}</td><td>{x.label}</td><td>{usd(x.amount)}</td><td>{usd(x.balance)}</td></tr>)}</tbody></table></div>:<p className="quiet">No activity yet. Your account starts with $500 in practice cash.</p>}</section>}
+     </section>
+     <details className="bank"><summary>Virtual bank · {a?usd(a.debt):'—'} debt</summary><p className="quiet">No real deposits, loans, or payments.</p><button className="full" disabled={busy||!a||a.lastDeposit===(mode==='daily'?active?.today:q?.date)} onClick={()=>act('deposit')}>Add virtual $50</button>{mode==='replay'&&<><div className="estimate">Practice debt <strong>{a?usd(a.debt):'—'}</strong></div><div className="loan"><button disabled={busy||!a||a.debt>0} onClick={()=>act('borrow')}>Borrow virtual $100</button><button disabled={busy||!a||!a.debt||!a.cash} onClick={()=>act('repay')}>Repay</button></div><small className="quiet loanNote">0.2% interest per advanced session.</small></>}</details>
+   </div>
+   <section className="panel"><h2>Practice activity</h2><p className="quiet">Contributions, simulated orders and bank activity are recorded separately.</p>{a?.log.length?<div className="tableWrap"><table><thead><tr><th>When</th><th>Event</th><th>Cash change</th><th>Cash balance</th></tr></thead><tbody>{a.log.map(x=><tr key={x.id}><td>{x.date}</td><td>{x.label}</td><td>{usd(x.amount)}</td><td>{usd(x.balance)}</td></tr>)}</tbody></table></div>:<p className="quiet">No activity yet. Your account starts with $500 in practice cash.</p>}</section></div></>}
    {tab==='academy'&&<Academy onDesk={()=>setTab('desk')}/>}
    {tab==='profile'&&<Profiles/>}
    {tab==='learn'&&<section className="lessonGrid">{lessons.map(([n,title,body])=><article className="panel" key={n}><p className="eyebrow">{n}</p><h2>{title}</h2><p className="quiet">{body}</p></article>)}</section>}
