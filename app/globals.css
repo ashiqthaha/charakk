@@ -199,3 +199,52 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
  .portfolioGrid .panel{align-self:start;padding:14px;background:white}
  .accountSummary .mode{grid-template-columns:auto auto auto 1fr}
 }
+
+/* After Hours • VM password screen */
+.afterHours{
+ --ink:#2c1618;--wine:#98182b;--accent:var(--wine);--soft:#695456;
+ max-width:none;min-height:100vh;min-height:100svh;margin:0;padding:0;display:grid;
+ grid-template-columns:min(52vw,80svh) 1fr;background:#fffbf4;color:var(--ink);
+ font:16px/1.5 system-ui,sans-serif
+}
+.afterHours .cover{background:#200207;display:grid;place-items:center;min-width:0}
+.afterHours .cover img{display:block;width:100%;height:auto}
+.afterHours .edition{display:flex;align-items:center;justify-content:center;padding:38px 6vw}
+.afterHours section{width:min(100%,410px)}
+.afterHours .kicker{display:flex;align-items:center;gap:14px;text-transform:uppercase;letter-spacing:.19em;font-size:12px;font-weight:750;color:var(--wine);margin:0}
+.afterHours .kicker:after{content:"";height:1px;background:#d8c3bb;flex:1}
+.afterHours h1{margin:16px 0 32px;font:normal clamp(62px,6vw,90px)/1 Georgia,serif;letter-spacing:-.065em}
+.afterHours h1 span,.afterHours a{color:var(--wine)}
+.afterHours .paperNote{display:none}
+.afterHours label{display:block;color:var(--ink);font-size:14px;font-weight:650;margin:18px 0 0}
+.afterHours input{display:block;font:inherit;width:100%;height:52px;margin:7px 0 0;background:#fffefb;color:var(--ink);border:1px solid #998884;border-radius:5px;padding:10px 14px}
+.afterHours form p{margin:24px 0 0}
+.afterHours .primary{background:var(--wine);color:white;border:0;width:100%;min-height:52px;font-size:17px;border-radius:5px}
+.afterHours .primary:hover{--accent:#721022}
+.afterHours :focus-visible{outline:3px solid #904125;outline-offset:3px}
+.afterHours .alert{background:#fce8e5;color:#81192a;border:0;border-left:3px solid var(--wine);padding:10px}
+.afterHours aside{border-top:1px solid #d8c3bb;margin-top:36px;padding-top:24px}
+.afterHours h2{margin:0;font:700 22px/1.25 Georgia,serif;letter-spacing:-.035em;color:var(--ink)}
+.afterHours aside p{margin:9px 0 0;font-size:15px;color:var(--soft)}
+.afterHours a{display:inline-flex;gap:7px;align-items:center;min-height:44px;font-weight:650;font-size:14px;text-underline-offset:4px}
+.afterHours small{display:block;color:var(--soft);font-size:13px}
+.afterHours .boardLink{margin-top:16px;font-size:13px;font-weight:500;color:var(--soft)}
+@media(max-width:800px){
+ .afterHours{display:block}
+ .afterHours .cover{display:block;position:relative;overflow:hidden;height:clamp(104px,20svh,190px)}
+ .afterHours .cover img{position:absolute;width:auto;height:178%;top:-32%;left:49%;max-width:none;mask-image:linear-gradient(to right,transparent,#000 14%)}
+ .afterHours .cover:before{content:"";position:absolute;left:4%;top:50%;transform:translateY(-50%);width:min(45%,300px);aspect-ratio:3;background:url('/assets/after-hours.jpg') 48% 1% / 214% auto no-repeat}
+ .afterHours .edition{padding:26px clamp(20px,7vw,44px) 12px}
+ .afterHours h1{font-size:52px;margin:8px 0}
+ .afterHours .paperNote{display:block;margin:0;color:var(--soft);font-size:13px}
+ .afterHours label{margin-top:14px}
+ .afterHours input{height:48px;margin-top:4px}
+ .afterHours form p{margin-top:18px}
+ .afterHours aside{margin-top:24px;padding-top:19px}
+ .afterHours h2{font-size:20px}
+}
+@media(max-height:650px) and (max-width:800px){
+ .afterHours .edition{padding-top:14px}
+ .afterHours .kicker{display:none}
+ .afterHours h1{font-size:42px}
+}

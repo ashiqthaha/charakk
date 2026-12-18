@@ -51,7 +51,7 @@ release="/opt/charakk/releases/$target_sha"
 sudo -n install -d -m 0755 "/opt/charakk/releases" "$release" "$release/vm" "$release/vm/dist" "$release/lib"
 sudo -n install -m 0644 package.json "$release/package.json"
 sudo -n install -m 0644 vm/server.mjs "$release/vm/server.mjs"
-sudo -n install -m 0644 vm/dist/{client.js,style.css,favicon.svg,access.mjs,native.mjs,signin.js} "$release/vm/dist/"
+sudo -n install -m 0644 vm/dist/{client.js,style.css,favicon.svg,after-hours.jpg,access.mjs,native.mjs,signin.js} "$release/vm/dist/"
 sudo -n install -m 0644 lib/{academy.ts,lab.ts,market.ts,mission.ts,profile.ts} "$release/lib/"
 sudo -n ln -s "$release" /opt/charakk/current
 sudo -n install -m 0644 "$tmp/charakk.service" /etc/systemd/system/charakk.service
