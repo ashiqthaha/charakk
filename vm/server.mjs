@@ -1,3 +1,4 @@
+import {kalariStore} from './dist/kalari.mjs';
 import {nativeAuth,googleAuth} from './dist/native.mjs';
 import {ownerAccess} from './dist/access.mjs';
 import {createServer} from 'node:http';
@@ -160,6 +161,7 @@ function sameSite(req){return req.headers.origin===origin&&req.headers['sec-fetc
 async function show(a,mode){
  return {account:a,mode,today:easternDay(),...(mode==='replay'?{quotes:replayQuotes(a.day),status:'Synthetic prices · market replay · not live'}:await market(config))};
 }
+const kalari=kalariStore(db);
 const server=createServer(async(req,res)=>{
  const method=req.method;
  let pathname;
@@ -380,6 +382,16 @@ const server=createServer(async(req,res)=>{
     }catch(e){db.exec('ROLLBACK');throw e;}
    }
    return response(res,200,result);
+  }
+  if(pathname==='/api/kalari'&&(method==='GET'||method==='POST')){
+   if(!session)return response(res,401,{error:'Sign in to practice.'});
+   let input;
+   if(method==='POST'){
+    if(!req.headers['content-type']?.startsWith('application/json'))return response(res,415,{error:'JSON required.'});
+    try{input=JSON.parse(await body(req,1000));}catch{return response(res,400,{error:'Invalid practice action.'});}
+   }
+   const [code,data]=kalari(session.owner,input);
+   return response(res,code,data);
   }
   if(pathname==='/api/lab'&&(method==='GET'||method==='POST')){
    if(!session)return response(res,401,{error:'Sign in to use the practice account.'});

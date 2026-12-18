@@ -10,3 +10,4 @@ await build({entryPoints:['vm/access.mjs'],bundle:true,platform:'node',format:'e
 await build({entryPoints:['vm/native.mjs'],bundle:true,platform:'node',format:'esm',outfile:'vm/dist/native.mjs',
  banner:{js:"import {createRequire} from 'node:module';const require=createRequire(import.meta.url);"}});
 await build({entryPoints:['vm/signin.mjs'],bundle:true,minify:true,outfile:'vm/dist/signin.js'});
+await build({entryPoints:['vm/kalari.mjs'],bundle:true,platform:'node',format:'esm',outfile:'vm/dist/kalari.mjs'});

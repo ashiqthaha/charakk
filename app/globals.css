@@ -279,3 +279,27 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
 .afterHours .authDivider::before,.afterHours .authDivider::after{content:"";height:1px;background:#d8c3bb;flex:1}
 .afterHours [data-google-error]:empty{display:none}
 @media(max-width:800px){.afterHours .charakkLockup{margin-bottom:14px}.afterHours .paperNote{margin-bottom:12px}.afterHours .edition{padding-bottom:24px}}
+
+/* Kalari sample replay */
+.kalari .kHead,.kalari .kGrid,.kalari .kModes{display:grid;gap:10px;min-width:0}
+.kalari .kHead{padding:12px 0;border-bottom:1px solid var(--line)}
+.kalari .kModes{grid-template-columns:1fr 1.3fr;gap:4px}
+.kalari button,.kalari select,.kalari input{min-height:44px;min-width:0}
+.kalari select,.kalari input{font:inherit;font-size:16px;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:0 8px;background:white}
+.kalari input{display:block;width:100%;margin:5px 0 10px}
+.kalari .kModes button{padding:5px}
+.kalari .kModes button[aria-pressed=true],.kalari .kReview button:first-of-type{background:#214d8b;color:white}
+.kalari .kGrid>*{min-width:0;padding:14px 0}
+.kalari .instrument{grid-column:1;grid-row:1}
+.kalari .kControls{gap:4px}
+.kalari progress{display:block;width:100%;height:6px;margin:8px 0;accent-color:#245eaa}
+.kalari p{color:var(--muted);margin:8px 0 14px}
+.kalari h3{margin:18px 0 6px;font-size:16px}
+.kalari aside{border-top:1px solid var(--line)}
+.kalari .kReview{padding:12px;background:#eef4fc;margin-top:10px}
+.kalari .kReview button{margin:0 4px 4px 0}
+@media(min-width:800px){
+ .kalari .kGrid,.kalari .kHead{grid-template-columns:minmax(0,1fr) 300px;gap:24px}
+ .kalari .kModes,.kalari .kControls{max-width:400px}
+ .kalari aside{border-top:none;border-left:1px solid var(--line);padding-left:18px!important}
+}

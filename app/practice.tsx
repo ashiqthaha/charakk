@@ -1,6 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import type {Account,Quote,Mode,Action} from '../lib/lab';
+import Kalari from './kalari';
 import Imported from './imported';
 import HistoryChart from './history';
 import Live from './live';
@@ -26,8 +27,8 @@ const lessons=[
  ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
 ];
 export default function Lab({signed,signIn,local=false,iex=false,history=false}:{history?:boolean;iex?:boolean;signed:boolean;signIn:string;local?:boolean}){
- const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<'mission'|'us'|'live'|'import'|'desk'|'history'|'academy'|'learn'|'profile'>('desk'),[view,setView]=useState<View|null>(null);
- const desk=tab==='desk'||tab==='import'||tab==='live'||tab==='us';
+ const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<'kalari'|'mission'|'us'|'live'|'import'|'desk'|'history'|'academy'|'learn'|'profile'>('desk'),[view,setView]=useState<View|null>(null);
+ const desk=tab==='kalari'||tab==='desk'||tab==='import'||tab==='live'||tab==='us';
  const [more,setMore]=useState(false);
  const [ticker,setTicker]=useState(''),[notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,reload]=useState(0);
  const pending=useRef(false);
@@ -70,10 +71,12 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false}:
    </nav>
    {desk&&<div className="sourceBar" role="group" aria-label="Chart source">
     <button disabled={busy} aria-pressed={tab==='desk'} onClick={()=>setTab('desk')}>{mode==='replay'?'Simulator':'Daily closes'}</button>
+    {local&&<button disabled={busy} aria-pressed={tab==='kalari'} onClick={()=>setTab('kalari')}>Kalari</button>}
     {history&&<button disabled={busy} aria-pressed={tab==='us'} onClick={()=>setTab('us')}>US history</button>}
     <button disabled={busy} aria-pressed={tab==='import'} onClick={()=>setTab('import')}>CSV replay</button>
     <button disabled={!iex||busy} aria-pressed={tab==='live'} onClick={()=>setTab('live')}>{iex?'Live market':'Live market · Off'}</button>
    </div>}
+   {local&&tab==='kalari'&&<Kalari/>}
    {tab==='import'&&<Imported/>}
    {history&&tab==='us'&&<HistoryChart/>}
    {iex&&tab==='live'&&<Live/>}
