@@ -57,3 +57,26 @@ test('account key isolates users and modes and version check rejects stale write
  assert.deepEqual(db.prepare('SELECT saved FROM practice_account ORDER BY owner,mode').all().map(x=>x.saved),['daily','updated','other']);
  db.close();
 });
+test('position fills use execution prices, preserve plans on partial sales and clear on exit',()=>{
+ const buy=(a,quantity)=>run(a,'buy',{symbol:'JOLT',quantity,quoteCents:replayQuotes(a.day)[0].cents});
+ const first=buy(initial(),'0.333'), price=replayQuotes(1)[0].cents;
+ const plan={symbol:'JOLT',stop:price-1,target:price+500};
+ const saved=run(first,'plan',plan);
+ assert.equal(saved.cash,first.cash);
+ assert.throws(()=>run(saved,'plan',{...plan,stop:plan.target}),/below/);
+ assert.throws(()=>run(saved,'plan',{...plan,target:1.2}),/level/);
+ assert.throws(()=>run(initial(),'plan',plan),/position/);
+ const second=buy(run(saved,'next'),'1.25'), mark=replayQuotes(2)[0].cents;
+ const basis=Math.ceil(price*333/1000)+Math.ceil(mark*1250/1000);
+ assert.equal(second.positions.JOLT.cost,basis);
+ assert.deepEqual(second.positions.JOLT.buys.map(f=>[f.units,f.price]),[[1250,mark],[333,price]]);
+ const sell=(a,quantity)=>run(a,'sell',{symbol:'JOLT',quantity,quoteCents:mark});
+ const partial=sell(second,'0.5');
+ assert.equal(partial.positions.JOLT.cost,basis-Math.round(basis*500/1583));
+ assert.equal(partial.positions.JOLT.plan.stop,price-1);
+ assert.equal(run(partial,'plan',{symbol:'JOLT'}).positions.JOLT.plan,undefined);
+ assert.equal(buy(sell(partial,'1.083'),'1').positions.JOLT.plan,undefined);
+ delete first.positions.JOLT.buys;
+ const legacy=buy(first,'1').positions.JOLT;
+ assert.equal(legacy.buys.length,1);assert.equal(legacy.incomplete,true);
+});

@@ -154,3 +154,48 @@
  .practice .exitDesk{grid-column:3}
  .practice .deskNav button{height:58px}
 }
+
+/* Portfolio and paper ticket */
+.practice .metrics{gap:8px;margin:10px 0}
+.practice .metrics>div{padding:10px;border-radius:6px}
+.practice .metrics strong{font-size:18px;margin:0}
+.practice .metrics small{font-size:10px}
+.practice .holdings{padding:0;background:white;border:0}
+.holdings h2,.position h3{font-size:18px;letter-spacing:-.02em;margin:0}
+.positionList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;align-items:start}
+.position,.bank{border-top:1px solid var(--line);margin-top:10px;padding:14px 0;font-variant-numeric:tabular-nums}
+.position .line,.order .line{font-size:14px;min-height:26px;flex-wrap:wrap;row-gap:0}
+.position .line strong{font-size:20px}
+.position small,.position .line small,.holdings>.line small{font-size:13px;color:var(--muted);font-weight:450}
+.position h3 small{margin-left:6px}
+.basis,.planFields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0;color:var(--muted);font-size:12px}
+.basis b{display:block;font-size:15px;color:var(--fg);overflow-wrap:anywhere}
+.position .pnl{font-weight:700;border-top:1px solid var(--line);padding:8px 0 4px}
+.position .lastFill{margin-top:6px;padding-top:7px;border-top:1px solid var(--line)}
+.practice .position summary,.practice .bank summary{font-weight:650;color:var(--accent)}
+.position .plan{border-top:1px solid var(--line);margin-bottom:6px}
+.planFields{grid-template-columns:1fr 1fr}
+.planFields input{width:100%;font-size:16px;color:var(--fg);background:white;border:1px solid #8394aa}
+.plan form{padding-bottom:10px}
+.plan form button{margin-right:6px}
+.levelHit,.practice .receipt{font-size:13px;color:#234d85;background:#edf4fe;padding:8px;margin:8px 0;border:0}
+.practice .bank{padding:0;margin:0}
+.order .stepper{display:grid;grid-template-columns:46px minmax(0,1fr) 46px;gap:6px;margin:4px 0}
+.order .stepper input{margin:0;text-align:center;font-weight:650;width:100%;min-width:0}
+.order .stepper button{font-size:23px;color:var(--accent)}
+.order .dial{width:100%;touch-action:none;user-select:none;cursor:ew-resize;color:var(--muted);font-size:12px;padding:0 0 12px;min-height:44px;background:repeating-linear-gradient(90deg,#8798ad 0 1px,transparent 1px 12px) center bottom/96% 10px no-repeat}
+.projection{padding:6px 10px;background:var(--panel);border-radius:5px;margin-top:8px}
+.mobileOrder dialog{max-height:95dvh;overscroll-behavior:contain}
+body:has(.mobileOrder dialog[open]){overflow:hidden}
+@media(min-width:1000px){.position .mobileOrder dialog{margin:auto}}
+.accountSummary .mode{display:grid;grid-template-columns:auto auto auto;justify-content:start}
+.accountSummary .mode button{padding:6px 9px;font-size:13px}
+.accountSummary .status{font-size:13px;margin:6px 0}
+.portfolioGrid>*{min-width:0}
+.mobileOrder dialog{padding-bottom:max(18px,env(safe-area-inset-bottom))}
+@media(min-width:1000px){
+ .portfolioGrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+ .portfolioGrid .positionList{grid-template-columns:1fr}
+ .portfolioGrid .panel{align-self:start;padding:14px;background:white}
+ .accountSummary .mode{grid-template-columns:auto auto auto 1fr}
+}

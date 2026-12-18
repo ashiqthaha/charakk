@@ -3,7 +3,8 @@ export const dailySymbols = { SPY:'S&P 500 ETF', QQQ:'Nasdaq-100 ETF', AAPL:'App
 export type Mode = 'replay'|'daily';
 export type Quote = { symbol:string; name:string; cents:number; history:number[]; date:string };
 type Entry = {id:string; label:string; amount:number; date:string; balance:number};
-export type Account = { cash:number; deposits:number; debt:number; interest:number; day:number; positions:Record<string,{units:number;cost:number}>; log:Entry[]; ids:string[]; realized:number; lastDeposit:string };
+export type Position={units:number;cost:number;buys?:{units:number;price:number;date:string}[];incomplete?:boolean;plan?:{stop?:number;target?:number}};
+export type Account = { cash:number; deposits:number; debt:number; interest:number; day:number; positions:Record<string,Position>; log:Entry[]; ids:string[]; realized:number; lastDeposit:string };
 export const initial = ():Account => ({cash:50000,deposits:50000,debt:0,interest:0,day:1,positions:{},log:[],ids:[],realized:0,lastDeposit:''});
 export const limit=252;
 const replayKeys=Object.keys(replaySymbols);
@@ -20,7 +21,7 @@ export function replayQuotes(day:number):Quote[] {
   return {symbol,name:replaySymbols[symbol as keyof typeof replaySymbols],cents:p,history:history.slice(-32),date:'Session '+String(day).padStart(3,'0')};
  });
 }
-export type Action={kind:string;symbol?:string;quantity?:unknown;quoteCents?:unknown;id:string};
+export type Action={kind:string;symbol?:string;quantity?:unknown;quoteCents?:unknown;stop?:number;target?:number;id:string};
 function requireThat(ok:unknown,msg:string):asserts ok {if(!ok)throw new Error(msg);}
 export function apply(account:Account, mode:Mode, action:Action, quotes:Quote[], today:string):Account {
  if(account.ids.includes(action.id))return account;
@@ -46,6 +47,13 @@ export function apply(account:Account, mode:Mode, action:Action, quotes:Quote[],
   const fee=a.debt===0?0:Math.ceil(a.debt*0.002);
   a.debt+=fee;a.interest+=fee;amount=0;
   label='Advanced to session '+a.day+(fee?' · virtual interest $'+(fee/100).toFixed(2):'');
+ } else if(action.kind==='plan'){
+  requireThat(Object.hasOwn(a.positions,symbol),'Choose an open position.');
+  const p=a.positions[symbol],{stop,target}=action;
+  for(const level of [stop,target])requireThat(level===undefined||(Number.isSafeInteger(level)&&level>0&&level<100000000),'Enter each level in positive dollars with up to two decimals.');
+  requireThat(!stop||!target||stop<target,'Stop must be below target.');
+  if(stop||target)p.plan={stop,target};else delete p.plan;
+  label=symbol+((stop||target)?' exit plan saved':' exit plan cleared');
  } else if(action.kind==='buy'||action.kind==='sell'){
   const q=quotes.find(x=>x.symbol===symbol);
   requireThat(q,'That symbol does not have an available practice quote.');
@@ -58,11 +66,15 @@ export function apply(account:Account, mode:Mode, action:Action, quotes:Quote[],
   requireThat(value>=1,'Trade amount must be at least one cent.');
   if(action.kind==='buy'){
    requireThat(a.cash>=value,'Not enough virtual cash for this trade.');
-   a.positions[symbol]={units:p.units+units,cost:p.cost+value};a.cash-=value;amount=-value;label='Bought '+units/1000+' '+symbol;
+   // Preserve only known executions for this open position. Never infer older fills from rounded cash.
+   const buys=[{units,price:q.cents,date:q.date},...(p.buys??[])];
+   a.positions[symbol]={...p,units:p.units+units,cost:p.cost+value,buys:buys.slice(0,50),
+    incomplete:!!p.incomplete||(!p.buys&&p.units>0)||buys.length>50};
+   a.cash-=value;amount=-value;label='Bought '+units/1000+' '+symbol;
   } else {
    requireThat(p.units>=units,'You don’t own that many shares.');
    const basis=Math.round(p.cost*units/p.units);a.realized+=value-basis;
-   if(units===p.units) delete a.positions[symbol]; else a.positions[symbol]={units:p.units-units,cost:p.cost-basis};
+   if(units===p.units) delete a.positions[symbol]; else a.positions[symbol]={...p,units:p.units-units,cost:p.cost-basis};
    a.cash+=value;amount=value;label='Sold '+units/1000+' '+symbol;
   }
  } else throw new Error('Unknown action.');
