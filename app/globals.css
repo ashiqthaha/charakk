@@ -303,3 +303,8 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
  .kalari .kModes,.kalari .kControls{max-width:400px}
  .kalari aside{border-top:none;border-left:1px solid var(--line);padding-left:18px!important}
 }
+.kalari .rounds{margin-top:14px;border-block:1px solid var(--line);padding:0}
+.kalari .rounds summary{cursor:pointer;color:var(--accent);font-weight:650;padding:12px 0}
+.kalari .roundScore{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.kalari .roundScore p{margin:5px 0}
+.kalari .roundScore small{display:block;margin-top:6px;color:var(--muted)}

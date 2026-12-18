@@ -14,7 +14,7 @@ function setup(){
   const {run,rev}=view();
   return api('a',{run,rev,kind,...extra});
  };
- return {view,act,api};
+ return {view,act,api,db};
 }
 
 test('normal, half and closed sample sessions yield 39, 21 and zero complete intervals',()=>{
@@ -67,28 +67,82 @@ test('only completed sample prices are exposed and the end cannot be advanced',(
   assert.equal(act('next')[0],n===39?422:200);
  }
 });
-test('voluntary one-time settled transfer is atomic, preserves shares and cannot be farmed by restarting',()=>{
- const {act,view,api}=setup();
- const id=randomUUID();
- assert.equal(act('transfer',{amount:1,id})[0],422);
+function advance({view,act},end=view().length){
+ while(view().step<end)assert.equal(act('next')[0],200);
+ return view();
+}
+test('close and immutable result commit together, no orders or credits after finish',()=>{
+ const store=setup(),{api,db,act,view}=store;
  act('buy',{shares:20,symbol:'KITE',cents:view().quotes[0].cents});
- for(let i=3;i<30;i++)act('next');
- const prior=view();
+ const prior=advance(store,38);
  assert.equal(prior.result.eligible,true);
- assert.equal(prior.receipt,null);
- assert.equal(act('transfer',{amount:prior.cash+1,id})[0],422);
- const request={run:prior.run,rev:prior.rev,kind:'transfer',amount:5000,id};
- const [code,after]=api('a',request);
- assert.equal(code,200);
- assert.equal(after.cash,prior.cash-5000);
- assert.equal(after.receipt.amount,5000);
- assert.deepEqual(after.positions,prior.positions);
- assert.deepEqual(after.result,prior.result);
- assert.deepEqual(api('a',request),[200,after]);
- assert.equal(api('a',{...request,amount:100})[0],409);
- assert.equal(act('transfer',{amount:1,id:randomUUID()})[0],422);
- act('restart');
- assert.equal(view().receipt.amount,5000);
- assert.equal(view().result.returnBasisPoints,0);
+ const transfer={amount:5000,id:randomUUID()};
+ assert.equal(act('transfer',transfer)[0],422);
+ db.exec("CREATE TRIGGER fail BEFORE INSERT ON kalari_rounds BEGIN SELECT RAISE(ABORT,'unavailable'); END");
+ assert.throws(()=>act('next'),/unavailable/);
+ assert.deepEqual(view(),prior);
+ assert.deepEqual(api.rounds('a').rounds,[]);
+ db.exec('DROP TRIGGER fail');
+ const done=advance(store);
+ assert.equal(done.final.result.eligible,true);
+ assert.equal(done.final.equity,57480);
+ assert.equal(done.final.positions.KITE.units,20000);
+ assert.equal(done.receipt,null);
+ assert.equal(api('a',{kind:'next',run:prior.run,rev:prior.rev})[0],409);
+ for(const kind of ['buy','sell','next','transfer'])
+  assert.equal(act(kind,{...transfer,shares:1,symbol:'KITE',cents:2496})[0],422);
+ assert.throws(()=>db.exec("UPDATE kalari_rounds SET saved='{}'"),/Completed round/);
+ assert.throws(()=>db.exec('DELETE FROM kalari_rounds'),/Completed round/);
+ assert.deepEqual(view(),done);
+ assert.deepEqual(api.rounds('a').rounds,[done.final]);
+ assert.deepEqual(api.rounds('b').rounds,[]);
+});
+test('retry uses identical prices with fresh funds, new uses a different tape and incomplete closes stay unpriced',()=>{
+ const store=setup(),{view,act,api}=store;
+ const first=view();
+ const early=act('new')[1];
+ assert.notDeepEqual(early.quotes,first.quotes);
+ assert.equal(early.length,21);
+ act('buy',{symbol:'LUME',shares:1,cents:early.quotes[3].cents});
+ const done=advance(store);
+ assert.deepEqual(done.final.missing,['LUME']);
+ assert.equal(done.final.equity,null);
+ assert.equal(done.final.result,null);
+ const retry=act('restart')[1];
+ assert.notEqual(retry.run,done.run);
+ assert.deepEqual(retry.quotes,early.quotes);
+ assert.equal(retry.cash,50000);
+ assert.deepEqual(retry.positions,{});
+ assert.equal(retry.last,null);
+ assert.deepEqual(advance(store).quotes,done.quotes);
+ assert.deepEqual(api.rounds('a').rounds[1],done.final);
+ assert.deepEqual(act('new')[1].quotes,first.quotes);
+});
+test('legacy receipt survives upgrade, archive and replays without another credit',()=>{
+ const {db,api,act,view}=setup();
+ const run=randomUUID(),receipt={amount:5000,request:randomUUID(),run};
+ const legacy={run,rev:45,step:39,receipt,cash:2560,positions:{KITE:{units:20000}},last:null};
+ db.prepare('INSERT INTO kalari_sample_v1 VALUES(?,?)').run('a',JSON.stringify(legacy));
+ const archived=view().final;
+ assert.equal(archived.finishedAt,null);
+ assert.equal(archived.equity,52480);
+ assert.equal(archived.result.netCents,57480);
+ assert.equal(archived.result.eligible,true);
+ for(const kind of ['restart','new']){
+  act(kind);
+  assert.equal(act('transfer',{id:receipt.request,amount:5000})[0],422);
+  assert.deepEqual(view().receipt,receipt);
+  assert.equal(view().result.returnBasisPoints,0);
+  assert.deepEqual(api.rounds('a').rounds,[archived]);
+ }
  assert.equal(api('b')[1].receipt,null);
+});
+test('older private results remain reachable after more rounds than a page',()=>{
+ const store=setup(),{act,api}=store;
+ act('new');
+ for(let i=0;i<7;i++){advance(store);act('restart');}
+ const page=api.rounds('a');
+ assert.deepEqual(page.rounds.map(r=>r.round),[7,6,5,4,3]);
+ assert.deepEqual(api.rounds('a',page.before).rounds.map(r=>r.round),[2,1]);
+ assert.deepEqual(api.rounds('b',page.before).rounds,[]);
 });

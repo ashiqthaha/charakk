@@ -383,6 +383,12 @@ const server=createServer(async(req,res)=>{
    }
    return response(res,200,result);
   }
+  if(pathname==='/api/kalari/rounds'&&method==='GET'){
+   if(!session)return response(res,401,{error:'Sign in to practice.'});
+   const before=Number(new URL(req.url,origin).searchParams.get('before')??Number.MAX_SAFE_INTEGER);
+   if(!Number.isSafeInteger(before)||before<1)return response(res,400,{error:'Invalid round.'});
+   return response(res,200,kalari.rounds(session.owner,before));
+  }
   if(pathname==='/api/kalari'&&(method==='GET'||method==='POST')){
    if(!session)return response(res,401,{error:'Sign in to practice.'});
    let input;

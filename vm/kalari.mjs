@@ -8,28 +8,33 @@ const check=(ok,message)=>{if(!ok)throw Error(message);};
 
 // Fixed fictional minute tape in cents, generated exclusively on the server.
 // LUME has a deliberate reporting gap to exercise unavailable prices.
-function sample([symbol,name,base],index){
+function sample([symbol,name,base],index,early){
  let close=base;
  const minutes=[];
- for(let i=0;i<390;i++){
+ for(let i=0;i<(early?210:390);i++){
   const open=close;
-  close+=Math.round(4*Math.sin(i/14+index*2)+2*Math.cos(i/4+index)+(index===0?1:0));
-  if(symbol==='LUME'&&i===35)continue;
+  close+=Math.round(4*Math.sin(i/14+index*2+(early?2:0))+2*Math.cos(i/4+index)+(index===0?1:0));
+  if(symbol==='LUME'&&(early?i===205:i===35))continue;
   minutes.push({startMs:openMs+i*minute,open,close,high:Math.max(open,close)+3,
    low:Math.min(open,close)-2,volume:140+(i*67+index*89)%480});
  }
  return {symbol,name,minutes};
 }
-const tape=companies.map(sample);
+
 export function sessionBars(minutes,duration){
  check([0,210,390].includes(duration),'Invalid sample session.');
  const closeMs=openMs+duration*minute;
  return duration?tenMinuteCandles(minutes,{openMs,closeMs},closeMs):[];
 }
-const frames=tape.map(({minutes,...company})=>({...company,bars:sessionBars(minutes,390)}));
-const length=39;
-function market(step){
- return frames.map(({symbol,name,bars})=>{
+function buildTape(early){
+ return companies.map((company,index)=>{
+  const {minutes,...info}=sample(company,index,early);
+  return {...info,bars:sessionBars(minutes,early?210:390)};
+ });
+}
+const tapes={A:buildTape(false),B:buildTape(true)};
+function market(step,tape){
+ return tapes[tape].map(({symbol,name,bars})=>{
   const seen=bars.slice(0,step);
   const current=seen.at(-1);
   return {symbol,name,cents:current.complete?current.candle.close:null,
@@ -37,29 +42,26 @@ function market(step){
     date:'Sample '+new Date(endMs-5*3600000).toISOString().slice(11,16)}))};
  });
 }
-function initial(receipt=null){
- return {run:randomUUID(),rev:0,step:3,cash:50000,positions:{},receipt,last:null};
+function initial(receipt=null,tape='A'){
+ return {tape,run:randomUUID(),rev:0,step:3,cash:50000,positions:{},receipt,last:null};
 }
 function snapshot(s){
- const quotes=market(s.step);
+ const tape=s.tape??'A',length=tapes[tape][0].bars.length;
+ const quotes=market(s.step,tape);
  const transferred=s.receipt?.run===s.run?s.receipt.amount:0;
  const marked=Object.keys(s.positions).every(symbol=>quotes.some(q=>q.symbol===symbol&&q.cents));
  const result=marked?qualification({cash:s.cash+transferred,deposits:50000,debt:0,positions:s.positions},quotes):null;
- return {...s,length,quotes,result};
+ return {...s,tape,length,quotes,result};
 }
 function update(s,input){
  const {kind,symbol,shares}=input;
- const {quotes,result}=snapshot(s);
- if(kind==='restart')return initial(s.receipt);
+ const {quotes,length,tape}=snapshot(s);
+ if(kind==='restart')return initial(s.receipt,tape);
+ if(kind==='new')return initial(s.receipt,tape==='A'?'B':'A');
+ check(s.step<length,'Replay complete.');
+ check(kind!=='transfer','Transfers are paused while Ankathattu is locked.');
  if(kind==='next'){
-  check(s.step<length,'Replay complete.');
   s.step++;
- }else if(kind==='transfer'){
-  check(!s.receipt&&result?.eligible,'Transfer unavailable.');
-  check(Number.isSafeInteger(input.amount)&&input.amount>0&&input.amount<=s.cash,'Check settled cash.');
-  // Both sides live in one owner row. A restart cannot mint a second credit.
-  s.cash-=input.amount;
-  s.receipt={run:s.run,amount:input.amount,request:input.id};
  }else{
   check(kind==='buy'||kind==='sell','Unknown action.');
   const price=quotes.find(q=>q.symbol===symbol)?.cents;
@@ -78,30 +80,70 @@ function update(s,input){
  return s;
 }
 
+function summary(view,round,legacy){
+ const {run,tape,step,cash,positions,result,receipt}=view;
+ const withdrawn=receipt?.run===run?receipt.amount:0;
+ return {round,run,tape,step,cash,positions,result,withdrawn,
+  equity:result?result.netCents-withdrawn:null,
+  missing:Object.keys(positions).filter(symbol=>!view.quotes.some(q=>q.symbol===symbol&&q.cents)),
+  finishedAt:legacy?null:new Date().toISOString()};
+}
+
 export function kalariStore(db){
- db.exec('CREATE TABLE IF NOT EXISTS kalari_sample_v1(owner TEXT PRIMARY KEY REFERENCES users(id), saved TEXT NOT NULL)');
+ db.exec(`
+  CREATE TABLE IF NOT EXISTS kalari_sample_v1(owner TEXT PRIMARY KEY REFERENCES users(id), saved TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS kalari_rounds(
+   owner TEXT NOT NULL REFERENCES users(id), round INTEGER NOT NULL, run TEXT NOT NULL, saved TEXT NOT NULL,
+   PRIMARY KEY(owner,round), UNIQUE(owner,run));
+  CREATE TRIGGER IF NOT EXISTS kalari_no_edit BEFORE UPDATE ON kalari_rounds
+   BEGIN SELECT RAISE(ABORT,'Completed round'); END;
+  CREATE TRIGGER IF NOT EXISTS kalari_no_delete BEFORE DELETE ON kalari_rounds
+   BEGIN SELECT RAISE(ABORT,'Completed round'); END;
+ `);
  const read=db.prepare('SELECT saved FROM kalari_sample_v1 WHERE owner=?');
  const write=db.prepare('UPDATE kalari_sample_v1 SET saved=? WHERE owner=? AND saved=?');
- const create=db.prepare('INSERT OR IGNORE INTO kalari_sample_v1 VALUES(?,?)');
- return (owner,input=undefined)=>{
+ const create=db.prepare('INSERT INTO kalari_sample_v1 VALUES(?,?)');
+ const find=db.prepare('SELECT saved FROM kalari_rounds WHERE owner=? AND run=?');
+ const number=db.prepare('SELECT coalesce(max(round),0)+1 AS n FROM kalari_rounds WHERE owner=?');
+ const archive=db.prepare('INSERT INTO kalari_rounds(owner,round,run,saved) VALUES(?,?,?,?)');
+ const page=db.prepare('SELECT saved FROM kalari_rounds WHERE owner=? AND round<? ORDER BY round DESC LIMIT 6');
+ function finish(owner,v,legacy){
+  if(v.step!==v.length)return v;
+  // A pre-upgrade run may already be on the final step. Preserve its last
+  // saved portfolio without guessing the original completion time.
+  const stored=legacy&&find.get(owner,v.run);
+  const final=stored?JSON.parse(stored.saved):summary(v,number.get(owner).n,legacy);
+  if(!stored)archive.run(owner,final.round,v.run,JSON.stringify(final));
+  return {...v,result:final.result,final};
+ }
+ function action(owner,input){
   let row=read.get(owner);
   if(!row){
    create.run(owner,JSON.stringify(initial()));
    row=read.get(owner);
   }
   const state=JSON.parse(row.saved);
-  if(input===undefined)return [200,snapshot(state)];
+  const current=finish(owner,snapshot(state),true);
+  if(input===undefined)return [200,current];
   if(!input||typeof input!=='object')return [400,{error:'Expected an action.'}];
   const conflict=[409,{error:'Replay changed. Review the current price before trying again.'}];
-  if(input.kind==='transfer'){
-   if(typeof input.id!=='string'||!/^([a-f0-9-]{36})$/.test(input.id))return [400,{error:'Invalid transfer reference.'}];
-   if(state.receipt?.request===input.id)
-    return state.receipt.run===input.run&&state.receipt.amount===input.amount?[200,snapshot(state)]:conflict;
-  }
   if(state.run!==input.run||state.rev!==input.rev)return conflict;
   let next;
   try{next=update(state,input);}catch(e){return [422,{error:e.message}];}
   if(!write.run(JSON.stringify(next),owner,row.saved).changes)return conflict;
-  return [200,snapshot(next)];
+  return [200,finish(owner,snapshot(next),false)];
+ }
+ function store(owner,input){
+  db.exec('BEGIN IMMEDIATE');
+  try{
+   const reply=action(owner,input);
+   db.exec('COMMIT');
+   return reply;
+  }catch(e){db.exec('ROLLBACK');throw e;}
+ }
+ store.rounds=(owner,before=Number.MAX_SAFE_INTEGER)=>{
+  const items=page.all(owner,before).map(row=>JSON.parse(row.saved));
+  return {rounds:items.slice(0,5),before:items.length>5?items[4].round:null};
  };
+ return store;
 }

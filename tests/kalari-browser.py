@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 data=dict(kind='next',run=old['run'],rev=old['rev'])).ok
             click('Confirm buy');click('Reload Kalari');see('10:20 ET')
             assert not get(a)['positions']
-            click('Restart replay');click('Confirm restart');see('10:00 ET')
+            click('Retry Same Session');click('Confirm retry');see('10:00 ET')
             a.get_by_label('Whole shares').fill('20')
             click('Paper buy');click('Confirm buy');see('Last buy · 20 KITE at $21.22 · 10:00 ET')
             a.get_by_label('Replay speed').select_option('4')
@@ -70,21 +70,51 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             # Reach the final interval through the real replay timer.
             a.get_by_label('Replay speed').select_option('4');click('Play')
             a.get_by_text('Replay complete',exact=True).wait_for(timeout=45000)
-            assert get(a)['result']['eligible']
-            capture('qualified')
-            a.get_by_label('One-time transfer').fill('50')
-            click('Review transfer');click('Confirm transfer');see('Transfer complete. Market locked.')
             after=get(a)
-            assert after['receipt']['amount']==5000 and after['cash']==2560 and after['positions']['KITE']['units']==20000
-            assert not get(other)['receipt']
-            click('Paper sell');click('Confirm sell');see('Last sell · 1 KITE at $24.96 · 16:00 ET')
-            click('Restart replay');click('Confirm restart');see('10:00 ET')
-            assert get(a)['receipt']==after['receipt'] and get(a)['cash']==50000
+            assert after['final']['result']['eligible'] and not after['receipt']
+            assert after['cash']==7560 and after['positions']['KITE']['units']==20000
+            assert not a.get_by_role('button',name='Paper sell').count()
+            assert not a.get_by_role('button',name='Review transfer').count()
+            history='/api/kalari/rounds'
+            assert get(a,history)['rounds']==[after['final']] and not get(other,history)['rounds']
+            capture('qualified')
+            start();open_replay();assert get(a)==after
+            click('Retry Same Session');click('Confirm retry');see('10:00 ET')
+            retry=get(a)
+            assert retry['quotes']==initial['quotes'] and retry['run']!=after['run']
+            assert retry['cash']==50000 and not retry['positions'] and not retry['receipt']
+            a.locator('.rounds summary').click();see('Round 1 · Synthetic A')
+            click('New Session');click('Confirm new session');see('Synthetic B · Early close')
+            early=get(a)
+            assert early['quotes']!=initial['quotes'] and early['length']==21
+            company.select_option('LUME');click('Paper buy');click('Confirm buy')
+            a.get_by_text('Last buy',exact=False).wait_for()
+            # Race two requests at the close and again on retry. Both use the same revision.
+            def race(kind):
+                state=get(a)
+                return a.evaluate('''async body=>Promise.all([0,1].map(async()=>(
+                 await fetch('/api/kalari',{method:'POST',headers:{'Content-Type':'application/json'},
+                  body:JSON.stringify(body)})).status))''',dict(kind=kind,run=state['run'],rev=state['rev']))
+            for step in range(3,20):
+                state=get(a)
+                assert a.request.post(origin+'/api/kalari',headers={'Origin':origin},
+                    data=dict(kind='next',run=state['run'],rev=state['rev'])).ok
+            assert sorted(race('next'))==[200,409]
+            open_replay();see('Incomplete valuation · No closing quote for LUME.')
+            saved=get(a,history)['rounds']
+            assert len(saved)==2 and saved[1]==after['final'] and saved[0]['equity'] is None
+            assert sorted(race('restart'))==[200,409]
+            open_replay();a.locator('.rounds summary').click()
+            see('Round 1 · Synthetic A');see('Round 2 · Synthetic B')
+            capture('history')
+            assert get(a,history)['rounds']==saved and get(a)['quotes']==early['quotes']
+            assert not get(a)['receipt'] and not get(other,history)['rounds']
             click('Portfolio');assert get(a,'/api/lab')['account']==legacy
             click('Sign out');a.wait_for_url('**/login')
             assert a.request.get(origin+'/api/kalari').status==401
+            assert a.request.get(origin+history).status==401
             other.close();a.close()
-            print(w,'PASS signup, legacy buy, gaps, locked market, stale review, playback, process restart, isolation, transfer, sell, reset and logout')
+            print(w,'PASS signup, legacy buy, gaps, locked market, stale review, playback, process restart, private archive, retry, early close, races, locked transfers and logout')
     finally:
         b.close()
         if proc:proc.terminate();proc.wait()
