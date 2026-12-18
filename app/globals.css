@@ -248,3 +248,17 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
  .afterHours .kicker{display:none}
  .afterHours h1{font-size:42px}
 }
+.afterHours .alternate{display:flex;justify-content:center;min-height:48px;margin:10px 0 0;border:1px solid var(--wine);border-radius:5px;text-decoration:none;font-size:16px}
+.afterHours .alternate:hover{background:#f8eae6}
+.afterHours .resetHelp{font-size:14px;color:var(--soft)}
+.afterHours .resetHelp summary{cursor:pointer;padding:12px 0;min-height:44px}
+.afterHours:has(.alternate) aside{margin-top:12px;padding-top:18px}
+.afterHours.joining h1{font-size:clamp(36px,4.2vw,58px);margin-bottom:14px}
+.afterHours .joinHelp{font-size:14px;color:var(--soft);margin:10px 0}
+@media(max-width:800px){
+ .afterHours:has(.alternate) .cover{height:clamp(92px,17svh,150px)}
+ .afterHours:has(.alternate) .edition{padding-top:16px}
+ .afterHours.joining .kicker{display:none}
+ .afterHours.joining h1{margin:0 0 5px}
+ .afterHours .joinHelp{font-size:13px}
+}

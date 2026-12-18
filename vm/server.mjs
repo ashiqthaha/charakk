@@ -58,12 +58,21 @@ function issue(owner,session,linked=false){
  return cookie(token,ttl);
 }
 const assets=new Map([['/assets/after-hours.jpg',['image/jpeg','after-hours.jpg']],['/assets/signin.js',['text/javascript; charset=utf-8','signin.js']],['/assets/client.js',['text/javascript; charset=utf-8','client.js']],['/assets/style.css',['text/css; charset=utf-8','style.css']],['/favicon.svg',['image/svg+xml','favicon.svg']]].map(([url,[mime,path]])=>[url,[mime,readFileSync(new URL('./dist/'+path,import.meta.url))]]));
-function response(res,code,body,mime='application/json; charset=utf-8',extra={}){
- res.writeHead(code,{'Content-Type':mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; connect-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",...extra});
+// A single fixed public pageview. Never load vendor code or inspect the form.
+const viewScript=`if(location.href===location.origin+'/login' && navigator.doNotTrack!=='1' && !navigator.globalPrivacyControl){
+ fetch('https://stats.ashiqthaha.com/api/track',{
+  method:'POST',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
+  headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({site_id:'443c974d878d',type:'pageview',hostname:location.hostname,pathname:'/login'})
+ }).catch(()=>{});
+}`;
+function response(res,code,body,mime='application/json; charset=utf-8',extra={},publicView=false){
+ const connect=publicView?' https://stats.ashiqthaha.com/api/track':'';
+ res.writeHead(code,{'Content-Type':mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':`default-src 'self'; connect-src 'self'${connect}; img-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,...extra});
  res.end(mime.startsWith('application/json')?JSON.stringify(body):body);
 }
 // Native form POSTs need the document origin for the exact-origin check.
-const html=(res,markup,status=200)=>response(res,status,'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Charakk · Paper trading lab</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assets/style.css">'+markup+'</html>','text/html; charset=utf-8',{'Referrer-Policy':'same-origin'});
+const html=(res,markup,status=200,publicView=false)=>response(res,status,'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Charakk · Paper trading lab</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assets/style.css">'+(publicView?'<script defer src="/assets/login-view.js"></script>':'')+'</head><body>'+markup+'</body></html>','text/html; charset=utf-8',{'Referrer-Policy':'same-origin'},publicView);
 const native=nativeAuth({db,config,origin,body,response,html,move,sameSite,okAttempt,issue:owner=>issue(owner,null,true)});
 // Private market views exist only for the pinned owner. Setup cannot read them.
 const ownerOnly=!!access&&!native||config.CHARAKK_NATIVE_AUTH==='on';
@@ -79,6 +88,7 @@ if(config.CHARAKK_HISTORY_OWNER!==undefined){
 }
 const history=ownerOnly||historyOwner?privateHistory():null;
 const allow=config.CHARAKK_SIGNUPS==='open';
+const countLoginViews=allow&&!native&&!access&&config.CHARAKK_RYBBIT==='login';
 const enrollment=secure&&config.CHARAKK_SIGNUPS==='closed';
 function validCode(username,code){
  if(!/^[A-Za-z0-9_-]{43}$/.test(code))return false;
@@ -89,21 +99,23 @@ function validCode(username,code){
   return timingSafeEqual(Buffer.from(digest),Buffer.from(dig(JSON.stringify([expires,username,code]))));
  }catch{return false;}
 }
-function login(res,err='',status=200,isSignup=false,enroll=false){
+function login(res,err='',status=200,isSignup=false,enroll=false,publicView=false){
  if(native)return native.page(res,false,true,status);
  const codeField=enroll?'<label for="code">One-time enrollment code</label><input id="code" name="code" type="password" autocomplete="one-time-code" required maxlength="43">':'';
  const form=`${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${enroll?'/enroll':isSignup?'/signup':'/login'}"><label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24">${codeField}<label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${isSignup?'Create practice account':'Sign in'}</button></p></form>`;
- if(!isSignup&&!enroll)return html(res,`<main class="afterHours">
+ if(!enroll)return html(res,`<main class="afterHours${isSignup?' joining':''}">
   <div class="cover">
    <img src="/assets/after-hours.jpg" width="1122" height="1402" alt="Charakk After Hours. Cherries with price-chart stems and a loss receipt. You saw the red flags. You bought more. 18+ · Paper trading only · No real money.">
   </div>
   <div class="edition">
    <section aria-labelledby="enter">
     <p class="kicker">Practice account</p>
-    <h1 id="enter">Sign in<span aria-hidden="true">.</span></h1>
+    <h1 id="enter">${isSignup?'Create account':'Sign in'}<span aria-hidden="true">.</span></h1>
     <p class="paperNote">18+ · Paper trading only · No real money</p>
+    ${isSignup?`<p class="joinHelp">Start with $500 in virtual cash. Use 3–24 letters, numbers or underscores for your username. Save your password securely. There’s no email reset.</p>`:''}
     ${form}
-    ${allow?'<a href="/signup">Create practice account</a>':''}
+    ${isSignup?'<a class="alternate" href="/login">Already registered? Sign in</a>':allow?'<a class="alternate" href="/signup">Create account</a>':''}
+    ${allow&&!isSignup?'<details class="resetHelp"><summary>Forgot your password?</summary>Check your password manager. Charakk cannot retrieve your password or reset it by email. Never share it in a public issue.</details>':''}
     <aside aria-label="Feedback">
      <h2>Charakk is still in development.</h2>
      <p>Found a bug or have an idea? We’d love to hear what would make Charakk better.</p>
@@ -113,7 +125,7 @@ function login(res,err='',status=200,isSignup=false,enroll=false){
     <a class="boardLink" href="/leaderboard">World leaderboard</a>
    </section>
   </div>
- </main>`,status);
+ </main>`,status,publicView);
  html(res,`<main><header class="mast"><div class="brand"><span>C</span>Charakk</div><span class="pill">PAPER MONEY ONLY</span></header><div class="intro"><div><p class="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Start with $500 in virtual cash. No real money.</p></div></div><section class="panel signin"><h2>${isSignup?'Create a practice account':'Sign in'}</h2>${form}${isSignup?'<a href="/login">Already have an account? Sign in</a>':allow?'<a href="/signup">Create practice account</a>':''}<p><a href="/leaderboard">World leaderboard</a></p></section></main>`,status);
 }
 function getSession(req){
@@ -187,6 +199,8 @@ const server=createServer(async(req,res)=>{
     return response(res,503,{error:'Market data unavailable.'});
    }
   }
+  if(method==='GET'&&pathname==='/assets/login-view.js'&&countLoginViews&&!session)
+   return response(res,200,viewScript,'text/javascript; charset=utf-8');
   const asset=assets.get(pathname);
   if(method==='GET'&&asset)return response(res,200,asset[1],asset[0]);
 
@@ -205,7 +219,7 @@ const server=createServer(async(req,res)=>{
   if(enroll&&!enrollment)return response(res,404,{error:'Not found.'});
   if((enroll||pathname==='/signup'||pathname==='/login')&&method==='GET'){
    if(session)return move(res,'/');if(pathname==='/signup'&&!allow)return move(res,'/login');
-   return login(res,'',200,enroll||pathname==='/signup',enroll);
+   return login(res,'',200,enroll||pathname==='/signup',enroll,countLoginViews&&req.url==='/login');
   }
   if(method==='POST'&&!sameSite(req))return response(res,403,{error:'Same-origin requests only.'});
   if(method==='POST'&&pathname==='/logout'){
@@ -219,7 +233,7 @@ const server=createServer(async(req,res)=>{
    if(!enroll&&signup&&!allow)return login(res,'Signups are currently closed.',403,false);
    if(!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))return response(res,415,{error:'Invalid form.'});
    const f=new URLSearchParams(await body(req)),username=(f.get('username')??'').trim().toLowerCase(),password=f.get('password')??'';
-   if(!/^[a-z0-9_]{3,24}$/.test(username)||password.length<12||password.length>128)return login(res,'Use a valid username and a password of 12–128 characters.',400,signup,enroll);
+   if(!/^[a-z0-9_]{3,24}$/.test(username)||password.length<12||password.length>128)return login(res,'Use 3–24 letters, numbers or underscores for your username and 12–128 characters for your password.',400,signup,enroll);
    // Behind the local proxy all connections share the global cap. Configure ingress rate limiting before public use.
    if(hashing>=4||!okAttempt('ip:'+req.socket.remoteAddress,120)||!okAttempt('user:'+username,12))return login(res,'Too many attempts. Try again later.',429,signup,enroll);
    const code=f.get('code')??'';
