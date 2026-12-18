@@ -110,13 +110,13 @@ function login(res,err='',status=200,isSignup=false,enroll=false,publicView=fals
   </div>
   <div class="edition">
    <section aria-labelledby="enter">
-    <p class="kicker">Practice account</p>
+    <div class="charakkLockup"><svg aria-hidden="true" width="30" height="30" viewBox="0 0 32 32" focusable="false"><rect width="32" height="32" rx="7" fill="#98182b"/><circle cx="10.5" cy="21" r="4" fill="#fff8ef"/><circle cx="21.5" cy="21" r="4" fill="#fff8ef"/><path d="M10.5 17 16 9l5.5 8M16 9l5-3" stroke="#fff8ef" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg><strong>Charakk</strong><span>Paper trading</span></div>
     <h1 id="enter">${decision&&!isSignup?'Link account':isSignup?'Create account':'Sign in'}<span aria-hidden="true">.</span></h1>
-    <p class="paperNote">18+ · Paper trading only · No real money</p>
+    <p class="paperNote">${decision?'No real money. Your practice account stays yours.':isSignup?'Practice investing with virtual cash. No deposits. No real money.':'Practice trading without putting real money on the line.'}</p>
     ${isSignup?`<p class="joinHelp">Start with $500 in virtual cash. Use 3–24 letters, numbers or underscores for your username. Save your password securely. There’s no email reset.</p>`:''}
     ${decision?`<p class="joinHelp">Only continue if you selected your own Google account. ${isSignup?'Choose a new Charakk username and password to create a separate account.':'Enter your current Charakk username and password to link it.'}</p>`:''}
+    ${google&&!decision?`<button type="button" class="alternate googleEntry" data-auth="google"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 48 48" focusable="false"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6C44.4 38.03 46.98 31.87 46.98 24.55Z"/><path fill="#FBBC05" d="M10.53 28.59a14.41 14.41 0 0 1 0-9.18l-7.98-6.19a24 24 0 0 0 0 21.56l7.98-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg><span>Continue with Google</span></button><div role="alert" data-google-error></div><p class="authDivider">or use your password</p><script defer src="/assets/signin.js"></script>`:''}
     ${form}
-    ${google&&!decision?`<button type="button" class="alternate googleEntry" data-auth="google">Continue with Google</button><div role="alert" data-google-error></div><script defer src="/assets/signin.js"></script>`:''}
     ${decision?`<a class="alternate" href="${isSignup?'/auth/choose':'/auth/create'}">${isSignup?'Link an existing account instead':'Create a new account instead'}</a><a href="/login">Cancel</a>`:isSignup?'<a class="alternate" href="/login">Already registered? Sign in</a>':allow?'<a class="alternate" href="/signup">Create account</a>':''}
     ${allow&&!isSignup&&!decision?'<details class="resetHelp"><summary>Forgot your password?</summary>Check your password manager. Charakk cannot retrieve your password or reset it by email. Never share it in a public issue.</details>':''}
     <aside aria-label="Feedback">
