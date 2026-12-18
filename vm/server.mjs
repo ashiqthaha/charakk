@@ -1,4 +1,4 @@
-import {nativeAuth} from './dist/native.mjs';
+import {nativeAuth,googleAuth} from './dist/native.mjs';
 import {ownerAccess} from './dist/access.mjs';
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
@@ -48,8 +48,9 @@ const derive=promisify(scrypt), dummy=randomBytes(16).toString('hex');
 const ttl=7*86400, windowMs=15*60000;
 const attempts=new Map();let hashing=0;
 // Never accept a legacy token re-labelled as a native cookie (or the reverse).
+const google=googleAuth({db,config,origin});
 const namespace=bridge?randomBytes(32).toString('hex'):config.CHARAKK_NATIVE_AUTH;
-const sessionDigest=(token,linked=false)=>dig(passwordLogin&&!linked?token:namespace+':'+token);
+const sessionDigest=(token,linked=false)=>dig(passwordLogin&&!linked?token:(google?'google:'+config.CHARAKK_GOOGLE_CLIENT_ID:namespace)+':'+token);
 function issue(owner,session,linked=false){
  db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
  if(session)db.prepare('DELETE FROM sessions WHERE digest=?').run(session.digest);
@@ -99,10 +100,10 @@ function validCode(username,code){
   return timingSafeEqual(Buffer.from(digest),Buffer.from(dig(JSON.stringify([expires,username,code]))));
  }catch{return false;}
 }
-function login(res,err='',status=200,isSignup=false,enroll=false,publicView=false){
+function login(res,err='',status=200,isSignup=false,enroll=false,publicView=false,decision=''){
  if(native)return native.page(res,false,true,status);
  const codeField=enroll?'<label for="code">One-time enrollment code</label><input id="code" name="code" type="password" autocomplete="one-time-code" required maxlength="43">':'';
- const form=`${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${enroll?'/enroll':isSignup?'/signup':'/login'}"><label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24">${codeField}<label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${isSignup?'Create practice account':'Sign in'}</button></p></form>`;
+ const form=`${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${enroll?'/enroll':isSignup?'/signup':'/login'}">${decision?'<input type="hidden" name="googleProof" value="'+decision+'">':''}<label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24">${codeField}<label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${decision?(isSignup?'Create and link account':'Link existing account'):isSignup?'Create practice account':'Sign in'}</button></p></form>`;
  if(!enroll)return html(res,`<main class="afterHours${isSignup?' joining':''}">
   <div class="cover">
    <img src="/assets/after-hours.jpg" width="1122" height="1402" alt="Charakk After Hours. Cherries with price-chart stems and a loss receipt. You saw the red flags. You bought more. 18+ · Paper trading only · No real money.">
@@ -110,12 +111,14 @@ function login(res,err='',status=200,isSignup=false,enroll=false,publicView=fals
   <div class="edition">
    <section aria-labelledby="enter">
     <p class="kicker">Practice account</p>
-    <h1 id="enter">${isSignup?'Create account':'Sign in'}<span aria-hidden="true">.</span></h1>
+    <h1 id="enter">${decision&&!isSignup?'Link account':isSignup?'Create account':'Sign in'}<span aria-hidden="true">.</span></h1>
     <p class="paperNote">18+ · Paper trading only · No real money</p>
     ${isSignup?`<p class="joinHelp">Start with $500 in virtual cash. Use 3–24 letters, numbers or underscores for your username. Save your password securely. There’s no email reset.</p>`:''}
+    ${decision?`<p class="joinHelp">Only continue if you selected your own Google account. ${isSignup?'Choose a new Charakk username and password to create a separate account.':'Enter your current Charakk username and password to link it.'}</p>`:''}
     ${form}
-    ${isSignup?'<a class="alternate" href="/login">Already registered? Sign in</a>':allow?'<a class="alternate" href="/signup">Create account</a>':''}
-    ${allow&&!isSignup?'<details class="resetHelp"><summary>Forgot your password?</summary>Check your password manager. Charakk cannot retrieve your password or reset it by email. Never share it in a public issue.</details>':''}
+    ${google&&!decision?`<button type="button" class="alternate googleEntry" data-auth="google">Continue with Google</button><div role="alert" data-google-error></div><script defer src="/assets/signin.js"></script>`:''}
+    ${decision?`<a class="alternate" href="${isSignup?'/auth/choose':'/auth/create'}">${isSignup?'Link an existing account instead':'Create a new account instead'}</a><a href="/login">Cancel</a>`:isSignup?'<a class="alternate" href="/login">Already registered? Sign in</a>':allow?'<a class="alternate" href="/signup">Create account</a>':''}
+    ${allow&&!isSignup&&!decision?'<details class="resetHelp"><summary>Forgot your password?</summary>Check your password manager. Charakk cannot retrieve your password or reset it by email. Never share it in a public issue.</details>':''}
     <aside aria-label="Feedback">
      <h2>Charakk is still in development.</h2>
      <p>Found a bug or have an idea? We’d love to hear what would make Charakk better.</p>
@@ -133,13 +136,13 @@ function getSession(req){
  if(!token||!(/^[a-f0-9]{64}$/).test(token))return null;
  const lookup=db.prepare('SELECT owner FROM sessions WHERE digest=? AND expires>?');
  // Test sessions are accepted only during the supervised window.
- for(const digest of bridge?[sessionDigest(token),sessionDigest(token,true)]:[sessionDigest(token)]){
+ for(const digest of (bridge||google)?[sessionDigest(token),sessionDigest(token,true)]:[sessionDigest(token)]){
   const row=lookup.get(digest,Date.now());
   if(row)return {digest,owner:row.owner};
  }
  return null;
 }
-function move(res,path,cookie){res.writeHead(303,{'Location':path,'Cache-Control':'no-store',...(cookie?{'Set-Cookie':cookie}:{})});res.end();}
+function move(res,path,cookie){res.writeHead(303,{'Referrer-Policy':'no-referrer','Location':path,'Cache-Control':'no-store',...(cookie?{'Set-Cookie':cookie}:{})});res.end();}
 function cookie(token,seconds){return cookieName+'='+token+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+seconds+(secure?'; Secure':'');}
 async function body(req,max=4096){
  const chunks=[];let size=0;
@@ -187,6 +190,26 @@ const server=createServer(async(req,res)=>{
    }
    if(!session&&['/leaderboard','/api/leaderboard'].includes(pathname))return response(res,401,{error:'Sign in first.'});
   }
+  if(google&&pathname.startsWith('/auth/')){
+   if(session)return move(res,'/');
+   try{
+    if(!okAttempt('google',120))return response(res,429,{error:'Try again later.'});
+    if(method==='POST'&&pathname==='/auth/google'&&sameSite(req)&&req.headers['content-type']?.startsWith('application/json')){
+     const {url,cookie}=await google.start(req);
+     return response(res,200,{url},undefined,{'Set-Cookie':cookie});
+    }
+    if(method==='GET'&&pathname==='/auth/callback'){
+     const result=await google.finish(req);
+     return result.owner?move(res,'/',issue(result.owner,null,true)):move(res,'/auth/choose',result.cookie);
+    }
+    if(method==='GET'&&['/auth/choose','/auth/create'].includes(pathname))
+     return login(res,'',200,pathname==='/auth/create',false,false,google.form(req));
+    return response(res,403,{error:'Sign-in unavailable.'});
+   }catch{
+    if(method==='GET')return move(res,'/login?google=failed');
+    return response(res,503,{error:'Google is unavailable.'});
+   }
+  }
   const canReadHistory=history&&session&&(ownerOnly||session.owner===historyOwner);
   if(pathname==='/api/iex'||pathname==='/api/history'){
    const read=pathname==='/api/iex'?iex:canReadHistory&&history;
@@ -219,10 +242,13 @@ const server=createServer(async(req,res)=>{
   if(enroll&&!enrollment)return response(res,404,{error:'Not found.'});
   if((enroll||pathname==='/signup'||pathname==='/login')&&method==='GET'){
    if(session)return move(res,'/');if(pathname==='/signup'&&!allow)return move(res,'/login');
+   google?.cancel(req);
+   if(google&&req.url==='/login?google=failed')return login(res,'Google sign-in failed. Use your password or try again.',403);
    return login(res,'',200,enroll||pathname==='/signup',enroll,countLoginViews&&req.url==='/login');
   }
   if(method==='POST'&&!sameSite(req))return response(res,403,{error:'Same-origin requests only.'});
   if(method==='POST'&&pathname==='/logout'){
+   google?.cancel(req);
    if(access&&!native)return move(res,'/cdn-cgi/access/logout',cookie('',0));
    if(session)db.prepare('DELETE FROM sessions WHERE digest=?').run(session.digest);
    return move(res,'/login',cookie('',0));
@@ -233,9 +259,17 @@ const server=createServer(async(req,res)=>{
    if(!enroll&&signup&&!allow)return login(res,'Signups are currently closed.',403,false);
    if(!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))return response(res,415,{error:'Invalid form.'});
    const f=new URLSearchParams(await body(req)),username=(f.get('username')??'').trim().toLowerCase(),password=f.get('password')??'';
-   if(!/^[a-z0-9_]{3,24}$/.test(username)||password.length<12||password.length>128)return login(res,'Use 3–24 letters, numbers or underscores for your username and 12–128 characters for your password.',400,signup,enroll);
+   const linking=f.has('googleProof');
+   if(linking&&(!google||session||enroll))return response(res,403,{error:'Link unavailable.'});
+   const proof=f.get('googleProof');
+   if(linking){
+    try{if(google.form(req)!==proof)throw Error();}
+    catch{return move(res,'/login?google=failed');}
+   }
+   const retry=(message,status)=>login(res,message,status,signup,enroll,false,proof);
+   if(!/^[a-z0-9_]{3,24}$/.test(username)||password.length<12||password.length>128)return retry('Use 3–24 letters, numbers or underscores for your username and 12–128 characters for your password.',400);
    // Behind the local proxy all connections share the global cap. Configure ingress rate limiting before public use.
-   if(hashing>=4||!okAttempt('ip:'+req.socket.remoteAddress,120)||!okAttempt('user:'+username,12))return login(res,'Too many attempts. Try again later.',429,signup,enroll);
+   if(hashing>=4||!okAttempt('ip:'+req.socket.remoteAddress,120)||!okAttempt('user:'+username,12))return retry('Too many attempts. Try again later.',429);
    const code=f.get('code')??'';
    if(enroll&&!validCode(username,code))return denied();
    hashing++;
@@ -251,18 +285,29 @@ const server=createServer(async(req,res)=>{
       if(record||!validCode(username,code))return denied();
       try{unlinkSync(file+'.enroll');}catch{return denied();}
      }
-     if(record)return login(res,'This username is unavailable.',409,true);
+     if(record)return retry('This username is unavailable.',409);
      owner=randomUUID();
+     if(linking){
+      try{
+       const create=()=>db.prepare('INSERT INTO users(id,username,salt,pass) VALUES(?,?,?,?)').run(owner,username,salt,hash.toString('hex'));
+       return move(res,'/',google.bind(req,proof,owner,create,issue));
+      }catch{return move(res,'/login?google=failed');}
+     }
      const created=db.prepare('INSERT OR IGNORE INTO users(id,username,salt,pass) VALUES(?,?,?,?)').run(owner,username,salt,hash.toString('hex'));
      if(created.changes!==1)return enroll?denied():login(res,'This username is unavailable.',409,true);
     }else{
-     if(!record||!timingSafeEqual(hash,Buffer.from(record.pass,'hex')))return login(res,'Username or password not recognized.',401);
+     if(!record||!timingSafeEqual(hash,Buffer.from(record.pass,'hex')))return retry('Username or password not recognized.',401);
      owner=record.id;
+     if(linking){
+      try{return move(res,'/',google.bind(req,proof,owner,null,issue));}
+      catch{return move(res,'/login?google=failed');}
+     }
      if(bridge&&f.get('intent')==='manage'){
       if(session||owner!==native.owner)return login(res,'Sign-in failed.',401);
       return native.passwordProof(res,owner);
      }
     }
+    google?.cancel(req);
     return move(res,'/',issue(owner,session));
    }finally{hashing--;}
   }

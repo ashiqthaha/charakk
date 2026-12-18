@@ -188,3 +188,4 @@ export function nativeAuth({db,config,origin,body,response,html,move,sameSite,ok
  }
  return {owner,handle,page,bridge,passwordProof};
 }
+export {googleAuth} from './google.mjs';
