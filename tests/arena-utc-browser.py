@@ -124,6 +124,85 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         legacy=fresh('after',360)
         assert 'market' not in book(legacy)
         print('PASS original UTC fill on reconnect, cancel before/after, tabs, restart with allocation off, manual pending and new legacy book')
+        # The same accounts continue on the next fictional UTC day.
+        def move(offset):at(86400000+offset)
+        move(1000)
+        pages=[a,b]
+        pins={}
+        def check(p):
+            plot=p.locator('.arenaDesk .plot')
+            assert plot.evaluate("el=>document.activeElement===el")
+            assert plot.get_attribute('aria-valuetext')==pins[p]
+            assert p.locator('.ranges [aria-pressed=true]').inner_text()=='8 bars'
+            assert plot.locator('.body').count()==8
+        for p in pages:
+            see(p,'Print 2026-12-18 10:00:00.000 UTC')
+            click(p,'8 bars')
+            plot=p.locator('.arenaDesk .plot')
+            plot.press('ArrowLeft')
+            pins[p]=plot.get_attribute('aria-valuetext')
+            assert pins[p].startswith('2026-12-18 09:50 UTC,')
+        move(601000)
+        for p in pages:
+            see(p,'Print 2026-12-18 10:10:00.000 UTC');check(p)
+            submit(p);p.locator('.arenaDesk .plot').focus();check(p)
+        move(635000)
+        for p in pages:
+            see(p,'Filled on a later eligible synthetic print.');check(p)
+            assert 'Filled 2026-12-18 10:10:30.000 UTC' in p.locator('.arenaDesk').inner_text()
+            assert 'UTC' in p.locator('.plot svg').text_content()
+            capture(p,'pin-'+str(p.viewport_size['width']))
+            submit(p);p.locator('.arenaDesk .plot').focus()
+            # Activate without intentionally moving keyboard focus onto the button.
+            p.get_by_role('button',name='Cancel order').evaluate('el=>el.click()')
+            see(p,'Paper order cancelled.');check(p)
+        move(5401000)
+        for p in pages:
+            see(p,'Print 2026-12-18 11:30:00.000 UTC');check(p)
+            p.locator('.plot').press('Escape')
+            assert '11:30 UTC' in p.locator('.plot').get_attribute('aria-valuetext')
+        print('PASS 360/1366 eight bars, UTC pin, focus across rollover, fill, cancel and scrolling past range')
+        move(7199000)
+        for p in pages:
+            see(p,'Print 2026-12-18 11:59:30.000 UTC')
+            submit(p)
+        move(7200000)
+        for p in pages:
+            see(p,'Data gap');see(p,'Gap 12:00–12:10 UTC · No candle or trades.')
+            assert book(p)['order'] and book(p)['market']['quotes'][0]['cents'] is None
+        move(7799000)
+        for p in pages:assert book(p)['order']
+        move(8401000)
+        for p in pages:
+            see(p,'Print 2026-12-18 12:20:00.000 UTC')
+            assert book(p)['last']['filledMs']==1797595800000
+            assert 'Filled 2026-12-18 12:10:00.000 UTC' in p.locator('.arenaDesk').inner_text()
+            plot=p.locator('.plot')
+            assert '12:20 UTC' in plot.get_attribute('aria-valuetext')
+            assert 'Gap 12:00' in plot.evaluate('el=>document.getElementById(el.getAttribute("aria-describedby")).innerText')
+            assert plot.locator('.gap').count()==1
+            plot.press('ArrowLeft')
+            assert '12:00 UTC' in plot.get_attribute('aria-valuetext')
+            plot.locator('.gap').click()
+            assert '12:00 UTC' in plot.get_attribute('aria-valuetext')
+            capture(p,'gap-'+str(p.viewport_size['width']))
+            p.locator('.candles summary').click()
+            chart=p.locator('.candles details').inner_text()
+            assert 'End (UTC)' in chart and 'New York' not in chart and '2026-12-18 12:10' not in chart
+            p.locator('.candles summary').click();plot.focus()
+        move(28801000)
+        for p in pages:
+            see(p,'Selected candle left the window. Following latest.')
+            plot=p.locator('.plot')
+            assert '18:00 UTC' in plot.get_attribute('aria-valuetext')
+            assert plot.evaluate("el=>document.activeElement===el")
+            assert p.locator('.ranges [aria-pressed=true]').inner_text()=='8 bars'
+            plot.press('ArrowLeft')
+            p.get_by_label('Practice company').select_option('MOSS')
+            see(p,'Following latest.')
+            assert '18:00 UTC' in plot.get_attribute('aria-valuetext')
+            assert p.locator('.ranges [aria-pressed=true]').inner_text()=='16 bars'
+        print('PASS 360/1366 UTC labels, accessible noon gap, no gap bar or fill, pin eviction, symbol reset')
     finally:
         if proc:proc.terminate();proc.wait()
         browser.close()

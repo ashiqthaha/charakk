@@ -183,7 +183,7 @@ export default function Kalari(){
    </select>
   </div>
   {clockActive&&offline&&<p role="alert">Connection lost. Prices may be stale. Pending orders continue on the server.</p>}
- {arena&&book?<Arena key={symbol+':'+book.rev} book={book} busy={busy||offline} send={send} symbol={symbol} back={()=>switchMode(false)}/>:<div className={book&&finished?'kGrid fundedRound':'kGrid'}>
+ {arena&&book?<Arena key={symbol} book={book} busy={busy||offline} send={send} symbol={symbol} back={()=>switchMode(false)}/>:<div className={book&&finished?'kGrid fundedRound':'kGrid'}>
   <div className="instrument">
    <div className="line"><h2>{q.symbol} <small>{q.name}</small></h2><span className="sourceTag">SYNTHETIC</span></div>
     <div className="last"><strong>{q.cents?usd(q.cents):'No quote'}</strong>

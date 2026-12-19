@@ -45,15 +45,13 @@ export function Transfer({book,busy,send,open}:{open:()=>void}&Props){
 }
 
 export function Arena({book,busy,send,symbol,back}:Props&{symbol:string;back:()=>void}){
- const [side,review]=useState(''),[qty,edit]=useState('1');
  const {order,last,positions,cash,market}=book;
  const quote=market?.quotes.find(q=>q.symbol===symbol);
- const bars=quote?.bars.map(b=>({date:utc(b.endMs).slice(0,16),open:b.open/100,
+ const bars=quote?.bars.map(b=>({endMs:b.endMs,date:utc(b.endMs).slice(0,16),open:b.open/100,
   close:b.close/100,high:b.high/100,low:b.low/100}))??[];
  const stamp=(ms:number)=>market?utc(ms):'+'+ms/1000+'s';
  const blocked=!!market&&(!quote?.cents||market.status!=='open');
- const shares=Number(qty),held=positions[symbol]??0;
- const invalid=busy||blocked||!/^[1-9]\d{0,3}$/.test(qty);
+ const held=positions[symbol]??0;
  return <div className="kGrid arenaDesk">
   <div className="instrument">
    <div className="line"><h2>Ankathattu</h2><span className="sourceTag">SYNTHETIC</span></div>
@@ -62,7 +60,7 @@ export function Arena({book,busy,send,symbol,back}:Props&{symbol:string;back:()=
     <div className="line"><strong>{symbol} · {quote?.cents?money(quote.cents):'No quote'}</strong>
      <b>{market.status==='gap'?'Data gap':market.status==='open'?'Open':'Closed'}</b></div>
     <p>{market.asOfMs?'Print '+utc(market.asOfMs):utc(market.nowMs)}</p>
-    {bars.length>0&&<CandlePlot key={bars.at(-1)?.date} bars={bars} label="Simulated · 10 min UTC"/>}
+    {bars.length>0&&<CandlePlot utcNow={market.nowMs} bars={bars} label="Simulated · 10 min UTC"/>}
     <p>Completed bars only. Fictional daily session 00:00–23:50 UTC, with a gap from 12:00 to 12:10. Pending orders expire at the close.</p>
    </>}
    <p>Paper cash · USD</p><div className="last"><strong>{money(cash)}</strong></div>
@@ -73,15 +71,7 @@ export function Arena({book,busy,send,symbol,back}:Props&{symbol:string;back:()=
     {order?<><p>Pending {order.side} · {order.shares} {order.symbol} · submitted {stamp(order.submittedMs)}</p>
      <div className="kModes">{!market&&<button disabled={busy} onClick={()=>send('print')}>Next print</button>}
      <button disabled={busy} onClick={()=>send('cancel')}>Cancel order</button></div></>:<>
-     <label>Whole shares<input disabled={busy||!!side} inputMode="numeric" value={qty} onChange={e=>edit(e.target.value)}/></label>
-     {side?<div className="kReview">
-      <p>Paper {side} {shares} {symbol} at the next eligible synthetic trade? A buy above your balance will cancel.</p>
-      <button disabled={busy||blocked} onClick={()=>{send('submit',{side,shares,symbol});review('');edit('1')}}>Submit paper order</button>
-      <button disabled={busy} onClick={()=>review('')}>Back</button>
-     </div>:<div className="kModes">
-      <button disabled={invalid||!cash} onClick={()=>review('buy')}>Paper buy</button>
-      <button disabled={invalid||shares>held} onClick={()=>review('sell')}>Paper sell</button>
-     </div>}
+     <Ticket key={book.rev} {...{symbol,held,cash,busy,blocked,send}}/>
     </>}
    </>}
   </div>
@@ -95,4 +85,24 @@ export function Arena({book,busy,send,symbol,back}:Props&{symbol:string;back:()=
    <button onClick={back}>Return to Kalari</button>
   </aside>
  </div>;
+}
+
+// Reset stale ticket input on a book revision without unmounting the chart.
+function Ticket({symbol,held,cash,busy,blocked,send}:Omit<Props,'book'>&{
+ symbol:string;held:number;cash:number;blocked:boolean;
+}){
+ const [side,review]=useState(''),[qty,edit]=useState('1');
+ const shares=Number(qty);
+ const invalid=busy||blocked||!/^[1-9]\d{0,3}$/.test(qty);
+ return <>
+     <label>Whole shares<input disabled={busy||!!side} inputMode="numeric" value={qty} onChange={e=>edit(e.target.value)}/></label>
+     {side?<div className="kReview">
+      <p>Paper {side} {shares} {symbol} at the next eligible synthetic trade? A buy above your balance will cancel.</p>
+      <button disabled={busy||blocked} onClick={()=>{send('submit',{side,shares,symbol});review('');edit('1')}}>Submit paper order</button>
+      <button disabled={busy} onClick={()=>review('')}>Back</button>
+     </div>:<div className="kModes">
+      <button disabled={invalid||!cash} onClick={()=>review('buy')}>Paper buy</button>
+      <button disabled={invalid||shares>held} onClick={()=>review('sell')}>Paper sell</button>
+     </div>}
+ </>;
 }
