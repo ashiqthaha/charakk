@@ -37,7 +37,7 @@ test('net return excludes deposits and debt, with exact threshold',()=>{
 test('partial quotes block orders and marking, old revisions and previous runs cannot fill',()=>{
  const {act,view,api}=setup();
  const {run,rev,quotes}=view();
- const order={kind:'buy',shares:1,symbol:'LUME',cents:quotes[3].cents};
+ const order={kind:'buy',shares:1,symbol:'LUME'};
  assert.equal(api('b',{...order,run,rev})[0],409);
  assert.equal(act('buy',{...order,cents:1})[0],422);
  assert.equal(act('buy',order)[0],200);
@@ -73,7 +73,7 @@ function advance({view,act},end=view().length){
 }
 test('close and immutable result commit together, no orders or credits after finish',()=>{
  const store=setup(),{api,db,act,view}=store;
- act('buy',{shares:20,symbol:'KITE',cents:view().quotes[0].cents});
+ act('buy',{shares:20,symbol:'KITE'});
  const prior=advance(store,38);
  assert.equal(prior.result.eligible,true);
  const transfer={amount:5000,id:randomUUID()};
@@ -103,7 +103,7 @@ test('retry uses identical prices with fresh funds, new uses a different tape an
  const early=act('new')[1];
  assert.notDeepEqual(early.quotes,first.quotes);
  assert.equal(early.length,21);
- act('buy',{symbol:'LUME',shares:1,cents:early.quotes[3].cents});
+ act('buy',{symbol:'LUME',shares:1});
  const done=advance(store);
  assert.deepEqual(done.final.missing,['LUME']);
  assert.equal(done.final.equity,null);

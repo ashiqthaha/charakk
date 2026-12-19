@@ -14,9 +14,9 @@ The server stores one versioned SQLite row per user in kalari_sample_v1. A rando
 - Qualification requires at least 10% net return. The locked market accepts no new transfers. A legacy receipt remains credited once across restarts. Only the originating run adds the withdrawn cash back when computing performance. There is no automatic liquidation.
 - A missing price on a holding blocks valuation and qualification. A stale action requires a reload. Playback stops on a hidden page or failure. An already submitted step can complete.
 
-## Optional synthetic Arena preview
+## Optional synthetic paper Arena
 
-Use CHARAKK_SYNTHETIC_ARENA=on only with disposable password accounts in a separate sample database. Real market and IEX flags, private history, owner access and native owner mode disable the preview. The synthetic account has no real-feed destination. Remove the flag to disable the feature. Keep production data separate.
+Set CHARAKK_SYNTHETIC_ARENA=paper on the normal authenticated VM runtime after reviewing the additive schema. Install only the keep list. Never include a preview proxy or demo provisioning. The previous preview flag value on does not activate this release. Real market and IEX flags, private history, owner access and native owner mode disable the Arena. The synthetic account has no real-feed destination. Remove the flag to disable the feature. Keep production data separate.
 
 1. In synthetic A at 10:00 buy 20 KITE at $21.22. Play at 4× to the final interval. The sample ends at $574.80 in equity, +14.96%, with 20 shares still held.
 2. Decline to leave the result untouched, or explicitly confirm one transfer. Cash only moves $75.60. Settle all includes $499.20 for the 20 shares at the verified $24.96 close. The server checks each final mark and the archived equity. Missing prices prevent either choice. Cash and holdings on the immutable scorecard are historical. No residual value can be claimed a second time. An earlier withdrawal blocks new credits.

@@ -156,7 +156,7 @@ export default function Kalari(){
     <p>{trade?confirm+' '+shares+' '+symbol+' at '+usd(q.cents!)+' · '+usd(total):
       (finished?'Your result stays saved. ':'Discard this unfinished round? ')+
       (confirm==='restart'?'Replay the same synthetic prices':'Switch to synthetic '+(v.tape==='A'?'B (early close)':'A (full session)'))+' with $500 and no holdings.'}</p>
-    <button onClick={()=>request(confirm,trade?{symbol,shares,cents:q.cents}:{})}>Confirm {confirm==='restart'?'retry':confirm==='new'?'new session':confirm}</button>
+    <button onClick={()=>request(confirm,trade?{symbol,shares}:{})}>Confirm {confirm==='restart'?'retry':confirm==='new'?'new session':confirm}</button>
     <button autoFocus onClick={()=>review('')}>Cancel</button>
    </div>}
    {!finished&&<><h3>Kalari return</h3>

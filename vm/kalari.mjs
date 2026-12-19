@@ -66,7 +66,7 @@ function update(s,input){
  }else{
   check(kind==='buy'||kind==='sell','Unknown action.');
   const price=quotes.find(q=>q.symbol===symbol)?.cents;
-  check(price&&input.cents===price,'Price unavailable or changed.');
+  check(price,'Price unavailable.');
   check(Number.isSafeInteger(shares)&&shares>0&&shares<=10000,'Enter whole shares.');
   const units=shares*1000,held=s.positions[symbol]?.units??0,total=shares*price;
   const buy=kind==='buy';
@@ -117,7 +117,7 @@ export function kalariStore(db,config={}){
   CREATE TRIGGER IF NOT EXISTS kalari_no_delete BEFORE DELETE ON kalari_rounds
    BEGIN SELECT RAISE(ABORT,'Completed round'); END;
  `);
- const enabled=config.CHARAKK_SYNTHETIC_ARENA==='on'&&config.CHARAKK_MARKET_ENABLED!=='true'&&
+ const enabled=config.CHARAKK_SYNTHETIC_ARENA==='paper'&&config.CHARAKK_MARKET_ENABLED!=='true'&&
   config.CHARAKK_IEX_ENABLED!=='true'&&!config.CHARAKK_HISTORY_OWNER&&!config.CHARAKK_ACCESS_OWNER&&!config.CHARAKK_NATIVE_AUTH;
  const arena=enabled?arenaStore(db,finalMarks):null;
  const read=db.prepare('SELECT saved FROM kalari_sample_v1 WHERE owner=?');
@@ -147,6 +147,10 @@ export function kalariStore(db,config={}){
   if(input===undefined)return [200,current];
   if(!input||typeof input!=='object')return [400,{error:'Expected an action.'}];
   const conflict=[409,{error:'Replay changed. Review the current price before trying again.'}];
+  // The reviewed run and revision pin a server-owned price and cursor.
+  const fields=input.kind==='arena'?['action']:['buy','sell'].includes(input.kind)?['symbol','shares']:[];
+  if(Object.keys(input).some(k=>!['kind','run','rev',...fields].includes(k)))
+   return [422,{error:'Unexpected practice field.'}];
   if(input.kind==='arena'){
    if(!arena||!input.action||!arena.act(owner,current,input.action))return conflict;
    return [200,current];

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {kalariStore} from '../vm/kalari.mjs';
-const enabled={CHARAKK_SYNTHETIC_ARENA:'on'};
+const enabled={CHARAKK_SYNTHETIC_ARENA:'paper'};
 function setup(){
  const db=new DatabaseSync(':memory:');
  db.exec("PRAGMA foreign_keys=ON; CREATE TABLE users(id TEXT PRIMARY KEY); INSERT INTO users VALUES('a'),('b')");
@@ -17,8 +17,7 @@ function setup(){
   return act('arena',{action:{kind,run,rev,...extra}});
  }
  function finish(symbol='KITE'){
-  const cents=view().quotes.find(q=>q.symbol===symbol).cents;
-  act('buy',{symbol,shares:symbol==='KITE'?20:1,cents});
+  act('buy',{symbol,shares:symbol==='KITE'?20:1});
   while(!view().final)assert.equal(act('next')[0],200);
   return view();
  }
@@ -80,4 +79,15 @@ test('incomplete prices cannot credit either path',()=>{
  act('new');assert.equal(finish('LUME').final.equity,null);
  for(const choice of ['cash','settle'])assert.equal(arena('claim',{choice})[0],409);
  assert.equal(view().arena.cash,0);
+});
+test('only the paper switch enables Arena and both ledgers reject supplied marks, rewards and times',()=>{
+ const {view,db,arena,act}=setup();
+ assert.equal(kalariStore(db,{CHARAKK_SYNTHETIC_ARENA:'on'})('a')[1].arena,undefined);
+ const before=view();
+ for(const field of [{cents:before.quotes[0].cents},{price:1},{eligible:true},{nowMs:0},{submittedMs:0},{tick:2},{step:39}]){
+  assert.equal(act('buy',{symbol:'KITE',shares:1,...field})[0],422);
+  assert.equal(act('arena',{action:{kind:'claim'},...field})[0],422);
+  assert.equal(arena('claim',{choice:'cash',...field})[0],409);
+ }
+ assert.deepEqual(view(),before);
 });
