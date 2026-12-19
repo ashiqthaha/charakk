@@ -42,6 +42,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             click('Kalari');see('10:00 ET')
             capture('start')
             initial=get(a)
+            assert 'tape' not in initial and 'debrief' not in initial
             assert initial['step']==3 and all(len(q['bars'])==3 for q in initial['quotes'])
             a.locator('.kalari .plot').press('Home')
             assert '09:40' in a.locator('.kalari .plot').get_attribute('aria-valuetext')
@@ -58,8 +59,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             click('Confirm buy');click('Reload Kalari');see('10:20 ET')
             assert not get(a)['positions']
             click('Retry Same Session');click('Confirm retry');see('10:00 ET')
-            a.get_by_label('Whole shares').fill('20')
-            click('Paper buy');click('Confirm buy');see('Last buy · 20 KITE at $21.22 · 10:00 ET')
+            a.get_by_label('Practice company').select_option('COVE')
+            a.get_by_label('Whole shares').fill('12')
+            click('Paper buy');click('Confirm buy');see('Last buy · 12 COVE at $35.75 · 10:00 ET')
             a.get_by_label('Replay speed').select_option('4')
             click('Play');see('10:20 ET');click('Pause')
             a.wait_for_timeout(800)
@@ -71,9 +73,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             a.get_by_label('Replay speed').select_option('4');click('Play')
             a.get_by_text('Replay complete',exact=True).wait_for(timeout=45000)
             after=get(a)
+            see(after['final']['debrief'])
             assert after['final']['result']['eligible'] and not after['receipt']
             assert a.get_by_role('button',name='Ankathattu · Off').is_disabled() and not a.locator('.arenaCredit').count()
-            assert after['cash']==7560 and after['positions']['KITE']['units']==20000
+            assert after['cash']==7100 and after['positions']['COVE']['units']==12000
             assert not a.get_by_role('button',name='Paper sell').count()
             assert not a.get_by_role('button',name='Review transfer').count()
             history='/api/kalari/rounds'
@@ -84,8 +87,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             retry=get(a)
             assert retry['quotes']==initial['quotes'] and retry['run']!=after['run']
             assert retry['cash']==50000 and not retry['positions'] and not retry['receipt']
-            a.locator('.rounds summary').click();see('Round 1 · Synthetic A')
-            click('New Session');click('Confirm new session');see('Synthetic B · Early close')
+            a.locator('.rounds summary').click();see('Round 1 · Synthetic V2-1')
+            click('New Session');click('Confirm new session');see('Synthetic · Early close')
             early=get(a)
             assert early['quotes']!=initial['quotes'] and early['length']==21
             company.select_option('LUME');click('Paper buy');click('Confirm buy')
@@ -106,7 +109,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert len(saved)==2 and saved[1]==after['final'] and saved[0]['equity'] is None
             assert sorted(race('restart'))==[200,409]
             open_replay();a.locator('.rounds summary').click()
-            see('Round 1 · Synthetic A');see('Round 2 · Synthetic B')
+            see('Round 1 · Synthetic V2-1');see('Round 2 · Synthetic V2-2')
             capture('history')
             assert get(a,history)['rounds']==saved and get(a)['quotes']==early['quotes']
             assert not get(a)['receipt'] and not get(other,history)['rounds']

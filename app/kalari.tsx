@@ -4,13 +4,13 @@ import {CandlePlot,Change} from './candles';
 
 type Bar={date:string;open:number;high:number;low:number;close:number;volume:number};
 type Round={
- round:number;run:string;tape:string;cash:number;equity:number|null;missing:string[];withdrawn:number;
+ round:number;run:string;tape:string;debrief?:string;cash:number;equity:number|null;missing:string[];withdrawn:number;
  positions:Record<string,{units:number}>;finishedAt:string|null;
  result:{eligible:boolean;returnBasisPoints:number;netCents:number}|null;
 };
 type Run={
  arena?:Book;
- tape:string;final?:Round;
+ tape?:string;final?:Round;
  run:string;rev:number;step:number;length:number;cash:number;
  quotes:{symbol:string;name:string;cents:number|null;bars:Bar[]}[];
  positions:Record<string,{units:number}>;
@@ -33,6 +33,7 @@ function Score({item}:{item:Round}){
    <p>Equity {usd(item.equity)} · {item.result?.eligible?'Qualified':'Below 10%'}</p>}
   <span>Cash {usd(item.cash)}{Object.entries(item.positions).map(([ticker,p])=>' · '+p.units/1000+' '+ticker)}
    {item.withdrawn>0?' · Previously transferred '+usd(item.withdrawn):''}</span>
+  {item.debrief&&<p>{item.debrief}</p>}
   <small>{item.finishedAt?new Date(item.finishedAt).toLocaleString():'Saved before round history'}</small>
  </div>;
 }
@@ -152,7 +153,7 @@ export default function Kalari(){
    <div className="line"><h2>{q.symbol} <small>{q.name}</small></h2><span className="sourceTag">SYNTHETIC</span></div>
     <div className="last"><strong>{q.cents?usd(q.cents):'No quote'}</strong>
      {q.cents&&bars.at(-2)?.date==='Sample '+clock(v.step-1)&&<Change value={q.cents/100} previous={bars.at(-2)?.close}/>}</div>
-    <div className="line"><b>Synthetic {v.tape} · {v.length===21?'Early close':'Full session'}</b><span>{clock(v.length)} ET close</span></div>
+    <div className="line"><b>Synthetic{v.tape?' '+v.tape:''} · {v.length===21?'Early close':'Full session'}</b><span>{clock(v.length)} ET close</span></div>
     <div className="line kControls">
      <button disabled={finished||!!confirm||busy&&!playing} onClick={()=>play(!playing)}>{playing?'Pause':'Play'}</button>
      <select aria-label="Replay speed" value={speed} onChange={e=>rate(Number(e.target.value))}>
@@ -188,7 +189,7 @@ export default function Kalari(){
     confirm&&<div className="kReview">
     <p>{trade?confirm+' '+shares+' '+symbol+' at '+usd(q.cents!)+' · '+usd(total):
       (finished?'Your result stays saved. ':'Discard this unfinished round? ')+
-      (confirm==='restart'?'Replay the same synthetic prices':'Switch to synthetic '+(v.tape==='A'?'B (early close)':'A (full session)'))+' with $500 and no holdings.'}</p>
+      (confirm==='restart'?'Replay the same synthetic prices':'Switch to a different synthetic session')+' with $500 and no holdings.'}</p>
     <button onClick={()=>request(confirm,trade?{symbol,shares}:{})}>Confirm {confirm==='restart'?'retry':confirm==='new'?'new session':confirm}</button>
     <button autoFocus onClick={()=>review('')}>Cancel</button>
    </div>}

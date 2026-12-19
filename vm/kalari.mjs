@@ -33,7 +33,62 @@ function buildTape(early){
   return {...info,bars:sessionBars(minutes,early?210:390)};
  });
 }
-const tapes={A:buildTape(false),B:buildTape(true)};
+// Never edit a published generation. The saved tape key pins every price,
+// including the server marks used when an archived result is settled.
+// Original offsets in cents at each checkpoint, in company order.
+function scenarioV2(seed,steps,paths,gapMinute){
+ const duration=steps.at(-1)*10;
+ return companies.map(([symbol,name,base],index)=>{
+  const path=paths[index], minutes=[];
+  let noise=seed+index,close=base;
+  function draw(limit){
+   noise=(Math.imul(noise,1664525)+1013904223)>>>0;
+   return (noise>>>8)%limit;
+  }
+  for(let k=1;k<steps.length;k++){
+   const start=steps[k-1]*10,span=steps[k]*10-start;
+   let drift=0;
+   for(let j=1;j<=span;j++){
+    const i=start+j-1,open=close;
+    drift=Math.round(drift*0.89)+draw(13)-6;
+    const offset=path[k-1]+(path[k]-path[k-1])*j/span;
+    close=base+Math.round(offset+drift*Math.min(1,j/5,(span-j)/5));
+    const high=Math.max(open,close)+1+draw(4),low=Math.min(open,close)-1-draw(4);
+    const volume=100+draw(420)+Math.abs(close-open)*24;
+    if(symbol==='LUME'&&i===gapMinute)continue;
+    minutes.push({startMs:openMs+i*minute,open,close,high,low,volume});
+   }
+  }
+  return {symbol,name,bars:sessionBars(minutes,duration)};
+ });
+}
+const tapes={
+ A:buildTape(false),B:buildTape(true),
+ 'V2-1':scenarioV2(37,[0,3,9,13,20,26,34,39],[
+  [0,12,58,31,94,69,130,158],
+  [0,0,99,55,240,186,416,500],
+  [0,-8,10,35,18,65,49,80],
+  [0,18,-22,45,118,93,183,166]
+ ],35),
+ 'V2-2':scenarioV2(81,[0,3,6,9,12,15,18,21],[
+  [0,-10,57,-76,54,-53,69,23],
+  [0,21,-79,103,-75,131,-58,-34],
+  [0,8,44,-35,48,-40,37,-12],
+  [0,-7,-83,61,-66,72,-94,1]
+ ],205),
+ 'V2-3':scenarioV2(96,[0,3,10,16,20,25,32,39],[
+  [0,11,110,147,204,63,-24,-158],
+  [0,-16,121,238,189,18,-193,-284],
+  [0,0,-63,-74,-120,12,81,200],
+  [0,-12,48,110,147,68,-45,-101]
+ ])
+};
+const rotation=['V2-1','V2-2','V2-3'];
+const debrief={
+ 'V2-1':'Broad rally · All four rose from 10:00 ET. COVE gained the most in percentage terms.',
+ 'V2-2':'Sideways chop · Repeated swings left the three quoted stocks near their 10:00 ET prices. KITE led at the close.',
+ 'V2-3':'Reversal · MOSS fell early, then recovered to lead as the other three faded.'
+};
 function market(step,tape){
  return tapes[tape].map(({symbol,name,bars})=>{
   const seen=bars.slice(0,step);
@@ -43,7 +98,7 @@ function market(step,tape){
     date:'Sample '+new Date(endMs-5*3600000).toISOString().slice(11,16)}))};
  });
 }
-function initial(receipt=null,tape='A'){
+function initial(receipt=null,tape=rotation[0]){
  return {tape,run:randomUUID(),rev:0,step:3,cash:50000,positions:{},receipt,last:null};
 }
 function snapshot(s){
@@ -58,7 +113,7 @@ function update(s,input){
  const {kind,symbol,shares}=input;
  const {quotes,length,tape}=snapshot(s);
  if(kind==='restart')return initial(s.receipt,tape);
- if(kind==='new')return initial(s.receipt,tape==='A'?'B':'A');
+ if(kind==='new')return initial(s.receipt,rotation[(rotation.indexOf(tape)+1)%rotation.length]);
  check(s.step<length,'Replay complete.');
  check(kind!=='transfer','Transfers are paused while Ankathattu is locked.');
  if(kind==='next'){
@@ -85,6 +140,7 @@ function summary(view,round,legacy){
  const {run,tape,step,cash,positions,result,receipt}=view;
  const withdrawn=receipt?.run===run?receipt.amount:0;
  return {round,run,tape,step,cash,positions,result,withdrawn,
+  ...(debrief[tape]?{debrief:debrief[tape]}:{}),
   equity:result?result.netCents-withdrawn:null,
   missing:Object.keys(positions).filter(symbol=>!view.quotes.some(q=>q.symbol===symbol&&q.cents)),
   finishedAt:legacy?null:new Date().toISOString()};
@@ -166,6 +222,8 @@ export function kalariStore(db,config={}){
   try{
    const reply=action(owner,input);
    if(arena&&reply[0]===200)reply[1].arena=arena.view(owner,reply[1]);
+   // Keep scenario identity and debrief server-side until the close.
+   if(reply[0]===200&&!reply[1].final&&debrief[reply[1].tape])delete reply[1].tape;
    db.exec('COMMIT');
    return reply;
   }catch(e){db.exec('ROLLBACK');throw e;}

@@ -16,8 +16,8 @@ function setup(){
   const {run,arena:{rev}}=view();
   return act('arena',{action:{kind,run,rev,...extra}});
  }
- function finish(symbol='KITE'){
-  act('buy',{symbol,shares:symbol==='KITE'?20:1});
+ function finish(symbol='COVE'){
+  act('buy',{symbol,shares:symbol==='COVE'?12:1});
   while(!view().final)assert.equal(act('next')[0],200);
   return view();
  }
@@ -27,17 +27,17 @@ test('settlement is explicit, server priced, immutable and limited to one credit
  const {db,api,view,act,arena,finish}=setup();
  assert.equal(arena('claim',{choice:'cash'})[0],409);
  const v=finish();
- assert.deepEqual(v.arena.offer,{cash:7560,total:57480,marks:[{symbol:'KITE',shares:20,price:2496}]});
+ assert.deepEqual(v.arena.offer,{cash:7100,total:56000,marks:[{symbol:'COVE',shares:12,price:4075}]});
  assert.equal(arena('claim',{choice:'settle',price:999})[0],409);
  assert.equal(arena('claim',{choice:'settle'})[0],200);
  assert.equal(arena('claim',{choice:'settle'})[0],200);
  assert.equal(arena('claim',{choice:'cash'})[0],409);
- assert.equal(view().arena.cash,57480);
+ assert.equal(view().arena.cash,56000);
  assert.deepEqual(view().final,v.final);
  assert.equal(api('b')[1].arena.cash,0);
  act('restart');finish();
  assert.equal(arena('claim',{choice:'cash'})[0],409);
- assert.equal(kalariStore(db,enabled)('a')[1].arena.cash,57480);
+ assert.equal(kalariStore(db,enabled)('a')[1].arena.cash,56000);
  for(const config of [{},{...enabled,CHARAKK_IEX_ENABLED:'true'},{...enabled,CHARAKK_MARKET_ENABLED:'true'}]){
   const disabled=kalariStore(db,config);
   assert.equal(disabled('a')[1].arena,undefined);
@@ -48,7 +48,7 @@ test('cash only leaves holdings alone, stale and ineligible ticks cannot execute
  const {db,view,arena,finish}=setup();
  const v=finish();
  arena('claim',{choice:'cash'});
- assert.equal(view().arena.cash,7560);
+ assert.equal(view().arena.cash,7100);
  assert.equal(view().arena.receipt.settlement,null);
  const buy={symbol:'KITE',shares:1,side:'buy'};
  assert.equal(arena('submit',{...buy,cents:1})[0],409);
@@ -57,17 +57,17 @@ test('cash only leaves holdings alone, stale and ineligible ticks cannot execute
  for(let tick=1;tick<3;tick++){
   const b=arena('print')[1].arena;
   assert.equal(b.tick,tick);
-  assert.equal(b.cash,7560);
+  assert.equal(b.cash,7100);
   assert.equal(b.last,null);
  }
  db.exec("CREATE TRIGGER fail BEFORE UPDATE ON arena_sample_book BEGIN SELECT RAISE(ABORT,'write failed');END");
  assert.throws(()=>arena('print'),/write failed/);
- assert.equal(view().arena.cash,7560);
+ assert.equal(view().arena.cash,7100);
  db.exec('DROP TRIGGER fail');
  const book=arena('print')[1].arena;
  assert.ok(book.last.filledMs>book.last.submittedMs);
  assert.notEqual(book.last.price,v.quotes[0].cents);
- assert.equal(book.cash,7560-book.last.price);
+ assert.equal(book.cash,7100-book.last.price);
  assert.equal(book.positions.KITE,1);
  assert.equal(arena('print')[0],409);
  assert.equal(arena('submit',{...buy,side:'sell'})[0],200);

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {sessionBars,kalariStore} from '../vm/kalari.mjs';
 import {qualification} from '../lib/qualification.mjs';
 
@@ -73,7 +73,7 @@ function advance({view,act},end=view().length){
 }
 test('close and immutable result commit together, no orders or credits after finish',()=>{
  const store=setup(),{api,db,act,view}=store;
- act('buy',{shares:20,symbol:'KITE'});
+ act('buy',{shares:12,symbol:'COVE'});
  const prior=advance(store,38);
  assert.equal(prior.result.eligible,true);
  const transfer={amount:5000,id:randomUUID()};
@@ -85,8 +85,8 @@ test('close and immutable result commit together, no orders or credits after fin
  db.exec('DROP TRIGGER fail');
  const done=advance(store);
  assert.equal(done.final.result.eligible,true);
- assert.equal(done.final.equity,57480);
- assert.equal(done.final.positions.KITE.units,20000);
+ assert.equal(done.final.equity,56000);
+ assert.equal(done.final.positions.COVE.units,12000);
  assert.equal(done.receipt,null);
  assert.equal(api('a',{kind:'next',run:prior.run,rev:prior.rev})[0],409);
  for(const kind of ['buy','sell','next','transfer'])
@@ -116,6 +116,7 @@ test('retry uses identical prices with fresh funds, new uses a different tape an
  assert.equal(retry.last,null);
  assert.deepEqual(advance(store).quotes,done.quotes);
  assert.deepEqual(api.rounds('a').rounds[1],done.final);
+ assert.notDeepEqual(act('new')[1].quotes,first.quotes);
  assert.deepEqual(act('new')[1].quotes,first.quotes);
 });
 test('legacy receipt survives upgrade, archive and replays without another credit',()=>{
@@ -145,4 +146,100 @@ test('older private results remain reachable after more rounds than a page',()=>
  assert.deepEqual(page.rounds.map(r=>r.round),[7,6,5,4,3]);
  assert.deepEqual(api.rounds('a',page.before).rounds.map(r=>r.round),[2,1]);
  assert.deepEqual(api.rounds('b',page.before).rounds,[]);
+});
+
+test('original A and B keep every published quote across upgrade, archive, reopen and retry',()=>{
+ // Hash the complete quote arrays captured from fbc0f826 before introducing V2.
+ for(const [tape,hash] of [
+  ['A','58d122bda3847d1046e0c93223f58bf7edb07890cd9308a580f6912244d94924'],
+  ['B','0662bf8a4de89296b009a45f979cd23995f9859e976cc3a763113d8c87a37e85']
+ ]){
+  const store=setup(),{db,act,api}=store;
+  const price=tape==='A'?2122:2050;
+  const active={run:randomUUID(),tape,rev:1,step:3,receipt:null,cash:50000-price*20,
+   positions:{KITE:{units:20000}},last:{kind:'buy',symbol:'KITE',shares:20,price,step:3}};
+  db.prepare('INSERT INTO kalari_sample_v1 VALUES(?,?)').run('a',JSON.stringify(active));
+  const done=advance(store);
+  assert.equal(createHash('sha256').update(JSON.stringify(done.quotes)).digest('hex'),hash);
+  assert.equal(done.final.tape,tape);
+  const reopened=kalariStore(db,{CHARAKK_SYNTHETIC_ARENA:'paper'});
+  assert.deepEqual(reopened('a')[1].final,done.final);
+  if(tape==='A')assert.equal(reopened('a')[1].arena.offer.total,57480);
+  act('restart');
+  assert.deepEqual(advance(store).quotes,done.quotes);
+  act('new');
+  assert.equal(advance(store).final.tape,'V2-1');
+  assert.deepEqual(api.rounds('a').rounds.at(-1),done.final);
+ }
+});
+
+test('new mix rotates leaders, hides future bars, pins retries and has no universal buy-and-hold winner',()=>{
+ const store=setup(),{act,view}=store;
+ const hashes=[
+  '0c7108b06e31d1ec1edd905154b79b3e658cdd434f9b8bd5fbdbcbe28b988a79',
+  'fb2a644cf3a6ae8d094f6d0d9792ad75e0aae12d484c2a5e2a5f8a5966686196',
+  '23cc6e7b37ac95f1bf48d605907d7e186cd0fa08a7b084c4702e9f225d661332'
+ ];
+ const wins=new Set(),leaders=[];
+ const first=view().quotes;
+ for(const [index,label] of ['Broad rally','Sideways chop','Reversal'].entries()){
+  const start=view();
+  assert.equal(act('new',{tape:'V2-3'})[0],422);
+  assert.equal(start.length,index===1?21:39);
+  while(!view().final){
+   const v=view();
+   assert.ok(!('tape' in v)&&!('debrief' in v));
+   for(const q of v.quotes){
+    assert.ok(q.bars.length<=v.step);
+    for(const bar of q.bars){
+     const [h,m]=bar.date.slice(-5).split(':').map(Number);
+     assert.ok(h*60+m<=570+10*v.step);
+     assert.ok(bar.low>0&&bar.low<=Math.min(bar.open,bar.close)&&bar.high>=Math.max(bar.open,bar.close)&&bar.volume>0);
+    }
+   }
+   assert.equal(act('next')[0],200);
+  }
+  const end=view();
+  assert.ok(end.final.debrief.startsWith(label));
+  assert.equal(createHash('sha256').update(JSON.stringify(end.quotes)).digest('hex'),hashes[index]);
+  const returns=end.quotes.map(({cents,symbol},i)=>{
+   const entry=start.quotes[i].cents;
+   if(cents&&Math.floor(50000/entry)*(cents-entry)>=5000)wins.add(symbol);
+   return cents?cents/entry-1:null;
+  });
+  leaders.push(end.quotes[returns.indexOf(Math.max(...returns))].symbol);
+  if(index===0)assert.ok(returns.every(r=>r>0.05));
+  if(index===1){
+   assert.ok(returns.filter(r=>r!==null).every(r=>Math.abs(r)<0.025));
+   for(const q of end.quotes.slice(0,3)){
+    const swings=[6,9,12,15,18].map(step=>q.bars[step-1].close-q.bars[2].close);
+    assert.ok(swings.slice(1).every((s,i)=>s*swings[i]<0));
+   }
+  }
+  if(index===2){
+   assert.ok(end.quotes.every((q,i)=>(q.bars[19].close-q.bars[2].close)*returns[i]<0));
+   assert.ok(returns[2]>0.1);
+  }
+  assert.equal(act('buy',{symbol:'KITE',shares:1})[0],422);
+  const retry=act('restart')[1];
+  assert.deepEqual(retry.quotes,start.quotes);
+  assert.deepEqual(advance(store).quotes,end.quotes);
+  act('new');
+ }
+ assert.deepEqual(leaders,['COVE','KITE','MOSS']);
+ assert.deepEqual([...wins],['COVE','MOSS']);
+ assert.deepEqual(view().quotes,first);
+});
+
+test('sideways session can qualify through ordinary paper trades with no closing exposure',()=>{
+ const store=setup();
+ store.act('new');
+ for(const [step,kind,shares] of [[9,'buy',25],[12,'sell',25],[15,'buy',27],[18,'sell',27]]){
+  advance(store,step);
+  assert.equal(store.act(kind,{symbol:'KITE',shares})[0],200);
+ }
+ const {final}=advance(store);
+ assert.deepEqual(final.positions,{});
+ assert.equal(final.cash,56544);
+ assert.equal(final.result.eligible,true);
 });
