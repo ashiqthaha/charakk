@@ -16,15 +16,16 @@ export function Transfer({book,busy,send,open}:{open:()=>void}&Props){
  const [choice,pick]=useState('');
  const {receipt,offer}=book;
  if(receipt)return <section className="arenaCredit">
-  <h3>Synthetic Ankathattu</h3>
+  <h3>Ankathattu funded · Synthetic</h3>
   <p>Transferred {money(receipt.amount)} once · {receipt.settlement?'Settled at the close':'Cash only'}</p>
-  <button onClick={open}>Open Ankathattu</button>
+  <button disabled={busy} onClick={open}>Open Ankathattu</button>
  </section>;
- if(!offer)return <p>Finish with a complete valuation and at least 10% net return to fund the synthetic Arena.</p>;
+ if(!offer)return null;
  const settle=choice==='settle';
- return <section className="arenaCredit">
-  <h3>Fund synthetic Ankathattu</h3>
-  <p>Available cash <b>{money(offer.cash)}</b>. Choose one optional transfer per account. Your archived holdings and score stay unchanged.</p>
+ return <section className="arenaCredit" id="transferOffer" tabIndex={-1} aria-labelledby="transferTitle">
+  <h3 id="transferTitle">Transfer to synthetic Ankathattu</h3>
+  <p>One optional transfer per account. Claim before retrying or starting a new session. Your score and holdings stay in history.</p>
+  <p>Available cash <b>{money(offer.cash)}</b></p>
   {offer.marks.map(m=><p key={m.symbol}>{m.shares} {m.symbol} × {money(m.price)} final close = {money(m.shares*m.price)}</p>)}
   {!choice?<div>
    <button disabled={busy||!offer.cash} onClick={()=>pick('cash')}>Cash only · {money(offer.cash)}</button>

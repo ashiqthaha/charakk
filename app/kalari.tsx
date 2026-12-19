@@ -58,6 +58,25 @@ function Rounds(){
  </details>;
 }
 
+function ResetWarning({retry,cancel,transfer,proceed}:{
+ retry:boolean;cancel:()=>void;transfer:()=>void;proceed:()=>void;
+}){
+ const dialog=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{
+  const el=dialog.current!;
+  el.showModal();
+  return ()=>el.close();
+ },[]);
+ return <dialog className="resetWarning" ref={dialog} onCancel={cancel}
+   aria-labelledby="resetTitle" aria-describedby="resetCost">
+  <h3 id="resetTitle">{retry?'Retry the same session?':'Start a new session?'}</h3>
+  <p id="resetCost">Your score stays in Finished rounds. {retry?'Retrying':'Starting a new session'} removes this round’s unclaimed transfer offer. You can’t claim it from history.</p>
+  <button autoFocus onClick={cancel}>Cancel</button>
+  <button onClick={transfer}>Review transfer</button>
+  <button onClick={proceed}>{retry?'Retry without transferring':'Start new session without transferring'}</button>
+ </dialog>;
+}
+
 export default function Kalari(){
  const [v,set]=useState<Run|null>(null),[error,fail]=useState(''),[busy,wait]=useState(false);
  const [symbol,select]=useState('KITE'),[arena,switchMode]=useState(false);
@@ -100,6 +119,18 @@ export default function Kalari(){
  const bp=v.result?.returnBasisPoints;
  const credited=v.receipt?.run===v.run?v.receipt.amount:0;
  const book=v.arena;
+ const funded=!!book?.receipt;
+ const ready=!!book?.offer&&!v.receipt&&!funded;
+ const disabled=!book||!!v.receipt&&!funded;
+ const warn=ready&&(confirm==='restart'||confirm==='new');
+ function showOffer(){
+  review('');
+  requestAnimationFrame(()=>{
+   const panel=document.getElementById('transferOffer');
+   panel?.focus({preventScroll:true});
+   panel?.scrollIntoView({block:'center'});
+  });
+ }
  const send=(kind:string,values={})=>request('arena',{action:{run:v.run,rev:book?.rev,kind,...values}});
  const trade=confirm==='buy'||confirm==='sell';
  function reset(){play(false);review('');edit('1');}
@@ -107,7 +138,10 @@ export default function Kalari(){
   <div className="kHead">
    <div className="kModes">
     <button aria-pressed={!arena} onClick={()=>{reset();switchMode(false)}}>Kalari Thara</button>
-    <button aria-pressed={arena} onClick={()=>{reset();switchMode(true)}}>{book?'Ankathattu · Sample':'Ankathattu · Locked'}</button>
+    <button disabled={busy||(!ready&&!funded)} aria-pressed={arena}
+     onClick={()=>{if(ready)return showOffer();reset();switchMode(true)}}>
+     {funded?'Ankathattu · Funded':ready?'Ankathattu · Transfer ready':disabled?'Ankathattu · Off':'Ankathattu · Locked'}
+    </button>
    </div>
    <select aria-label="Practice company" value={symbol} onChange={e=>{reset();select(e.target.value)}}>
     {v.quotes.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol} · {x.name}{!arena&&v.positions[x.symbol]?' · '+v.positions[x.symbol].units/1000+' held':''}</option>)}
@@ -115,9 +149,7 @@ export default function Kalari(){
   </div>
  {arena&&book?<Arena key={symbol} book={book} busy={busy} send={send} symbol={symbol} back={()=>switchMode(false)}/>:<div className={book&&finished?'kGrid fundedRound':'kGrid'}>
   <div className="instrument">
-   <div className="line"><h2>{q.symbol} <small>{q.name}</small></h2><span className="sourceTag">{arena?'OFFLINE':'SYNTHETIC'}</span></div>
-   {arena?<><h3>Market unavailable</h3><p>No authorized market feed is connected. Quotes and paper orders are locked. These companies are fictional.</p>
-    <button onClick={()=>switchMode(false)}>Return to Kalari</button></>:<>
+   <div className="line"><h2>{q.symbol} <small>{q.name}</small></h2><span className="sourceTag">SYNTHETIC</span></div>
     <div className="last"><strong>{q.cents?usd(q.cents):'No quote'}</strong>
      {q.cents&&bars.at(-2)?.date==='Sample '+clock(v.step-1)&&<Change value={q.cents/100} previous={bars.at(-2)?.close}/>}</div>
     <div className="line"><b>Synthetic {v.tape} · {v.length===21?'Early close':'Full session'}</b><span>{clock(v.length)} ET close</span></div>
@@ -137,11 +169,11 @@ export default function Kalari(){
      <button disabled={locked} onClick={()=>review('restart')}>Retry Same Session</button>
      <button disabled={locked} onClick={()=>review('new')}>New Session</button>
     </div>
-   </>}
   </div>
   <aside>
    {v.final&&<><h3>Final result · Orders closed</h3><Score item={v.final}/></>}
-   {!arena&&!finished&&<>
+   {book&&(ready||funded)&&<Transfer key={'transfer-'+v.run+warn} book={book} busy={busy} send={send} open={()=>{reset();switchMode(true)}}/>}
+   {!finished&&<>
     <div className="line"><b>Settled cash</b><b>{usd(v.cash)}</b></div>
     <p>{held} shares of {symbol} held · Instant paper settlement</p>
     <label>Whole shares<input inputMode="numeric" value={qty} disabled={locked} onChange={e=>edit(e.target.value)}/></label>
@@ -152,7 +184,8 @@ export default function Kalari(){
     {playing&&<p>Pause to trade.</p>}
     {v.last&&<p role="status">Last {v.last.kind} · {v.last.shares} {v.last.symbol} at {usd(v.last.price)} · {clock(v.last.step)} ET</p>}
    </>}
-   {confirm&&<div className="kReview">
+   {warn?<ResetWarning retry={confirm==='restart'} cancel={()=>review('')} transfer={showOffer} proceed={()=>request(confirm)}/>:
+    confirm&&<div className="kReview">
     <p>{trade?confirm+' '+shares+' '+symbol+' at '+usd(q.cents!)+' · '+usd(total):
       (finished?'Your result stays saved. ':'Discard this unfinished round? ')+
       (confirm==='restart'?'Replay the same synthetic prices':'Switch to synthetic '+(v.tape==='A'?'B (early close)':'A (full session)'))+' with $500 and no holdings.'}</p>
@@ -164,10 +197,10 @@ export default function Kalari(){
     <span>{v.result?'Equity '+usd(v.result.netCents-credited):'Quote missing'}</span></div>
    <progress max="1000" value={Math.max(0,bp??0)} aria-label="Progress toward ten percent"/>
    <p>Separate $500 sample account. Earn 10% net to qualify.</p></>}
+   {disabled?<p>{v.receipt?'Previous transfer of '+usd(v.receipt.amount)+' preserved. ':''}Ankathattu is off. Transfers and orders are unavailable.</p>:
+    !ready&&!funded&&finished&&<p>{!v.result?'Missing closing prices prevent a transfer.':v.result.eligible?
+     'No transfer is available for this result.':'This round finished below 10%. Reach 10% net in a completed round to fund Ankathattu.'}</p>}
    <Rounds key={v.run+finished}/>
-   {book&&!v.receipt?<Transfer key={v.run} book={book} busy={busy} send={send} open={()=>{reset();switchMode(true)}}/>:<>
-   <h3>Ankathattu · {usd(v.receipt?.amount??0)}</h3>
-   <p>{v.receipt?'Previous transfer preserved. ':''}Transfers paused while the market is locked.</p></>}
   </aside>
  </div>}
  </section>;

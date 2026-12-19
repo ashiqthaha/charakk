@@ -317,3 +317,10 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
  .kalari .fundedRound .instrument{grid-row:2}
  .kalari .fundedRound aside{grid-row:1;border-top:0}
 }
+.kalari .resetWarning{width:min(390px,92vw);color:var(--fg);padding:20px;border:1px solid var(--line);border-radius:10px}
+.kalari .resetWarning::backdrop{background:rgb(15 31 53 / 48%)}
+.kalari .resetWarning h3{margin:0}
+.kalari .resetWarning button{width:100%;margin-top:6px}
+.kalari .resetWarning button:nth-of-type(2){background:#214d8b;color:white}
+.kalari .resetWarning button:last-child{background:white;color:var(--warn)}
+.kalari .kHead button:disabled{color:var(--muted);opacity:1}

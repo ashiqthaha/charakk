@@ -36,7 +36,26 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             v=view(a);assert v['final']['result']['returnBasisPoints']==1496
             saved=view(a,'/api/kalari/rounds')
             assert saved['rounds'][0]['positions']=={'KITE':dict(units=20000)}
+            assert a.locator('.roundScore + #transferOffer').count()==1
+            click('Ankathattu · Transfer ready')
+            a.wait_for_selector('#transferOffer:focus')
             capture('offer')
+            for option in ['Retry Same Session','New Session']:
+                click(option)
+                dialog=a.get_by_role('dialog')
+                dialog.wait_for()
+                assert 'unclaimed transfer offer' in dialog.inner_text()
+                assert 'score stays in Finished rounds' in dialog.inner_text()
+                assert dialog.locator('button:focus').inner_text()=='Cancel'
+                if option=='Retry Same Session':
+                    if os.getenv('CAPTURES'):a.screenshot(path=os.environ['CAPTURES']+f'/warning-{w}.png')
+                    a.keyboard.press('Enter')
+                else:a.keyboard.press('Escape')
+                dialog.wait_for(state='hidden')
+                assert view(a)==v
+            click('New Session');click('Review transfer')
+            a.wait_for_selector('#transferOffer:focus')
+            assert view(a)==v
             click('Settle all · $574.80');click('Decline')
             assert view(a)['arena']['cash']==0 and not view(a)['arena']['receipt']
             consent='settle' if w==360 else 'cash'
@@ -46,7 +65,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             action=dict(kind='claim',choice=consent,run=v['run'],rev=0)
             assert post(a,action).ok and post(other,action).status==409
             assert post(a,dict(action,choice='cash' if consent=='settle' else 'settle')).status==409
-            a.reload();click('Kalari');click('Open Ankathattu');see('Ready for your first paper order.')
+            a.reload();click('Kalari');see('Ankathattu · Funded')
+            assert 'Transferred' in a.locator('.arenaCredit').inner_text()
+            click('Retry Same Session');click('Confirm retry');see('10:00 ET')
+            assert not a.locator('#transferOffer').count()
+            assert view(a)['arena']['receipt']['amount']==amount
+            capture('funded')
+            click('Open Ankathattu');see('Ready for your first paper order.')
             assert view(a)['arena']['cash']==amount
             click('Paper buy');click('Submit paper order');see('Waiting for a later eligible print.')
             assert view(a)['arena']['cash']==amount
@@ -57,7 +82,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             book=view(a)['arena']
             assert book['positions']=={'KITE':1} and book['cash']==amount-book['last']['price']
             assert book['last']['filledMs']>book['last']['submittedMs']
-            assert post(a,action).ok and view(a)['arena']==book
+            assert post(a,action).status==409 and view(a)['arena']==book
             capture('fill')
             a.goto(origin+'/#kalari');a.reload();click('Open Ankathattu');see('Filled on a later eligible synthetic print.')
             assert view(a)['arena']==book and view(a,'/api/kalari/rounds')==saved
@@ -65,7 +90,33 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert view(other)['arena']['cash']==0 and not view(other)['arena']['positions']
             click('Sign out');a.wait_for_url('**/login')
             assert post(a,action).status==401
-            a.close();other.close()
+            a.close()
+            a=other
+            click('Kalari');see('10:00 ET')
+            assert not view(a)['positions']
+            click('New Session');click('Confirm new session');see('Synthetic B · Early close')
+            a.get_by_label('Replay speed').select_option('4');click('Play')
+            a.get_by_text('Replay complete',exact=True).wait_for(timeout=40000)
+            assert view(a)['result']['returnBasisPoints']==0
+            assert a.get_by_role('button',name='Ankathattu · Locked').is_disabled()
+            assert not a.locator('.arenaCredit').count()
+            capture('below')
+            click('New Session');click('Confirm new session');see('Synthetic A · Full session')
+            a.get_by_label('Whole shares').fill('20')
+            click('Paper buy');click('Confirm buy');see('Last buy · 20 KITE at $21.22 · 10:00 ET')
+            a.get_by_label('Replay speed').select_option('4');click('Play');a.get_by_text('Replay complete',exact=True).wait_for(timeout=50000)
+            prior=view(a,'/api/kalari/rounds')
+            assert len(prior['rounds'])==2 and view(a)['arena']['offer']
+            click('Retry Same Session' if w==360 else 'New Session')
+            click('Retry without transferring' if w==360 else 'Start new session without transferring')
+            see('10:00 ET')
+            assert view(a)['tape']==('A' if w==360 else 'B')
+            assert not view(a)['arena']['offer'] and not view(a)['arena']['receipt']
+            assert view(a,'/api/kalari/rounds')==prior
+            a.locator('.rounds summary').click();see('Round 2 · Synthetic A')
+            assert not a.locator('.arenaCredit').count()
+            a.close()
+            print(w,'PASS cancel default, escape, review transfer, funded retry, below threshold, explicit reset and archive')
             print(w,'PASS signup, +14.96%, open shares, decline,',consent,'duplicate, pending, rejected prints, later fill, reload, archive and user isolation')
     finally:
         b.close();proc.terminate();proc.wait()

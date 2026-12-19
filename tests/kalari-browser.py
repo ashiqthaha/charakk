@@ -48,9 +48,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             company=a.get_by_label('Practice company')
             company.select_option('LUME');click('+10 min');see('No quote')
             assert a.get_by_role('button',name='Paper buy').is_disabled()
-            click('Ankathattu · Locked');see('Market unavailable')
-            assert not a.locator('.plot').count()
-            company.select_option('KITE');click('Return to Kalari');see('Kite Works')
+            assert a.get_by_role('button',name='Ankathattu · Off').is_disabled()
+            see('Ankathattu is off. Transfers and orders are unavailable.')
+            company.select_option('KITE');see('Kite Works')
             click('Paper buy')
             old=get(a)
             assert a.request.post(origin+'/api/kalari',headers={'Origin':origin},
@@ -72,6 +72,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             a.get_by_text('Replay complete',exact=True).wait_for(timeout=45000)
             after=get(a)
             assert after['final']['result']['eligible'] and not after['receipt']
+            assert a.get_by_role('button',name='Ankathattu · Off').is_disabled() and not a.locator('.arenaCredit').count()
             assert after['cash']==7560 and after['positions']['KITE']['units']==20000
             assert not a.get_by_role('button',name='Paper sell').count()
             assert not a.get_by_role('button',name='Review transfer').count()
