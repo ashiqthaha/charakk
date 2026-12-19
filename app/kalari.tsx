@@ -84,16 +84,24 @@ export default function Kalari(){
  const [playing,play]=useState(false),[speed,rate]=useState(1);
  const [qty,edit]=useState('1');
  const [confirm,review]=useState(''),pending=useRef(false);
+ const [offline,disconnect]=useState(false);
+ const polling=useRef<AbortController|null>(null);
  async function request(kind='',extra={}){
   if(pending.current)return;
+  polling.current?.abort();
   pending.current=true;wait(true);fail('');review('');
   try{
    const r=await fetch('/api/kalari',kind?{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({kind,run:v?.run,rev:v?.rev,...extra})}:{cache:'no-store'});
    if(r.status===401){location.assign('/login');return;}
+   if(kind==='arena'&&r.status===409&&v?.arena?.market){
+    const current=await fetch('/api/kalari',{cache:'no-store'});
+    if(!current.ok)throw Error('Reload Kalari to check your order.');
+    set(await current.json());return;
+   }
    const data=await r.json();
    if(!r.ok)throw Error(data.error);
-   set(data);
+   disconnect(false);set(data);
    if(data.step===data.length)play(false);
    if(kind!=='next'){edit('1');}
   }catch(e){play(false);set(null);fail((e as Error).message||'Replay unavailable.');}
@@ -110,6 +118,32 @@ export default function Kalari(){
   const timer=setTimeout(()=>request('next'),2000/speed);
   return ()=>clearTimeout(timer);
  },[playing,busy,v,speed,arena]);
+ const clockActive=arena&&!!v?.arena?.market;
+ useEffect(()=>{
+  if(!clockActive)return;
+  async function refresh(){
+   if(document.hidden||pending.current||polling.current)return;
+   const controller=new AbortController();
+   polling.current=controller;
+   const timeout=setTimeout(()=>{disconnect(true);controller.abort();},6000);
+   try{
+    const r=await fetch('/api/kalari',{cache:'no-store',signal:controller.signal});
+    if(r.status===401){location.assign('/login');return;}
+    if(!r.ok)throw Error();
+    const data=await r.json();
+    if(!controller.signal.aborted){set(data);disconnect(false);}
+   }catch{if(!controller.signal.aborted)disconnect(true);}
+   finally{clearTimeout(timeout);polling.current=null;}
+  }
+  refresh();
+  const timer=setInterval(refresh,2000);
+  window.addEventListener('online',refresh);
+  document.addEventListener('visibilitychange',refresh);
+  return ()=>{
+   polling.current?.abort();clearInterval(timer);window.removeEventListener('online',refresh);
+   document.removeEventListener('visibilitychange',refresh);
+  };
+ },[clockActive]);
  if(!v)return error?<div role="alert">{error} <button onClick={()=>request()}>Reload Kalari</button></div>:<p>Loading replay…</p>;
  const q=v.quotes.find(item=>item.symbol===symbol)!;
  const bars=q.bars.map(b=>({...b,open:b.open/100,high:b.high/100,low:b.low/100,close:b.close/100}));
@@ -148,7 +182,8 @@ export default function Kalari(){
     {v.quotes.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol} · {x.name}{!arena&&v.positions[x.symbol]?' · '+v.positions[x.symbol].units/1000+' held':''}</option>)}
    </select>
   </div>
- {arena&&book?<Arena key={symbol} book={book} busy={busy} send={send} symbol={symbol} back={()=>switchMode(false)}/>:<div className={book&&finished?'kGrid fundedRound':'kGrid'}>
+  {clockActive&&offline&&<p role="alert">Connection lost. Prices may be stale. Pending orders continue on the server.</p>}
+ {arena&&book?<Arena key={symbol+':'+book.rev} book={book} busy={busy||offline} send={send} symbol={symbol} back={()=>switchMode(false)}/>:<div className={book&&finished?'kGrid fundedRound':'kGrid'}>
   <div className="instrument">
    <div className="line"><h2>{q.symbol} <small>{q.name}</small></h2><span className="sourceTag">SYNTHETIC</span></div>
     <div className="last"><strong>{q.cents?usd(q.cents):'No quote'}</strong>

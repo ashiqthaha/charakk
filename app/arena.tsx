@@ -1,8 +1,14 @@
+import {CandlePlot} from './candles';
 import {useState} from 'react';
 
 type Mark={symbol:string;shares:number;price:number};
 type Order={symbol:string;shares:number;side:string;submittedMs:number};
+type Candle={endMs:number;open:number;high:number;low:number;close:number};
+type Market={version:string;nowMs:number;status:string;asOfMs:number|null;
+ quotes:{symbol:string;cents:number|null;bars:Candle[]}[]};
+const utc=(ms:number)=>new Date(ms).toISOString().replace('T',' ').replace('Z',' UTC');
 export type Book={
+ market?:Market;
  rev:number;tick:number;cash:number;message:string;
  positions:Record<string,number>;order:Order|null;
  last:(Order&{price:number;filledMs:number})|null;
@@ -40,24 +46,37 @@ export function Transfer({book,busy,send,open}:{open:()=>void}&Props){
 
 export function Arena({book,busy,send,symbol,back}:Props&{symbol:string;back:()=>void}){
  const [side,review]=useState(''),[qty,edit]=useState('1');
- const {order,last,positions,cash}=book;
+ const {order,last,positions,cash,market}=book;
+ const quote=market?.quotes.find(q=>q.symbol===symbol);
+ const bars=quote?.bars.map(b=>({date:utc(b.endMs).slice(0,16),open:b.open/100,
+  close:b.close/100,high:b.high/100,low:b.low/100}))??[];
+ const stamp=(ms:number)=>market?utc(ms):'+'+ms/1000+'s';
+ const blocked=!!market&&(!quote?.cents||market.status!=='open');
  const shares=Number(qty),held=positions[symbol]??0;
- const invalid=busy||!/^[1-9]\d{0,3}$/.test(qty);
+ const invalid=busy||blocked||!/^[1-9]\d{0,3}$/.test(qty);
  return <div className="kGrid arenaDesk">
   <div className="instrument">
    <div className="line"><h2>Ankathattu</h2><span className="sourceTag">SYNTHETIC</span></div>
+   {market&&<>
+    <p>Simulated prices · Real-time server clock · No brokerage</p>
+    <div className="line"><strong>{symbol} · {quote?.cents?money(quote.cents):'No quote'}</strong>
+     <b>{market.status==='gap'?'Data gap':market.status==='open'?'Open':'Closed'}</b></div>
+    <p>{market.asOfMs?'Print '+utc(market.asOfMs):utc(market.nowMs)}</p>
+    {bars.length>0&&<CandlePlot key={bars.at(-1)?.date} bars={bars} label="Simulated · 10 min UTC"/>}
+    <p>Completed bars only. Fictional daily session 00:00–23:50 UTC, with a gap from 12:00 to 12:10. Pending orders expire at the close.</p>
+   </>}
    <p>Paper cash · USD</p><div className="last"><strong>{money(cash)}</strong></div>
    <h3>{symbol} · {held} {held===1?'share':'shares'} held</h3>
    {!book.receipt?<p>Qualify and confirm a transfer from Kalari to trade here.</p>:<>
-    <p>Simulated clock +{book.tick*10}s. Each step publishes another print. Orders wait for a later eligible trade. Prices can change.</p>
+    {!market&&<p>Manual simulated clock +{book.tick*10}s. Each step publishes another print. Orders wait for a later eligible trade. Prices can change.</p>}
     <div className="arenaStatus" role="status">{book.message||'Ready for your first paper order.'}</div>
-    {order?<><p>Pending {order.side} · {order.shares} {order.symbol} · submitted +{order.submittedMs/1000}s</p>
-     <div className="kModes"><button disabled={busy} onClick={()=>send('print')}>Next print</button>
+    {order?<><p>Pending {order.side} · {order.shares} {order.symbol} · submitted {stamp(order.submittedMs)}</p>
+     <div className="kModes">{!market&&<button disabled={busy} onClick={()=>send('print')}>Next print</button>}
      <button disabled={busy} onClick={()=>send('cancel')}>Cancel order</button></div></>:<>
      <label>Whole shares<input disabled={busy||!!side} inputMode="numeric" value={qty} onChange={e=>edit(e.target.value)}/></label>
      {side?<div className="kReview">
       <p>Paper {side} {shares} {symbol} at the next eligible synthetic trade? A buy above your balance will cancel.</p>
-      <button disabled={busy} onClick={()=>{send('submit',{side,shares,symbol});review('');edit('1')}}>Submit paper order</button>
+      <button disabled={busy||blocked} onClick={()=>{send('submit',{side,shares,symbol});review('');edit('1')}}>Submit paper order</button>
       <button disabled={busy} onClick={()=>review('')}>Back</button>
      </div>:<div className="kModes">
       <button disabled={invalid||!cash} onClick={()=>review('buy')}>Paper buy</button>
@@ -71,7 +90,7 @@ export function Arena({book,busy,send,symbol,back}:Props&{symbol:string;back:()=
    {Object.entries(positions).map(([s,n])=><p key={s}>{s} · {n} {n===1?'share':'shares'}</p>)}
    {!Object.keys(positions).length&&<p>No open positions.</p>}
    {last&&<><h3>Last fill</h3><p>{last.side} · {last.shares} {last.symbol} at {money(last.price)}</p>
-    <p>Submitted +{last.submittedMs/1000}s · Filled +{last.filledMs/1000}s</p></>}
+    <p>Submitted {stamp(last.submittedMs)} · Filled {stamp(last.filledMs)}</p></>}
    <p>Fictional trades only. This balance stays separate from Kalari and the main portfolio.</p>
    <button onClick={back}>Return to Kalari</button>
   </aside>

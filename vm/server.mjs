@@ -162,6 +162,11 @@ async function show(a,mode){
  return {account:a,mode,today:easternDay(),...(mode==='replay'?{quotes:replayQuotes(a.day),status:'Synthetic prices · market replay · not live'}:await market(config))};
 }
 const kalari=kalariStore(db,config);
+// Pending UTC orders also settle without an attached browser. Reads and
+// cancellations reconcile first, including after a service interruption.
+if(kalari.sweep)setInterval(()=>{
+ try{kalari.sweep();}catch{console.error('Paper clock settlement deferred');}
+},2000).unref();
 const server=createServer(async(req,res)=>{
  const method=req.method;
  let pathname;
