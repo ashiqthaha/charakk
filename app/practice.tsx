@@ -27,7 +27,7 @@ const lessons=[
  ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
 ];
 export default function Lab({signed,signIn,local=false,iex=false,history=false}:{history?:boolean;iex?:boolean;signed:boolean;signIn:string;local?:boolean}){
- const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<'kalari'|'mission'|'us'|'live'|'import'|'desk'|'history'|'academy'|'learn'|'profile'>('desk'),[view,setView]=useState<View|null>(null);
+ const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<'kalari'|'mission'|'us'|'live'|'import'|'desk'|'history'|'academy'|'learn'|'profile'>(()=>local&&typeof window!=='undefined'&&window.location.hash==='#kalari'?'kalari':'desk'),[view,setView]=useState<View|null>(null);
  const desk=tab==='kalari'||tab==='desk'||tab==='import'||tab==='live'||tab==='us';
  const [more,setMore]=useState(false);
  const [ticker,setTicker]=useState(''),[notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,reload]=useState(0);

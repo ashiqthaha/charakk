@@ -161,7 +161,7 @@ function sameSite(req){return req.headers.origin===origin&&req.headers['sec-fetc
 async function show(a,mode){
  return {account:a,mode,today:easternDay(),...(mode==='replay'?{quotes:replayQuotes(a.day),status:'Synthetic prices · market replay · not live'}:await market(config))};
 }
-const kalari=kalariStore(db);
+const kalari=kalariStore(db,config);
 const server=createServer(async(req,res)=>{
  const method=req.method;
  let pathname;

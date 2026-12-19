@@ -1,3 +1,4 @@
+import {arenaStore} from './arena.mjs';
 import {randomUUID} from 'node:crypto';
 import {tenMinuteCandles} from './intraday-market.mjs';
 import {qualification} from '../lib/qualification.mjs';
@@ -89,7 +90,23 @@ function summary(view,round,legacy){
   finishedAt:legacy?null:new Date().toISOString()};
 }
 
-export function kalariStore(db){
+// Rebuild each final mark from the server tape, including coverage checks.
+// Missing marks block both settlement and a cash-only claim.
+function finalMarks(v){
+ if(!Object.hasOwn(tapes,v.tape)||v.step!==tapes[v.tape][0].bars.length||
+    !v.result?.eligible||v.withdrawn!==0||v.missing.length||!Number.isSafeInteger(v.cash)||v.cash<0)return null;
+ const quotes=market(v.step,v.tape),marks=[];
+ let equity=v.cash;
+ for(const [symbol,{units}] of Object.entries(v.positions)){
+  const price=quotes.find(q=>q.symbol===symbol)?.cents;
+  if(!price||!Number.isSafeInteger(units)||units<=0||units%1000)return null;
+  marks.push({symbol,price,shares:units/1000});
+  equity+=price*(units/1000);
+ }
+ return Number.isSafeInteger(equity)&&equity>=55000&&equity===v.equity&&equity===v.result.netCents?marks:null;
+}
+
+export function kalariStore(db,config={}){
  db.exec(`
   CREATE TABLE IF NOT EXISTS kalari_sample_v1(owner TEXT PRIMARY KEY REFERENCES users(id), saved TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS kalari_rounds(
@@ -100,6 +117,9 @@ export function kalariStore(db){
   CREATE TRIGGER IF NOT EXISTS kalari_no_delete BEFORE DELETE ON kalari_rounds
    BEGIN SELECT RAISE(ABORT,'Completed round'); END;
  `);
+ const enabled=config.CHARAKK_SYNTHETIC_ARENA==='on'&&config.CHARAKK_MARKET_ENABLED!=='true'&&
+  config.CHARAKK_IEX_ENABLED!=='true'&&!config.CHARAKK_HISTORY_OWNER&&!config.CHARAKK_ACCESS_OWNER&&!config.CHARAKK_NATIVE_AUTH;
+ const arena=enabled?arenaStore(db,finalMarks):null;
  const read=db.prepare('SELECT saved FROM kalari_sample_v1 WHERE owner=?');
  const write=db.prepare('UPDATE kalari_sample_v1 SET saved=? WHERE owner=? AND saved=?');
  const create=db.prepare('INSERT INTO kalari_sample_v1 VALUES(?,?)');
@@ -127,6 +147,10 @@ export function kalariStore(db){
   if(input===undefined)return [200,current];
   if(!input||typeof input!=='object')return [400,{error:'Expected an action.'}];
   const conflict=[409,{error:'Replay changed. Review the current price before trying again.'}];
+  if(input.kind==='arena'){
+   if(!arena||!input.action||!arena.act(owner,current,input.action))return conflict;
+   return [200,current];
+  }
   if(state.run!==input.run||state.rev!==input.rev)return conflict;
   let next;
   try{next=update(state,input);}catch(e){return [422,{error:e.message}];}
@@ -137,6 +161,7 @@ export function kalariStore(db){
   db.exec('BEGIN IMMEDIATE');
   try{
    const reply=action(owner,input);
+   if(arena&&reply[0]===200)reply[1].arena=arena.view(owner,reply[1]);
    db.exec('COMMIT');
    return reply;
   }catch(e){db.exec('ROLLBACK');throw e;}

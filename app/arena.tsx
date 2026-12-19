@@ -1,0 +1,78 @@
+import {useState} from 'react';
+
+type Mark={symbol:string;shares:number;price:number};
+type Order={symbol:string;shares:number;side:string;submittedMs:number};
+export type Book={
+ rev:number;tick:number;cash:number;message:string;
+ positions:Record<string,number>;order:Order|null;
+ last:(Order&{price:number;filledMs:number})|null;
+ receipt:{run:string;amount:number;settlement:Mark[]|null}|null;
+ offer:{cash:number;total:number;marks:Mark[]}|null;
+};
+type Props={book:Book;busy:boolean;send:(kind:string,values?:object)=>void};
+const money=(n:number)=>'$'+(n/100).toFixed(2);
+
+export function Transfer({book,busy,send,open}:{open:()=>void}&Props){
+ const [choice,pick]=useState('');
+ const {receipt,offer}=book;
+ if(receipt)return <section className="arenaCredit">
+  <h3>Synthetic Ankathattu</h3>
+  <p>Transferred {money(receipt.amount)} once · {receipt.settlement?'Settled at the close':'Cash only'}</p>
+  <button onClick={open}>Open Ankathattu</button>
+ </section>;
+ if(!offer)return <p>Finish with a complete valuation and at least 10% net return to fund the synthetic Arena.</p>;
+ const settle=choice==='settle';
+ return <section className="arenaCredit">
+  <h3>Fund synthetic Ankathattu</h3>
+  <p>Available cash <b>{money(offer.cash)}</b>. Choose one optional transfer per account. Your archived holdings and score stay unchanged.</p>
+  {offer.marks.map(m=><p key={m.symbol}>{m.shares} {m.symbol} × {money(m.price)} final close = {money(m.shares*m.price)}</p>)}
+  {!choice?<div>
+   <button disabled={busy||!offer.cash} onClick={()=>pick('cash')}>Cash only · {money(offer.cash)}</button>
+   {!!offer.marks.length&&<button disabled={busy} onClick={()=>pick('settle')}>Settle all · {money(offer.total)}</button>}
+  </div>:<div className="kReview">
+   <p>{settle?'Settle every holding at the final synthetic prices shown above.':'Leave all holdings unsettled. You cannot transfer their value later.'} Move {money(settle?offer.total:offer.cash)} in virtual cash? This is permanent and only usable here.</p>
+   <button disabled={busy} onClick={()=>send('claim',{choice})}>Confirm transfer</button>
+   <button disabled={busy} onClick={()=>pick('')}>Decline</button>
+  </div>}
+ </section>;
+}
+
+export function Arena({book,busy,send,symbol,back}:Props&{symbol:string;back:()=>void}){
+ const [side,review]=useState(''),[qty,edit]=useState('1');
+ const {order,last,positions,cash}=book;
+ const shares=Number(qty),held=positions[symbol]??0;
+ const invalid=busy||!/^[1-9]\d{0,3}$/.test(qty);
+ return <div className="kGrid arenaDesk">
+  <div className="instrument">
+   <div className="line"><h2>Ankathattu</h2><span className="sourceTag">SYNTHETIC</span></div>
+   <p>Paper cash · USD</p><div className="last"><strong>{money(cash)}</strong></div>
+   <h3>{symbol} · {held} {held===1?'share':'shares'} held</h3>
+   {!book.receipt?<p>Qualify and confirm a transfer from Kalari to trade here.</p>:<>
+    <p>Simulated clock +{book.tick*10}s. Each step publishes another print. Orders wait for a later eligible trade. Prices can change.</p>
+    <div className="arenaStatus" role="status">{book.message||'Ready for your first paper order.'}</div>
+    {order?<><p>Pending {order.side} · {order.shares} {order.symbol} · submitted +{order.submittedMs/1000}s</p>
+     <div className="kModes"><button disabled={busy} onClick={()=>send('print')}>Next print</button>
+     <button disabled={busy} onClick={()=>send('cancel')}>Cancel order</button></div></>:<>
+     <label>Whole shares<input disabled={busy||!!side} inputMode="numeric" value={qty} onChange={e=>edit(e.target.value)}/></label>
+     {side?<div className="kReview">
+      <p>Paper {side} {shares} {symbol} at the next eligible synthetic trade? A buy above your balance will cancel.</p>
+      <button disabled={busy} onClick={()=>{send('submit',{side,shares,symbol});review('');edit('1')}}>Submit paper order</button>
+      <button disabled={busy} onClick={()=>review('')}>Back</button>
+     </div>:<div className="kModes">
+      <button disabled={invalid||!cash} onClick={()=>review('buy')}>Paper buy</button>
+      <button disabled={invalid||shares>held} onClick={()=>review('sell')}>Paper sell</button>
+     </div>}
+    </>}
+   </>}
+  </div>
+  <aside>
+   <h3>Arena portfolio</h3>
+   {Object.entries(positions).map(([s,n])=><p key={s}>{s} · {n} {n===1?'share':'shares'}</p>)}
+   {!Object.keys(positions).length&&<p>No open positions.</p>}
+   {last&&<><h3>Last fill</h3><p>{last.side} · {last.shares} {last.symbol} at {money(last.price)}</p>
+    <p>Submitted +{last.submittedMs/1000}s · Filled +{last.filledMs/1000}s</p></>}
+   <p>Fictional trades only. This balance stays separate from Kalari and the main portfolio.</p>
+   <button onClick={back}>Return to Kalari</button>
+  </aside>
+ </div>;
+}

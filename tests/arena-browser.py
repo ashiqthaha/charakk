@@ -1,0 +1,69 @@
+"""Signed-in disposable synthetic preview, with a real server and SQLite."""
+import os, subprocess, secrets, tempfile
+from playwright.sync_api import sync_playwright
+
+with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+    env=dict(PATH=os.environ['PATH'],CHARAKK_DB=tmp+'/sample.sqlite',PORT='0',
+             CHARAKK_SIGNUPS='open',CHARAKK_MARKET_ENABLED='false',CHARAKK_SYNTHETIC_ARENA='on')
+    proc=subprocess.Popen(['node','vm/server.mjs'],cwd=os.getenv('DESK_STAGE'),env=env,stdout=subprocess.PIPE)
+    origin='http://127.0.0.1:'+proc.stdout.readline().decode().split()[-1]
+    b=pw.chromium.launch(executable_path='/usr/bin/chromium')
+    def signup(name):
+        p=b.new_page(viewport=dict(width=w,height=850),is_mobile=w<800,has_touch=w<800)
+        p.set_default_timeout(8000)
+        p.goto(origin+'/');p.get_by_role('link',name='Create account').click()
+        p.fill('#username',name);p.fill('#password',secrets.token_urlsafe())
+        p.locator('form button').click();p.wait_for_selector('.plot')
+        return p
+    def click(name):a.get_by_role('button',name=name,exact=True).click()
+    def see(text):a.get_by_text(text,exact=True).first.wait_for()
+    def view(p,path='/api/kalari'):return p.request.get(origin+path).json()
+    def post(p,action):return p.request.post(origin+'/api/kalari',headers={'Origin':origin},data=dict(kind='arena',action=action))
+    def capture(label):
+        assert a.evaluate('document.documentElement.scrollWidth')==w
+        if os.getenv('CAPTURES'):a.screenshot(path=os.environ['CAPTURES']+f'/arena-{label}-{w}.png',full_page=True)
+    try:
+        for w in [360,1366]:
+            a=signup('runner'+str(w));other=signup('other'+str(w))
+            legacy=view(a,'/api/lab')['account']
+            click('Kalari');see('10:00 ET')
+            a.get_by_label('Whole shares').fill('20')
+            click('Paper buy');click('Confirm buy');see('Last buy · 20 KITE at $21.22 · 10:00 ET')
+            a.get_by_label('Replay speed').select_option('4');click('Play')
+            a.get_by_text('Replay complete',exact=True).wait_for(timeout=50000)
+            v=view(a);assert v['final']['result']['returnBasisPoints']==1496
+            saved=view(a,'/api/kalari/rounds')
+            assert saved['rounds'][0]['positions']=={'KITE':dict(units=20000)}
+            capture('offer')
+            click('Settle all · $574.80');click('Decline')
+            assert view(a)['arena']['cash']==0 and not view(a)['arena']['receipt']
+            consent='settle' if w==360 else 'cash'
+            amount=57480 if consent=='settle' else 7560
+            click('Settle all · $574.80' if consent=='settle' else 'Cash only · $75.60')
+            click('Confirm transfer');see('Open Ankathattu')
+            action=dict(kind='claim',choice=consent,run=v['run'],rev=0)
+            assert post(a,action).ok and post(other,action).status==409
+            assert post(a,dict(action,choice='cash' if consent=='settle' else 'settle')).status==409
+            a.reload();click('Kalari');click('Open Ankathattu');see('Ready for your first paper order.')
+            assert view(a)['arena']['cash']==amount
+            click('Paper buy');click('Submit paper order');see('Waiting for a later eligible print.')
+            assert view(a)['arena']['cash']==amount
+            for msg in ['Ineligible print ignored. Order pending.','Stale print ignored. Order pending.']:
+                click('Next print');see(msg)
+                assert not view(a)['arena']['positions']
+            click('Next print');see('Filled on a later eligible synthetic print.')
+            book=view(a)['arena']
+            assert book['positions']=={'KITE':1} and book['cash']==amount-book['last']['price']
+            assert book['last']['filledMs']>book['last']['submittedMs']
+            assert post(a,action).ok and view(a)['arena']==book
+            capture('fill')
+            a.goto(origin+'/#kalari');a.reload();click('Open Ankathattu');see('Filled on a later eligible synthetic print.')
+            assert view(a)['arena']==book and view(a,'/api/kalari/rounds')==saved
+            assert view(a,'/api/lab')['account']==legacy
+            assert view(other)['arena']['cash']==0 and not view(other)['arena']['positions']
+            click('Sign out');a.wait_for_url('**/login')
+            assert post(a,action).status==401
+            a.close();other.close()
+            print(w,'PASS signup, +14.96%, open shares, decline,',consent,'duplicate, pending, rejected prints, later fill, reload, archive and user isolation')
+    finally:
+        b.close();proc.terminate();proc.wait()

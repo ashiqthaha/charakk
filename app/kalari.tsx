@@ -1,3 +1,4 @@
+import {Arena,Transfer,type Book} from './arena';
 import {useEffect,useRef,useState} from 'react';
 import {CandlePlot,Change} from './candles';
 
@@ -8,6 +9,7 @@ type Round={
  result:{eligible:boolean;returnBasisPoints:number;netCents:number}|null;
 };
 type Run={
+ arena?:Book;
  tape:string;final?:Round;
  run:string;rev:number;step:number;length:number;cash:number;
  quotes:{symbol:string;name:string;cents:number|null;bars:Bar[]}[];
@@ -97,19 +99,21 @@ export default function Kalari(){
  const locked=busy||playing||!!confirm;
  const bp=v.result?.returnBasisPoints;
  const credited=v.receipt?.run===v.run?v.receipt.amount:0;
+ const book=v.arena;
+ const send=(kind:string,values={})=>request('arena',{action:{run:v.run,rev:book?.rev,kind,...values}});
  const trade=confirm==='buy'||confirm==='sell';
  function reset(){play(false);review('');edit('1');}
  return <section className="kalari" aria-label="Practice arena">
   <div className="kHead">
    <div className="kModes">
     <button aria-pressed={!arena} onClick={()=>{reset();switchMode(false)}}>Kalari Thara</button>
-    <button aria-pressed={arena} onClick={()=>{reset();switchMode(true)}}>Ankathattu · Locked</button>
+    <button aria-pressed={arena} onClick={()=>{reset();switchMode(true)}}>{book?'Ankathattu · Sample':'Ankathattu · Locked'}</button>
    </div>
    <select aria-label="Practice company" value={symbol} onChange={e=>{reset();select(e.target.value)}}>
-    {v.quotes.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol} · {x.name}{v.positions[x.symbol]?' · '+v.positions[x.symbol].units/1000+' held':''}</option>)}
+    {v.quotes.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol} · {x.name}{!arena&&v.positions[x.symbol]?' · '+v.positions[x.symbol].units/1000+' held':''}</option>)}
    </select>
   </div>
- <div className="kGrid">
+ {arena&&book?<Arena key={symbol} book={book} busy={busy} send={send} symbol={symbol} back={()=>switchMode(false)}/>:<div className={book&&finished?'kGrid fundedRound':'kGrid'}>
   <div className="instrument">
    <div className="line"><h2>{q.symbol} <small>{q.name}</small></h2><span className="sourceTag">{arena?'OFFLINE':'SYNTHETIC'}</span></div>
    {arena?<><h3>Market unavailable</h3><p>No authorized market feed is connected. Quotes and paper orders are locked. These companies are fictional.</p>
@@ -161,9 +165,10 @@ export default function Kalari(){
    <progress max="1000" value={Math.max(0,bp??0)} aria-label="Progress toward ten percent"/>
    <p>Separate $500 sample account. Earn 10% net to qualify.</p></>}
    <Rounds key={v.run+finished}/>
+   {book&&!v.receipt?<Transfer key={v.run} book={book} busy={busy} send={send} open={()=>{reset();switchMode(true)}}/>:<>
    <h3>Ankathattu · {usd(v.receipt?.amount??0)}</h3>
-   <p>{v.receipt?'Previous transfer preserved. ':''}Transfers paused while the market is locked.</p>
+   <p>{v.receipt?'Previous transfer preserved. ':''}Transfers paused while the market is locked.</p></>}
   </aside>
- </div>
+ </div>}
  </section>;
 }
