@@ -83,7 +83,7 @@ const tapes={
   [0,-12,48,110,147,68,-45,-101]
  ])
 };
-const rotation=['V2-1','V2-2','V2-3'];
+const scenarios=['V2-1','V2-2','V2-3'];
 const debrief={
  'V2-1':'Broad rally · All four rose from 10:00 ET. COVE gained the most in percentage terms.',
  'V2-2':'Sideways chop · Repeated swings left the three quoted stocks near their 10:00 ET prices. KITE led at the close.',
@@ -98,7 +98,7 @@ function market(step,tape){
     date:'Sample '+new Date(endMs-5*3600000).toISOString().slice(11,16)}))};
  });
 }
-function initial(receipt=null,tape=rotation[0]){
+function initial(receipt,tape){
  return {tape,run:randomUUID(),rev:0,step:3,cash:50000,positions:{},receipt,last:null};
 }
 function snapshot(s){
@@ -109,7 +109,7 @@ function snapshot(s){
  const result=marked?qualification({cash:s.cash+transferred,deposits:50000,debt:0,positions:s.positions},quotes):null;
  return {...s,tape,length,quotes,result};
 }
-function update(s,input){
+function update(s,input,rotation){
  const {kind,symbol,shares}=input;
  const {quotes,length,tape}=snapshot(s);
  if(kind==='restart')return initial(s.receipt,tape);
@@ -163,6 +163,8 @@ function finalMarks(v){
 }
 
 export function kalariStore(db,config={}){
+ // Allocation only. Reading, marking and retrying always use the persisted key.
+ const rotation=config.CHARAKK_KALARI_V2==='on'?scenarios:['A','B'];
  db.exec(`
   CREATE TABLE IF NOT EXISTS kalari_sample_v1(owner TEXT PRIMARY KEY REFERENCES users(id), saved TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS kalari_rounds(
@@ -195,7 +197,7 @@ export function kalariStore(db,config={}){
  function action(owner,input){
   let row=read.get(owner);
   if(!row){
-   create.run(owner,JSON.stringify(initial()));
+   create.run(owner,JSON.stringify(initial(null,rotation[0])));
    row=read.get(owner);
   }
   const state=JSON.parse(row.saved);
@@ -213,7 +215,7 @@ export function kalariStore(db,config={}){
   }
   if(state.run!==input.run||state.rev!==input.rev)return conflict;
   let next;
-  try{next=update(state,input);}catch(e){return [422,{error:e.message}];}
+  try{next=update(state,input,rotation);}catch(e){return [422,{error:e.message}];}
   if(!write.run(JSON.stringify(next),owner,row.saved).changes)return conflict;
   return [200,finish(owner,snapshot(next),false)];
  }

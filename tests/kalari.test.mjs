@@ -8,7 +8,7 @@ import {qualification} from '../lib/qualification.mjs';
 function setup(){
  const db=new DatabaseSync(':memory:');
  db.exec("CREATE TABLE users(id TEXT PRIMARY KEY); INSERT INTO users VALUES('a'),('b')");
- const api=kalariStore(db);
+ const api=kalariStore(db,{CHARAKK_KALARI_V2:'on'});
  const view=()=>api('a')[1];
  const act=(kind,extra={})=>{
   const {run,rev}=view();
@@ -242,4 +242,39 @@ test('sideways session can qualify through ordinary paper trades with no closing
  assert.deepEqual(final.positions,{});
  assert.equal(final.cash,56544);
  assert.equal(final.result.eligible,true);
+});
+
+test('allocation switch never changes current prices, retry, archive or valuation for any generation',()=>{
+ for(const [index,key] of ['A','B','V2-1','V2-2','V2-3'].entries()){
+  const {db}=setup();
+  const legacy=kalariStore(db),mix=kalariStore(db,{CHARAKK_KALARI_V2:'on'});
+  const original=index<2?legacy:mix,other=index<2?mix:legacy;
+  const read=api=>api('a')[1];
+  function send(api,kind,fields={}){
+   const {run,rev}=read(api);
+   const [status,v]=api('a',{run,rev,kind,...fields});
+   assert.equal(status,200);
+   return v;
+  }
+  for(let i=0;i<(index<2?index:index-2);i++)send(original,'new');
+  const start=read(original);
+  send(original,'buy',{symbol:'KITE',shares:1});
+  send(original,'next');
+  assert.deepEqual(read(other),read(original));
+  while(!read(other).final)send(other,'next');
+  const done=read(original);
+  assert.equal(done.final.tape,key);
+  assert.deepEqual(read(other),done);
+  for(const api of [other,original]){
+   const retry=send(api,'restart');
+   assert.deepEqual(retry.quotes,start.quotes);
+   assert.equal(retry.cash,50000);
+   while(!read(api).final)send(api,'next');
+   assert.deepEqual(read(api).quotes,done.quotes);
+  }
+  assert.deepEqual(other.rounds('a').rounds.at(-1),done.final);
+  const next=send(legacy,'new');
+  assert.equal(next.tape,key==='A'?'B':'A');
+  assert.equal(kalariStore(db,{CHARAKK_KALARI_V2:'true'})('b')[1].tape,'A');
+ }
 });

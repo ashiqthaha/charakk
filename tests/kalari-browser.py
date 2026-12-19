@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         global proc,origin
         if proc:proc.terminate();proc.wait()
         env=dict(PATH=os.environ['PATH'],CHARAKK_DB=tmp+'/practice.sqlite',PORT='0',
-                 CHARAKK_SIGNUPS='open',CHARAKK_MARKET_ENABLED='false')
+                 CHARAKK_SIGNUPS='open',CHARAKK_KALARI_V2='on',CHARAKK_MARKET_ENABLED='false')
         proc=subprocess.Popen(['node','vm/server.mjs'],env=env,cwd=os.getenv('DESK_STAGE'),stdout=subprocess.PIPE)
         origin='http://127.0.0.1:'+proc.stdout.readline().decode().split()[-1]
     def get(p,path='/api/kalari'):

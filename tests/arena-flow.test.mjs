@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {kalariStore} from '../vm/kalari.mjs';
-const enabled={CHARAKK_SYNTHETIC_ARENA:'paper'};
+const enabled={CHARAKK_KALARI_V2:'on',CHARAKK_SYNTHETIC_ARENA:'paper'};
 function setup(){
  const db=new DatabaseSync(':memory:');
  db.exec("PRAGMA foreign_keys=ON; CREATE TABLE users(id TEXT PRIMARY KEY); INSERT INTO users VALUES('a'),('b')");

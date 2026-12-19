@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright
 
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     env=dict(PATH=os.environ['PATH'],CHARAKK_DB=tmp+'/sample.sqlite',PORT='0',
-             CHARAKK_SIGNUPS='open',CHARAKK_MARKET_ENABLED='false',CHARAKK_SYNTHETIC_ARENA='paper')
+             CHARAKK_SIGNUPS='open',CHARAKK_KALARI_V2='on',CHARAKK_MARKET_ENABLED='false',CHARAKK_SYNTHETIC_ARENA='paper')
     proc=subprocess.Popen(['node','vm/server.mjs'],cwd=os.getenv('DESK_STAGE'),env=env,stdout=subprocess.PIPE)
     origin='http://127.0.0.1:'+proc.stdout.readline().decode().split()[-1]
     b=pw.chromium.launch(executable_path='/usr/bin/chromium')
