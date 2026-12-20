@@ -78,9 +78,13 @@ function ResetWarning({retry,cancel,transfer,proceed}:{
  </dialog>;
 }
 
-export default function Kalari(){
+const arenaKey='charakk.kalari-account.v1';
+function rememberedArena(){try{return typeof window!=='undefined'&&localStorage.getItem(arenaKey)==='arena';}catch{return false;}}
+export default function Kalari({portfolio=false}:{portfolio?:boolean}){
  const [v,set]=useState<Run|null>(null),[error,fail]=useState(''),[busy,wait]=useState(false);
- const [symbol,select]=useState('KITE'),[arena,switchMode]=useState(false);
+ const [symbol,select]=useState('KITE'),[wantArena,setArena]=useState(rememberedArena);
+ function switchMode(arena:boolean){setArena(arena);try{localStorage.setItem(arenaKey,arena?'arena':'kalari');}catch{}}
+ const arena=wantArena&&!!v?.arena?.receipt;
  const [playing,play]=useState(false),[speed,rate]=useState(1);
  const [qty,edit]=useState('1');
  const [confirm,review]=useState(''),pending=useRef(false);
@@ -105,11 +109,12 @@ export default function Kalari(){
   document.addEventListener('visibilitychange',stop);
   return ()=>document.removeEventListener('visibilitychange',stop);
  },[]);
+ useEffect(()=>{if(portfolio){play(false);review('');}},[portfolio]);
  useEffect(()=>{
-  if(!playing||busy||!v||arena)return;
+  if(portfolio||!playing||busy||!v||arena)return;
   const timer=setTimeout(()=>request('next'),2000/speed);
   return ()=>clearTimeout(timer);
- },[playing,busy,v,speed,arena]);
+ },[portfolio,playing,busy,v,speed,arena]);
  if(!v)return error?<div role="alert">{error} <button onClick={()=>request()}>Reload Kalari</button></div>:<p>Loading replay…</p>;
  const q=v.quotes.find(item=>item.symbol===symbol)!;
  const bars=q.bars.map(b=>({...b,open:b.open/100,high:b.high/100,low:b.low/100,close:b.close/100}));
@@ -139,16 +144,30 @@ export default function Kalari(){
   <div className="kHead">
    <div className="kModes">
     <button aria-pressed={!arena} onClick={()=>{reset();switchMode(false)}}>Kalari Thara</button>
-    <button disabled={busy||(!ready&&!funded)} aria-pressed={arena}
-     onClick={()=>{if(ready)return showOffer();reset();switchMode(true)}}>
+    <button disabled={busy||(!funded&&(!ready||portfolio))} aria-pressed={arena}
+     onClick={()=>{if(ready){if(!portfolio)showOffer();return;}reset();switchMode(true)}}>
      {funded?'Ankathattu · Funded':ready?'Ankathattu · Transfer ready':disabled?'Ankathattu · Off':'Ankathattu · Locked'}
     </button>
    </div>
-   <select aria-label="Practice company" value={symbol} onChange={e=>{reset();select(e.target.value)}}>
+   {!portfolio&&<select aria-label="Practice company" value={symbol} onChange={e=>{reset();select(e.target.value)}}>
     {v.quotes.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol} · {x.name}{!arena&&v.positions[x.symbol]?' · '+v.positions[x.symbol].units/1000+' held':''}</option>)}
-   </select>
+   </select>}
   </div>
- {arena&&book?<Arena key={symbol} book={book} busy={busy} send={send} symbol={symbol} back={()=>switchMode(false)}/>:<div className={book&&finished?'kGrid fundedRound':'kGrid'}>
+ {portfolio?<section className="instrument" aria-label="Mode-specific portfolio">
+  <div className="line"><h2>{arena?'Ankathattu':'Kalari Thara'} portfolio</h2><span className="sourceTag">PAPER ONLY</span></div>
+  <p>Settled cash <strong>{usd(arena&&book?book.cash:v.cash)}</strong></p>
+  <h3>Positions</h3>
+  {arena&&book?(Object.keys(book.positions).length?<ul>{Object.entries(book.positions).map(([symbol,shares])=><li key={symbol}>{symbol} · {shares} {shares===1?'share':'shares'}</li>)}</ul>:<p>No open positions.</p>):
+   Object.keys(v.positions).length?<ul>{Object.entries(v.positions).map(([symbol,{units}])=><li key={symbol}>{symbol} · {units/1000} {units===1000?'share':'shares'}</li>)}</ul>:<p>No open positions.</p>}
+  {arena&&book?<><h3>Arena activity</h3>{book.order&&<p>Pending {book.order.side} · {book.order.shares} {book.order.symbol}</p>}
+   {book.last?<p>Last fill · {book.last.side} {book.last.shares} {book.last.symbol} at {usd(book.last.price)}</p>:<p>No fills yet.</p>}</>:<>
+   <h3>Kalari progress</h3><p>{finished?'Round complete':v.step+' of '+v.length+' intervals'} · {bp===undefined?'Return unavailable':(bp/100).toFixed(2)+'% net return'}</p>
+   <progress max="1000" value={Math.max(0,bp??0)} aria-label="Progress toward ten percent"/>
+   {v.last&&<p>Last order · {v.last.kind} {v.last.shares} {v.last.symbol} at {usd(v.last.price)}</p>}
+   <Rounds key={v.run+finished}/></>}
+  <h3>Arena unlock</h3>
+  <p>{funded?'Ankathattu funded. Its paper balance is separate.':ready?'Transfer ready. Review the offer in Markets to fund Ankathattu.':disabled?'Ankathattu is off. Transfers and orders are unavailable.':'Locked. Finish a Kalari round with at least 10% net return to qualify.'}</p>
+ </section>:arena&&book?<Arena key={symbol} book={book} busy={busy} send={send} symbol={symbol} back={()=>switchMode(false)}/>:<div className={book&&finished?'kGrid fundedRound':'kGrid'}>
   <div className="instrument">
    <div className="line"><h2>{q.symbol} <small>{q.name}</small></h2><span className="sourceTag">SYNTHETIC</span></div>
     <div className="last"><strong>{q.cents?usd(q.cents):'No quote'}</strong>

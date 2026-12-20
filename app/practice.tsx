@@ -12,6 +12,18 @@ import Candles,{Change} from './candles';
 import Academy from './academy';
 import Profiles from './profiles';
 import MissionRoom from './mission';
+type TradingDesk='kalari'|'desk';
+type MarketTab=TradingDesk|'import'|'live'|'us';
+type Tab=MarketTab|'mission'|'history'|'academy'|'learn'|'profile';
+const tradingKey='charakk.trading-desk.v1';
+const quoteModeKey='charakk.simulator-mode.v1';
+function stored(key:string){try{return typeof window==='undefined'?null:window.localStorage.getItem(key);}catch{return null;}}
+function store(key:string,value:string){try{window.localStorage.setItem(key,value);}catch{}}
+function startingDesk(local:boolean):TradingDesk{
+ if(!local)return 'desk';
+ if(typeof window!=='undefined'&&window.location.hash==='#kalari')return 'kalari';
+ return stored(tradingKey)==='desk'?'desk':'kalari';
+}
 type View={account:Account;mode:Mode;quotes:Quote[];status:string;today:string};
 const usd=(value:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(value/100);
 function Spark({values}:{values:number[]}){
@@ -27,7 +39,20 @@ const lessons=[
  ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
 ];
 export default function Lab({signed,signIn,local=false,iex=false,history=false}:{history?:boolean;iex?:boolean;signed:boolean;signIn:string;local?:boolean}){
- const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<'kalari'|'mission'|'us'|'live'|'import'|'desk'|'history'|'academy'|'learn'|'profile'>(()=>local&&typeof window!=='undefined'&&window.location.hash==='#kalari'?'kalari':'desk'),[view,setView]=useState<View|null>(null);
+ const [mode,setMode]=useState<Mode>(()=>stored(quoteModeKey)==='daily'?'daily':'replay');
+ const [trading,setTrading]=useState<TradingDesk>(()=>startingDesk(local));
+ const [marketTab,setMarketTab]=useState<MarketTab>(()=>startingDesk(local));
+ const [tab,setTab]=useState<Tab>(()=>startingDesk(local)),[view,setView]=useState<View|null>(null);
+ function selectTrading(next:TradingDesk){
+  setTrading(next);setMarketTab(next);if(local)store(tradingKey,next);
+  if(typeof window!=='undefined'&&window.location.hash==='#kalari'&&next==='desk')window.history.replaceState(null,'',window.location.pathname+window.location.search);
+ }
+ function openMarket(next:MarketTab){
+  setTab(next);setMarketTab(next);
+  if(next==='kalari'||next==='desk')selectTrading(next);
+ }
+ useEffect(()=>{if(signed&&local)store(quoteModeKey,mode);},[signed,local,mode]);
+ const kalariPortfolio=local&&tab==='history'&&trading==='kalari';
  const desk=tab==='kalari'||tab==='desk'||tab==='import'||tab==='live'||tab==='us';
  const [more,setMore]=useState(false);
  const [ticker,setTicker]=useState(''),[notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,reload]=useState(0);
@@ -63,24 +88,28 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false}:
   {signed&&local&&<form className="exitDesk" method="post" action="/logout"><button>Sign out</button></form>}
   {!signed?<section className="panel signin"><h2>Open a practice account</h2><p>Start with $500 in virtual cash. Sign in to keep your trades and balances across devices.</p><a href={signIn} target="_top" className="primary">{local?'Open account or sign in':'Sign in with ChatGPT'}</a></section>:<>
    <nav className="deskNav" aria-label="Sections">
-    <button aria-pressed={desk} onClick={()=>{setTab('desk');setMore(false)}}>Markets</button>
+    <button aria-pressed={desk} onClick={()=>{openMarket(marketTab);setMore(false)}}>Markets</button>
     <button aria-pressed={tab==='history'} onClick={()=>{setTab('history');setMore(false)}}>Portfolio</button>
     <button aria-pressed={tab==='mission'} onClick={()=>{setTab('mission');setMore(false)}}>Mission</button>
     <button aria-expanded={more} onClick={()=>setMore(!more)}>More {more?'−':'+'}</button>
     {more&&<div className="extras">{([['academy','Academy'],['profile','Profile'],['learn','Learn']] as const).map(([k,label])=><button key={k} onClick={()=>{setTab(k);setMore(false)}}>{label}</button>)}</div>}
    </nav>
    {desk&&<div className="sourceBar" role="group" aria-label="Chart source">
-    <button disabled={busy} aria-pressed={tab==='desk'} onClick={()=>setTab('desk')}>{mode==='replay'?'Simulator':'Daily closes'}</button>
-    {local&&<button disabled={busy} aria-pressed={tab==='kalari'} onClick={()=>setTab('kalari')}>Kalari</button>}
-    {history&&<button disabled={busy} aria-pressed={tab==='us'} onClick={()=>setTab('us')}>US history</button>}
-    <button disabled={busy} aria-pressed={tab==='import'} onClick={()=>setTab('import')}>CSV replay</button>
-    <button disabled={!iex||busy} aria-pressed={tab==='live'} onClick={()=>setTab('live')}>{iex?'Live market':'Live market · Off'}</button>
+    <button disabled={busy} aria-pressed={tab==='desk'} onClick={()=>openMarket('desk')}>{mode==='replay'?'Simulator':'Daily closes'}</button>
+    {local&&<button disabled={busy} aria-pressed={tab==='kalari'} onClick={()=>openMarket('kalari')}>Kalari</button>}
+    {history&&<button disabled={busy} aria-pressed={tab==='us'} onClick={()=>openMarket('us')}>US history</button>}
+    <button disabled={busy} aria-pressed={tab==='import'} onClick={()=>openMarket('import')}>CSV replay</button>
+    <button disabled={!iex||busy} aria-pressed={tab==='live'} onClick={()=>openMarket('live')}>{iex?'Live market':'Live market · Off'}</button>
    </div>}
-   {local&&tab==='kalari'&&<Kalari/>}
+   {local&&tab==='history'&&<div className="sourceBar" role="group" aria-label="Portfolio account">
+    <button aria-pressed={trading==='kalari'} disabled={busy} onClick={()=>selectTrading('kalari')}>Kalari / Arena</button>
+    <button aria-pressed={trading==='desk'} disabled={busy} onClick={()=>selectTrading('desk')}>Simulator / Daily closes</button>
+   </div>}
+   {local&&(tab==='kalari'||kalariPortfolio)&&<Kalari portfolio={kalariPortfolio}/>}
    {tab==='import'&&<Imported/>}
    {history&&tab==='us'&&<HistoryChart/>}
    {iex&&tab==='live'&&<Live/>}
-   {(tab==='desk'||tab==='history')&&<>
+   {(tab==='desk'||tab==='history'&&!kalariPortfolio)&&<>
     {error&&<p className={error?'alert error':'alert'} role={error?'alert':'status'}>{error||notice}</p>}
    </>}
    {tab==='desk'&&(q&&a?<div className="terminal">
@@ -113,10 +142,10 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false}:
      })}
     </section>
    </div>:<div className="emptyChart">{active?.quotes.length===0?<><p>Daily prices unavailable. Orders are disabled.</p><button onClick={()=>setMode('replay')}>Return to simulator</button></>:error?<button onClick={()=>reload(n=>n+1)}>Retry</button>:'Loading prices…'}</div>)}
-   {tab==='mission'&&<MissionRoom onDesk={()=>setTab('desk')}/>}
-   {tab==='history'&&<>
+   {tab==='mission'&&<MissionRoom onDesk={()=>openMarket(marketTab)}/>}
+   {tab==='history'&&!kalariPortfolio&&<>
     <details className="accountSummary" key={tab} open={tab==='history'}>
-     <summary>{mode==='replay'?'Replay':'Daily closes'} · Cash {a?usd(a.cash):'…'} · Account</summary>
+     <summary>{mode==='replay'?'Simulator':'Daily closes'} · Cash {a?usd(a.cash):'…'} · Account</summary>
      <div className="mode" aria-label="Practice mode"><button disabled={busy} data-on={mode==='replay'} onClick={()=>setMode('replay')}>Market replay</button><button disabled={busy} data-on={mode==='daily'} onClick={()=>setMode('daily')}>Daily closes</button><button disabled={busy} onClick={()=>reload(n=>n+1)}>Refresh</button></div>
      <div className="status"><span>{active?.status??'Loading practice account…'}</span></div>
    <div className="metrics">
@@ -136,7 +165,7 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false}:
      <details className="bank"><summary>Virtual bank · {a?usd(a.debt):'—'} debt</summary><p className="quiet">No real deposits, loans, or payments.</p><button className="full" disabled={busy||!a||a.lastDeposit===(mode==='daily'?active?.today:q?.date)} onClick={()=>act('deposit')}>Add virtual $50</button>{mode==='replay'&&<><div className="estimate">Practice debt <strong>{a?usd(a.debt):'—'}</strong></div><div className="loan"><button disabled={busy||!a||a.debt>0} onClick={()=>act('borrow')}>Borrow virtual $100</button><button disabled={busy||!a||!a.debt||!a.cash} onClick={()=>act('repay')}>Repay</button></div><small className="quiet loanNote">0.2% interest per advanced session.</small></>}</details>
    </div>
    <section className="panel"><h2>Practice activity</h2><p className="quiet">Contributions, simulated orders and bank activity are recorded separately.</p>{a?.log.length?<div className="tableWrap"><table><thead><tr><th>When</th><th>Event</th><th>Cash change</th><th>Cash balance</th></tr></thead><tbody>{a.log.map(x=><tr key={x.id}><td>{x.date}</td><td>{x.label}</td><td>{usd(x.amount)}</td><td>{usd(x.balance)}</td></tr>)}</tbody></table></div>:<p className="quiet">No activity yet. Your account starts with $500 in practice cash.</p>}</section></div></>}
-   {tab==='academy'&&<Academy onDesk={()=>setTab('desk')}/>}
+   {tab==='academy'&&<Academy onDesk={()=>openMarket(marketTab)}/>}
    {tab==='profile'&&<Profiles/>}
    {tab==='learn'&&<section className="lessonGrid">{lessons.map(([n,title,body])=><article className="panel" key={n}><p className="eyebrow">{n}</p><h2>{title}</h2><p className="quiet">{body}</p></article>)}</section>}
   </>}
