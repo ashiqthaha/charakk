@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync,rmSync,symlinkSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {historyChart} from '../vm/history-chart.mjs';
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const M=60_000,D=86_400_000,start=Date.UTC(2026,11,17,15),close=start+30*M,now=close+D;
+function setup(t,override={}){
+ const dir=mkdtempSync(join(tmpdir(),'charakk-chart-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const sessions=[];
+ for(const [symbol,n] of [['TEST',10],['DEMO',100]]){
+  const row={issuerId:'fictional.'+symbol,symbol,exchange:'XTEST',currency:'USD',openMs:start,closeMs:close,availableMs:now};
+  const bytes=Buffer.from(JSON.stringify({version:1,sourceId:'test.synthetic',...row,bars:Array.from({length:10},(_,i)=>({startMs:start+i*M,open:n+i,high:n+i+1,low:n+i-1,close:n+i+.5,volume:2})),verifiedEmptyMinutes:Array.from({length:10},(_,i)=>start+(i+10)*M)}));
+  const sha256=hash(bytes);writeFileSync(join(dir,sha256+'.json'),bytes);sessions.push({...row,sha256});
+ }
+ const manifest={version:1,sourceId:'test.synthetic',sourceLabel:'Synthetic fixture only',attribution:'Fixture only; never a market source',minDelayMs:D,sessions,...override};
+ const bytes=Buffer.from(JSON.stringify(manifest));writeFileSync(join(dir,'manifest.json'),bytes);
+ const cfg={CHARAKK_HISTORICAL_CHART:'on',CHARAKK_HISTORICAL_DISPLAY_APPROVED:'yes',CHARAKK_HISTORICAL_MANIFEST_SHA256:hash(bytes),CHARAKK_HISTORICAL_SOURCE:'test.synthetic',CHARAKK_HISTORICAL_DIR:dir};
+ return {dir,cfg,sessions,manifest};
+}
+test('off by default; explicitly approved and pinned manifest only',t=>{
+ const {cfg}=setup(t);assert.equal(historyChart({}),null);
+ for(const change of [{CHARAKK_HISTORICAL_DISPLAY_APPROVED:'no'},{CHARAKK_HISTORICAL_MANIFEST_SHA256:'0'.repeat(64)},{CHARAKK_HISTORICAL_SOURCE:'other'}])
+  assert.throws(()=>historyChart({...cfg,...change},()=>now));
+});
+test('public catalog exposes no future prices; exact read-only replay preserves gaps',t=>{
+ const {cfg,sessions}=setup(t);const c=historyChart(cfg,()=>now);
+ assert.deepEqual(c.symbols().symbols,[{symbol:'DEMO',count:1},{symbol:'TEST',count:1}]);
+ assert.equal(JSON.stringify(c.sessions('TEST')).includes('"open":'),false);
+ const sha=sessions[0].sha256;
+ assert.deepEqual(c.view(sha,0).windows,[]);
+ assert.equal(c.view(sha,1).windows[0].candle.close,19.5);
+ assert.equal(c.view(sha,1).windows.length,1);
+ assert.deepEqual(c.view(sha,3).windows.map(w=>w.coverage),['traded','no-trades','unknown']);
+ for(const n of [-1,4,1.5,'1'])assert.throws(()=>c.view(sha,n));
+ assert.throws(()=>c.view('../manifest',1));
+});
+test('tamper, source substitution, symlink, future session, shorter delay fail closed',t=>{
+ const {cfg,dir,sessions}=setup(t);const c=historyChart(cfg,()=>now);
+ const file=join(dir,sessions[0].sha256+'.json'),other=join(dir,sessions[1].sha256+'.json');
+ writeFileSync(file,'{}');assert.throws(()=>c.view(sessions[0].sha256,1));
+ rmSync(file);symlinkSync(other,file);assert.throws(()=>c.view(sessions[0].sha256,1));
+ assert.throws(()=>historyChart(cfg,()=>now-1));
+ const short=setup(t,{minDelayMs:M});assert.throws(()=>historyChart(short.cfg,()=>now));
+});
+test('refuses duplicate identities and misleading symbol reuse',t=>{
+ const {manifest}=setup(t);
+ const dup=setup(t,{sessions:[manifest.sessions[0],manifest.sessions[0]]});
+ assert.throws(()=>historyChart(dup.cfg,()=>now));
+ const conflict=setup(t,{sessions:[manifest.sessions[0],{...manifest.sessions[1],symbol:'TEST'}]});
+ assert.throws(()=>historyChart(conflict.cfg,()=>now));
+});

@@ -328,3 +328,7 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
 .arenaDesk .utcNote strong{display:block;color:#77470e;margin-top:3px}
 .arenaDesk .ranges button:last-child{color:var(--accent)}
 .arenaDesk .ranges button:last-child:disabled{color:var(--muted)}
+
+.historyReferencePlot{width:100%;max-height:320px;display:block;background:white;border:1px solid var(--line);border-radius:.5rem;margin:.65rem 0}
+.historyView select{max-width:100%;min-height:44px;color:inherit;background:white;border:1px solid var(--line);border-radius:.5rem;padding:.45rem}
+.practice>.historicalReference{grid-row:auto;grid-column:1/-1;width:100%;max-width:980px;margin:0 auto}

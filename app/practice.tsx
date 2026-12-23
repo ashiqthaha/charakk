@@ -4,6 +4,7 @@ import type {Account,Quote,Mode,Action} from '../lib/lab';
 import Kalari from './kalari';
 import Imported from './imported';
 import HistoryChart from './history';
+import HistoricalReference from './historical-reference';
 import Live from './live';
 import Positions,{Level} from './positions';
 import Ticket from './ticket';
@@ -13,7 +14,7 @@ import Academy from './academy';
 import Profiles from './profiles';
 import MissionRoom from './mission';
 type TradingDesk='kalari'|'desk';
-type MarketTab=TradingDesk|'import'|'live'|'us';
+type MarketTab=TradingDesk|'import'|'live'|'us'|'reference';
 type Tab=MarketTab|'mission'|'history'|'academy'|'learn'|'profile';
 const tradingKey='charakk.trading-desk.v1';
 const quoteModeKey='charakk.simulator-mode.v1';
@@ -38,7 +39,7 @@ const lessons=[
  ['03','See what borrowing costs','The virtual bank charges 0.2% of the remaining loan each replay session, rounded up to a cent. Debt lowers your equity even if positions rise. No borrowing in Daily closes.'],
  ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
 ];
-export default function Lab({signed,signIn,local=false,iex=false,history=false}:{history?:boolean;iex?:boolean;signed:boolean;signIn:string;local?:boolean}){
+export default function Lab({signed,signIn,local=false,iex=false,history=false,historicalChart=false}:{historicalChart?:boolean;history?:boolean;iex?:boolean;signed:boolean;signIn:string;local?:boolean}){
  const [mode,setMode]=useState<Mode>(()=>stored(quoteModeKey)==='daily'?'daily':'replay');
  const [trading,setTrading]=useState<TradingDesk>(()=>startingDesk(local));
  const [marketTab,setMarketTab]=useState<MarketTab>(()=>startingDesk(local));
@@ -53,7 +54,7 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false}:
  }
  useEffect(()=>{if(signed&&local)store(quoteModeKey,mode);},[signed,local,mode]);
  const kalariPortfolio=local&&tab==='history'&&trading==='kalari';
- const desk=tab==='kalari'||tab==='desk'||tab==='import'||tab==='live'||tab==='us';
+ const desk=tab==='kalari'||tab==='desk'||tab==='import'||tab==='live'||tab==='us'||tab==='reference';
  const [more,setMore]=useState(false);
  const [ticker,setTicker]=useState(''),[notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,reload]=useState(0);
  const pending=useRef(false);
@@ -97,6 +98,7 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false}:
    {desk&&<div className="sourceBar" role="group" aria-label="Chart source">
     <button disabled={busy} aria-pressed={tab==='desk'} onClick={()=>openMarket('desk')}>{mode==='replay'?'Simulator':'Daily closes'}</button>
     {local&&<button disabled={busy} aria-pressed={tab==='kalari'} onClick={()=>openMarket('kalari')}>Kalari</button>}
+    {historicalChart&&<button aria-pressed={tab==='reference'} onClick={()=>openMarket('reference')}>Historical practice</button>}
     {history&&<button disabled={busy} aria-pressed={tab==='us'} onClick={()=>openMarket('us')}>US history</button>}
     <button disabled={busy} aria-pressed={tab==='import'} onClick={()=>openMarket('import')}>CSV replay</button>
     <button disabled={!iex||busy} aria-pressed={tab==='live'} onClick={()=>openMarket('live')}>{iex?'Live market':'Live market · Off'}</button>
@@ -108,6 +110,7 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false}:
    {local&&(tab==='kalari'||kalariPortfolio)&&<Kalari portfolio={kalariPortfolio}/>}
    {tab==='import'&&<Imported/>}
    {history&&tab==='us'&&<HistoryChart/>}
+   {historicalChart&&tab==='reference'&&<HistoricalReference/>}
    {iex&&tab==='live'&&<Live/>}
    {(tab==='desk'||tab==='history'&&!kalariPortfolio)&&<>
     {error&&<p className={error?'alert error':'alert'} role={error?'alert':'status'}>{error||notice}</p>}

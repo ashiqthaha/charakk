@@ -1,5 +1,6 @@
 import {kalariStore} from './dist/kalari.mjs';
 import {nativeAuth,googleAuth} from './dist/native.mjs';
+import {historyChart} from './history-chart.mjs';
 import {ownerAccess} from './dist/access.mjs';
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
@@ -89,6 +90,7 @@ if(config.CHARAKK_HISTORY_OWNER!==undefined){
  historyOwner=pin.userId;
 }
 const history=ownerOnly||historyOwner?privateHistory():null;
+const historicalChart=historyChart(config);
 const allow=config.CHARAKK_SIGNUPS==='open';
 const countLoginViews=allow&&!native&&!access&&config.CHARAKK_RYBBIT==='login';
 const enrollment=secure&&config.CHARAKK_SIGNUPS==='closed';
@@ -218,6 +220,21 @@ const server=createServer(async(req,res)=>{
    }
   }
   const canReadHistory=history&&session&&(ownerOnly||session.owner===historyOwner);
+  if(pathname==='/api/history-reference'){
+   if(!session)return response(res,401,{error:'Sign in first.'});
+   if(!historicalChart)return response(res,404,{error:'Historical reference is not enabled.'});
+   if(method!=='GET')return response(res,405,{error:'Read only.'});
+   if(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')return response(res,403,{error:'Same-origin requests only.'});
+   const query=new URL(req.url,origin).searchParams;
+   try{
+    const keys=[...query.keys()];
+    if(!keys.length)return response(res,200,historicalChart.symbols());
+    if(keys.length===1&&keys[0]==='symbol')return response(res,200,historicalChart.sessions(query.get('symbol')));
+    if(keys.length===2&&keys.includes('sha')&&keys.includes('steps')&&/^(0|[1-9][0-9]{0,2})$/.test(query.get('steps')??''))
+     return response(res,200,historicalChart.view(query.get('sha'),Number(query.get('steps'))));
+    return response(res,400,{error:'Invalid historical selection.'});
+   }catch{return response(res,503,{error:'Historical reference unavailable.'});}
+  }
   if(pathname==='/api/iex'||pathname==='/api/history'){
    const read=pathname==='/api/iex'?iex:canReadHistory&&history;
    if(!read||!session)return response(res,403,{error:'Private feed disabled.'});
@@ -236,7 +253,7 @@ const server=createServer(async(req,res)=>{
 
   if(method==='GET'&&pathname==='/'){
    if(!session)return move(res,'/login');
-   return html(res,'<div id="root" data-signed="1"'+(canReadHistory?' data-history="1"':'')+(iex?' data-iex="1"':'')+'></div><script defer src="/assets/client.js"></script>');
+   return html(res,'<div id="root" data-signed="1"'+(canReadHistory?' data-history="1"':'')+(historicalChart?' data-historical-chart="1"':'')+(iex?' data-iex="1"':'')+'></div><script defer src="/assets/client.js"></script>');
   }
   if(method==='GET'&&pathname==='/leaderboard'){
    return html(res,'<div id="root" data-view="leaderboard"></div><script defer src="/assets/client.js"></script>');
