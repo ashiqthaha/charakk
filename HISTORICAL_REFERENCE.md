@@ -250,3 +250,14 @@ verified interval does not regrade it. The UI verifies session identity, interva
 count, boundaries, and data coverage before showing any candles. Mismatched or
 future windows are refused even if a response says it is historical. The account,
 paper positions and archive are unchanged.
+
+## Blind pattern drill
+Choose a random instrument and past session from the already available
+archive without showing its ticker or date on the practice screen. The same
+verified ten-minute replay, explicit gap handling and prediction scoring
+remain in force. Reveal the identity when ready; exporting a recap requires
+that explicit reveal. This is a UI learning aid, not concealment from browser
+developer tools, and does not hide the actual plotted prices. Starting a new
+drill or returning to manual selection clears the current score and note;
+download a recap before switching if desired. No new market source, account
+write, trade or order is added.

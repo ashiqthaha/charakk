@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,validHistoricalResponse} from '../lib/history-practice.mjs';
-import {searchHistoricalSymbols,randomHistoricalSession} from '../lib/history-selection.mjs';
+import {searchHistoricalSymbols,randomHistoricalSession,randomHistoricalInstrument,validBlindSessionList} from '../lib/history-selection.mjs';
 import {historicalClock,historicalWindow} from '../lib/history-clock.mjs';
 type Direction='up'|'down'|'flat';
 type Score={step:number;guess:Direction;actual?:Direction;outcome:'correct'|'incorrect'|'unscored'};
@@ -41,7 +41,9 @@ function Plot({windows,zone}:{windows:Window[];zone:ClockZone}){
  </g>;})}
  </svg>;
 }
-function Replay({session,source,zone,setZone}:{session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void}){
+function Replay({session,source,zone,setZone,blind=false}:{session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;blind?:boolean}){
+ const [identityRevealed,setIdentityRevealed]=useState(false);
+ const concealed=blind&&!identityRevealed;
  const [steps,setSteps]=useState(0),[retry,setRetry]=useState(0);
  const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
  const [guess,setGuess]=useState<Direction|null>(null),[scores,setScores]=useState<Score[]>([]);
@@ -100,6 +102,7 @@ function Replay({session,source,zone,setZone}:{session:Session;source:Source;zon
  const reviewed=reviewPredictions(scores,verified.current,mistakesOnly) as Score[];
  const recap=predictionRecap(scores,verified.current);
  function downloadRecap(){
+  if(concealed)return;
   const text=predictionRecapText({symbol:session.symbol,date:date(session.openMs),source:source.sourceLabel+(source.sourceId==='hf-iex-raw'?' | Data provided for free by IEX. Terms: https://www.iex.io/legal/hist-data-terms; HF Data Library: https://hfdatalibrary.com/pages/terms':''),scores,verifiedStep:verified.current,note:reflection});
   if(!text)return;
   const href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');
@@ -108,7 +111,10 @@ function Replay({session,source,zone,setZone}:{session:Session;source:Source;zon
  }
 
  return <>
-  <p>{date(session.openMs)} · {session.exchange} · USD</p>
+  {concealed?<div className="sourceBar" role="group" aria-label="Blind session identity">
+   <p>Instrument and date hidden · USD</p>
+   <button type="button" onClick={()=>setIdentityRevealed(true)}>Reveal instrument and date</button>
+  </div>:<p>{blind?session.symbol+' · ':''}{date(session.openMs)} · {session.exchange} · USD</p>}
   <div className="sourceBar" role="group" aria-label="Historical clock">
    <label htmlFor="reference-time-zone">Chart clock</label>
    <select id="reference-time-zone" value={zone} onChange={event=>setZone(event.target.value as ClockZone)}>
@@ -147,7 +153,8 @@ function Replay({session,source,zone,setZone}:{session:Session;source:Source;zon
     <label htmlFor="practice-reflection">What did you notice? (optional)</label>
     <textarea id="practice-reflection" maxLength={1000} rows={3} value={reflection} onChange={event=>setReflection(event.target.value)} placeholder="What pattern did you expect, and what surprised you?"/>
     <p className="quiet">This reflection stays in this run until you download it. Do not include personal or brokerage details. The download contains only counts and your note, not market prices.</p>
-    <button type="button" disabled={playing||!!guess||!v||!!pending.current} onClick={downloadRecap}>Download practice recap</button>
+    {concealed&&<p className="quiet">Reveal the instrument and date before exporting this recap.</p>}
+    <button type="button" disabled={concealed||playing||!!guess||!v||!!pending.current} onClick={downloadRecap}>Download practice recap</button>
    </details>}
    {scores.length>0&&<details className="predictionReview">
     <summary>Review predictions ({scores.length})</summary>
@@ -185,6 +192,25 @@ function Dates({symbol,zone,setZone}:{symbol:string;zone:ClockZone;setZone:(zone
  <p className="quiet">Random session starts a fresh drill; your account and prior paper positions are unchanged.</p>
  <Replay key={session.sha256} session={session} source={r.value} zone={zone} setZone={setZone}/></>;
 }
+// A blind drill selects from metadata only. Identity is hidden in the interface,
+// not a claim of secrecy from browser developer tools. No tape interval is
+// prefetched; Replay remains the sole consumer of the verified step endpoint.
+function BlindDates({symbol,zone,setZone}:{symbol:string;zone:ClockZone;setZone:(zone:ClockZone)=>void}){
+ const [selected,setSelected]=useState(''),[retry,setRetry]=useState(0);
+ const r=useRequest<Source&{sessions:Session[]}>('?symbol='+encodeURIComponent(symbol),retry);
+ const valid=r?.value&&validBlindSessionList(r.value.sessions,symbol);
+ useEffect(()=>{
+  if(!selected&&valid&&r?.value?.sessions?.length){
+   const next=randomHistoricalSession(r.value.sessions,'');
+   if(next)setSelected(next);
+  }
+ },[r,selected,valid]);
+ if(r?.error||(r?.value&&!valid))return <div role="alert"><p>Could not load the blind session.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry blind session</button></div>;
+ if(!r?.value||(!selected&&r.value.sessions.length))return <p role="status">Choosing a historical session…</p>;
+ const session=r.value.sessions.find(row=>row.sha256===selected);
+ if(!session)return <p>No sessions available. Start another blind drill.</p>;
+ return <Replay key={session.sha256} session={session} source={r.value} zone={zone} setZone={setZone} blind/>;
+}
 function Attribution({source}:{source:Source}){
  const label='IEX Historical Data Terms of Use',url='https://www.iex.io/legal/hist-data-terms';
  const at=source.attribution.indexOf(label);
@@ -194,20 +220,33 @@ function Attribution({source}:{source:Source}){
 }
 export default function HistoricalReference(){
  const [symbol,select]=useState(''),[search,setSearch]=useState(''),[zone,setZone]=useState<ClockZone>('ET'),[retry,setRetry]=useState(0);
+ const [blind,setBlind]=useState<{symbol:string;run:number}|null>(null);
  const r=useRequest<Catalog>('',retry);
  const selected=r?.value?.symbols.find(s=>s.symbol===symbol)?.symbol??r?.value?.symbols[0]?.symbol;
  const filtered=searchHistoricalSymbols(r?.value?.symbols??[],search,selected);
+ function startBlind(){
+  const chosen=randomHistoricalInstrument(r?.value?.symbols??[],blind?.symbol??selected);
+  if(chosen)setBlind({symbol:chosen,run:(blind?.run??0)+1});
+ }
+
  return <section className="instrument historyView historicalReference" aria-label="Historical practice">
  <div className="line"><h2>Historical pattern practice</h2><span className="sourceTag">NOT LIVE</span></div>
  <p>Practice reading earlier market movements one interval at a time. No trades, balances, orders or investment signals come from this reference chart.</p>
  {r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
   <p><strong>{r.value.sourceLabel}</strong> · Fixed historical archive, not a live feed</p>
   <p>{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>
+  <div className="sourceBar" role="group" aria-label="Practice session selection">
+   <button type="button" aria-pressed={!blind} onClick={()=>setBlind(null)}>Choose instrument</button>
+   <button type="button" aria-pressed={!!blind} onClick={startBlind} disabled={!r.value.symbols.length}>{blind?'New blind drill':'Start blind drill'}</button>
+  </div>
+  <p className="quiet">Blind drill chooses a random US instrument and date. Focus on the price movement; reveal the identity when ready. Changing the drill starts a new score and clears its reflection.</p>
+  {blind?<BlindDates key={blind.run} symbol={blind.symbol} zone={zone} setZone={setZone}/>:<>
   <label htmlFor="historical-search">Find instrument</label><input id="historical-search" type="search" value={search} maxLength={32} placeholder="Search symbol, e.g. AAPL" onChange={e=>setSearch(e.target.value)}/>
   <p role="status">{filtered.count} matching instruments{search?' · Select an instrument to switch.':''}</p>
   {search&&<button type="button" onClick={()=>setSearch('')}>Clear instrument search</button>}
   <label htmlFor="historical-symbol">US instrument</label><select id="historical-symbol" value={selected??''} onChange={e=>select(e.target.value)}>{filtered.options.map(s=><option key={s.symbol}>{s.symbol}</option>)}</select>
   {selected&&<Dates key={selected} symbol={selected} zone={zone} setZone={setZone}/>}
+  </>}
   <Attribution source={r.value}/>
   {r.value.sourceId==='hf-iex-raw'&&<p className="quiet">Review the <a href="https://hfdatalibrary.com/pages/terms" target="_blank" rel="noopener noreferrer">HF Data Library Terms of Use</a>. This is IEX-only split-adjusted data for educational reference, never real-world trading.</p>}
 

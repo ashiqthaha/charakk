@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {searchHistoricalSymbols,randomHistoricalSession} from '../lib/history-selection.mjs';
+import {searchHistoricalSymbols,randomHistoricalSession,randomHistoricalInstrument,validBlindSessionList} from '../lib/history-selection.mjs';
 test('case-insensitive instrument search keeps selection without silent replay reset',()=>{
  const rows=[{symbol:'AAPL'},{symbol:'AMD'},{symbol:'MSFT'}];
  assert.deepEqual(searchHistoricalSymbols(rows,' ms ','AAPL'),{count:1,options:[rows[0],rows[2]]});
@@ -13,4 +13,20 @@ test('random session chooses a different exact ID; no price content or implicit 
  assert.equal(randomHistoricalSession(a,'b',()=>.999),'c');
  assert.equal(randomHistoricalSession([a[0]],'a'),null);
  assert.throws(()=>randomHistoricalSession(a,'b',()=>1));
+});
+
+test('blind drill chooses only instruments with available sessions and avoids the current instrument',()=>{
+ const rows=[{symbol:'AAPL',count:1},{symbol:'MSFT',count:4},{symbol:'AMD',count:8},{symbol:'EMPTY',count:0}];
+ assert.equal(randomHistoricalInstrument(rows,'AAPL',()=>0),'MSFT');
+ assert.equal(randomHistoricalInstrument(rows,'AAPL',()=>.999),'AMD');
+ assert.equal(randomHistoricalInstrument([rows[0]],'AAPL',()=>0),'AAPL');
+ assert.equal(randomHistoricalInstrument([rows[3]],null,()=>0),null);
+ assert.throws(()=>randomHistoricalInstrument(rows,'AAPL',()=>1));
+});
+
+test('blind metadata fails closed on a wrong instrument, invalid time, or duplicate session',()=>{
+ const row={symbol:'AAPL',sha256:'a'.repeat(64),exchange:'IEX',openMs:1000000,closeMs:2000000};
+ assert.equal(validBlindSessionList([row],'AAPL'),true);
+ assert.equal(validBlindSessionList([],'AAPL'),true);
+ for(const rows of [null,[{...row,symbol:'MSFT'}],[{...row,sha256:'bad'}],[{...row,closeMs:1}],[row,row]])assert.equal(validBlindSessionList(rows,'AAPL'),false);
 });
