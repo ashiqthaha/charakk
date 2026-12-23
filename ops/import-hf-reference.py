@@ -103,7 +103,7 @@ def minute_row(row):
     require(row["source"] == "iex", "Expected IEX source")
     raw = row["datetime"]
     require(re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:00", raw), "Expected naive Eastern minute-start timestamp")
-    local = dt.datetime.strptime(raw, "%Y-%m-%d %H:%M:%S")
+    local = dt.datetime.fromisoformat(raw)
     date = local.date()
     if "Date" in row:
         stated = dt.datetime.strptime(row["Date"], "%m/%d/%Y").date()

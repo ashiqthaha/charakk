@@ -122,3 +122,25 @@ publishes an infrastructure-delay notice; use dates actually present in
 each downloaded ticker, never infer freshness from the website update
 timestamp. No actual data is committed to GitHub. Data access/activation
 and deployment remain independent.
+
+### Incremental import batches
+
+An operator can import reviewed, distinct symbol groups independently using the
+same source identity, attribution, and calendar standards. After validating the
+raw CSVs, combine two or more original importer output directories using:
+
+```sh
+node ops/merge-hf-reference.mjs /private/new-catalog \
+  /private/import-batch-1 MANIFEST_SHA256_1 \
+  /private/import-batch-2 MANIFEST_SHA256_2
+```
+
+The merger requires exact manifest pins, private operator-owned paths, matching
+source terms, original import reports and distinct ticker/issuer identities.
+It validates every tape through the existing historical chart reader,
+preserves all exact tape bytes, and creates a fresh manifest last. It does
+not overwrite an existing output, supply missing candles, enable a data
+source, mutate accounts, or change any trading price. Keep the original
+import reports and source evidence; the merge report records the batch pins
+and input provenance. For expansion, merge the original disjoint batches
+rather than feeding the resulting combined directory back to the merger.
