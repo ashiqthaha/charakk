@@ -80,3 +80,19 @@ test('actual browser RAW CSV seven-column schema is admitted, redundant Date and
  const broken=fixture(t,rows.map(x=>x.replace(',',',06/01/2026,')),()=>{},'datetime,Date,Open,High,Low,Close,Volume,source');
  assert.notEqual(broken.result.status,0);assert.equal(existsSync(join(broken.out,'manifest.json')),false);
 });
+
+test('reviewed rolling 365-day IEX calendar includes 2025 holiday notice and exact half-day cutoff',t=>{
+ const rolling=JSON.parse(readFileSync(new URL('../ops/calendars/iex-rolling-20251212-20261211.json',import.meta.url)));
+ assert.equal(Object.keys(rolling.days).length,365);
+ assert.equal(rolling.days['2025-12-25'],'closed');
+ assert.equal(rolling.days['2025-12-24'].close,'13:00');
+ assert.equal(rolling.days['2025-12-26'].close,'16:00');
+ assert.ok(rolling.evidence.includes('https://iextrading.com/alerts/#/323'));
+ const rows=[row('2025-12-12',9,30),row('2025-12-24',12,59),row('2025-12-24',13,0),row('2025-12-25',9,30),row('2025-12-26',15,59),row('2026-12-11',9,30),row('2026-12-12',9,30)];
+ const f=fixture(t,rows,p=>p.calendar=rolling);
+ assert.equal(f.result.status,0,f.result.stderr);
+ const m=JSON.parse(readFileSync(join(f.out,'manifest.json')));
+ assert.deepEqual(m.sessions.map(s=>new Date(s.openMs).toISOString().slice(0,10)),['2025-12-12','2025-12-24','2025-12-26','2026-12-11']);
+ assert.equal(new Date(m.sessions[1].closeMs).toISOString(),'2025-12-24T18:00:00.000Z');
+ assert.equal(JSON.parse(readFileSync(join(f.out,'import-report.json'))).inputs[0].excludedOutsideSession,2);
+});

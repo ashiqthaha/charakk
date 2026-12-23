@@ -205,3 +205,17 @@ interval. No new price observations, account state or persistent analytics
 are included. Restart and changing session clear the review. Synthetic and
 genuine private archive browser fixtures exercise review, return, no regrade
 and unchanged accounts.
+
+## Reviewed rolling 365-calendar-day window
+The December 12, 2025 through December 11, 2026 calendar is available as
+`ops/calendars/iex-rolling-20251212-20261211.json`. IEX's December 10, 2025
+[holiday notice](https://iextrading.com/alerts/#/323) specifies a 13:00 Eastern
+regular close on December 24 and a full holiday on December 25; its
+[December 18 reminder](https://iextrading.com/alerts/#/324) confirms ordinary
+hours resume December 26. The 2026 scheduled calendar is unchanged. The
+bounded calendar has 365 calendar days, 251 scheduled sessions and two
+early closes (2025-12-24 and 2026-11-27). Actual source gaps remain excluded
+or unknown rather than treating scheduled days as proof of observed data.
+Existing tape hashes should be compared against a fresh expanded import,
+and activation must wait for a pinned private archive and normal release
+checks. Dates do not imply all listings traded on all sessions.
