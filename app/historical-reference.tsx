@@ -3,6 +3,7 @@ import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionR
 import {searchHistoricalSymbols,randomHistoricalSession,randomHistoricalInstrument,validBlindSessionList} from '../lib/history-selection.mjs';
 import {historicalClock,historicalWindow} from '../lib/history-clock.mjs';
 import {revealedVolume,displayHistoricalVolume} from '../lib/history-volume.mjs';
+import {addHistoricalLevel,visibleHistoricalLevels,historicalLevel} from '../lib/history-levels.mjs';
 type Direction='up'|'down'|'flat';
 type Score={step:number;guess:Direction;actual?:Direction;outcome:'correct'|'incorrect'|'unscored'};
 type Source={sourceId:string;sourceLabel:string;attribution:string;kind:string};
@@ -13,6 +14,8 @@ type Window={startMs:number;endMs:number;coverage:'traded'|'no-trades'|'unknown'
 type View=Source&{identity:Session;steps:number;maxSteps:number;windows:Window[]};
 const date=(t:number)=>new Date(t).toISOString().slice(0,10);
 type ClockZone='ET'|'UTC';
+type PriceField='open'|'high'|'low'|'close';
+type Mark={id:string;step:number;field:PriceField;endMs:number;price:number};
 const money=(n:number)=>n.toFixed(2);
 function useRequest<T>(query:string|null,retry=0){
  const [result,set]=useState<{key:string;attempt:number;value?:T;error?:boolean}>();
@@ -28,7 +31,7 @@ function useRequest<T>(query:string|null,retry=0){
  },[query,retry]);
  return result?.key===query&&result.attempt===retry?result:undefined;
 }
-function Plot({windows,zone}:{windows:Window[];zone:ClockZone}){
+function Plot({windows,zone,levels}:{windows:Window[];zone:ClockZone;levels:Mark[]}){
  const candles=windows.flatMap(w=>w.candle?[w.candle]:[]);
  if(!candles.length)return <p>No verified candle revealed yet.</p>;
  const min=Math.min(...candles.map(c=>c.low)),max=Math.max(...candles.map(c=>c.high)),padding=Math.max(.01,(max-min)*.06);
@@ -40,6 +43,7 @@ function Plot({windows,zone}:{windows:Window[];zone:ClockZone}){
   {c?<><line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} stroke={ink} strokeWidth="1.5"/><rect x={x-step*.28} width={step*.56} y={y(Math.max(c.open,c.close))} height={Math.max(1,Math.abs(y(c.open)-y(c.close)))} fill={ink}/></>:<rect x={i*step} width={step-1} height="180" fill={w.coverage==='unknown'?'#f2d6b6':'#e3e8ee'}/>}
   {(i===0||i===windows.length-1||i%Math.max(1,Math.ceil(windows.length/6))===0)&&<text x={Math.max(20,Math.min(edge-20,x))} y="192" fontSize="14" textAnchor="middle">{historicalClock(w.endMs,zone)}</text>}
  </g>;})}
+ {levels.map(level=><g key={level.id}><title>{level.field} reference at {money(level.price)}</title><line data-testid={'reference-line-'+level.id} x1="0" x2={edge} y1={y(level.price)} y2={y(level.price)} stroke="#7150a3" strokeWidth="1.6" strokeDasharray="6 4"/></g>)}
  </svg>;
 }
 function VolumePlot({windows,zone}:{windows:Window[];zone:ClockZone}) {
@@ -62,6 +66,7 @@ function VolumePlot({windows,zone}:{windows:Window[];zone:ClockZone}) {
 }
 function Replay({session,source,zone,setZone,blind=false}:{session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;blind?:boolean}){
  const [identityRevealed,setIdentityRevealed]=useState(false),[showVolume,setShowVolume]=useState(false);
+ const [levels,setLevels]=useState<Mark[]>([]),[levelStep,setLevelStep]=useState(0),[levelField,setLevelField]=useState<PriceField>('close'),[levelPanelOpen,setLevelPanelOpen]=useState(false);
  const concealed=blind&&!identityRevealed;
  const [steps,setSteps]=useState(0),[retry,setRetry]=useState(0);
  const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
@@ -69,7 +74,7 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
  const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(0),verified=useRef(0);
  const [mistakesOnly,setMistakesOnly]=useState(false);
  const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
- function restart(){setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setScores([]);setReflection('');setFeedback('');setSteps(0);}
+ function restart(){setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
  const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps,retry);
  // Only the selected exact session and requested completed intervals may render.
@@ -77,6 +82,10 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
  const raw=result?.value;
  const v=raw&&validHistoricalResponse(raw,session,steps,max)?raw:undefined;
  const failed=Boolean(result?.error||(raw&&!v));
+ const observedSteps=(v?.windows??[]).flatMap((w,i)=>w.coverage==='traded'&&w.candle?[i+1]:[]);
+ const selectedLevelStep=observedSteps.includes(levelStep)?levelStep:(observedSteps.at(-1)??0);
+ const candidateLevel=historicalLevel(v?.windows??[],selectedLevelStep,levelField) as Mark|null;
+ const visibleLevels=visibleHistoricalLevels(levels,v?.windows??[]) as Mark[];
  const eligible=Boolean(!playing&&v&&steps===v.steps&&steps>=furthest.current&&forecastNext(v,'up'));
  const directionLabel=(direction:Direction)=>direction==='up'?'Up':direction==='down'?'Down':'Unchanged';
  const graded=scores.filter(s=>s.outcome!=='unscored'),correct=graded.filter(s=>s.outcome==='correct').length;
@@ -191,7 +200,27 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
    </details>}
   </section>
   {failed?<div role="alert"><p>Historical interval unavailable. Retry the same interval or go back to an already verified interval. Prior scores are preserved.</p><button type="button" onClick={()=>{setPlaying(false);setFeedback('');setRetry(n=>n+1);}}>Retry this interval</button></div>:!v?<p role="status">Loading selected interval…</p>:<>
-   <Plot windows={v.windows} zone={zone}/>
+   <Plot windows={v.windows} zone={zone} levels={visibleLevels}/>
+   <details className="predictionReview" open={levelPanelOpen} onToggle={event=>setLevelPanelOpen(event.currentTarget.open)}>
+    <summary>Mark reference levels</summary>
+    <p className="quiet">Optional visual practice: mark up to three prices from observed candles. Dashed lines are your own notes, not trading signals. Levels disappear when you rewind before their original interval.</p>
+    <div className="sourceBar" role="group" aria-label="Add a chart reference level">
+     <label htmlFor="reference-level-step">Observed interval</label>
+     <select id="reference-level-step" value={selectedLevelStep||''} disabled={playing||!observedSteps.length} onChange={e=>setLevelStep(Number(e.target.value))}>
+      {!observedSteps.length&&<option value="">None revealed</option>}
+      {observedSteps.map(step=><option key={step} value={step}>{step} · {historicalClock(v.windows[step-1].endMs,zone)}</option>)}
+     </select>
+     <label htmlFor="reference-level-field">Price</label>
+     <select id="reference-level-field" value={levelField} disabled={playing||!observedSteps.length} onChange={e=>setLevelField(e.target.value as PriceField)}>
+      <option value="open">Open</option><option value="high">High</option><option value="low">Low</option><option value="close">Close</option>
+     </select>
+     <button type="button" disabled={playing||!candidateLevel||levels.length>=3||levels.some(l=>l.id===candidateLevel.id||money(l.price)===money(candidateLevel.price))} onClick={()=>setLevels(prior=>addHistoricalLevel(prior,v.windows,selectedLevelStep,levelField) as Mark[])}>Mark level</button>
+    </div>
+    {visibleLevels.length?<ul aria-label="Visible reference levels">
+    {visibleLevels.map(level=><li key={level.id}>{level.field[0].toUpperCase()+level.field.slice(1)} · {money(level.price)} · interval {level.step} <button type="button" aria-label={'Remove reference level '+level.id} onClick={()=>setLevels(prior=>prior.filter(l=>l.id!==level.id))}>Remove</button></li>)}
+    </ul>:<p className="quiet">No reference levels visible yet.</p>}
+    <button type="button" disabled={!levels.length} onClick={()=>setLevels([])}>Clear all reference levels</button>
+   </details>
    {showVolume&&<section aria-label="Historical volume">
     <h3>Observed volume</h3>
     <p className="quiet">{source.sourceId==='hf-iex-raw'?'IEX-only split-adjusted archive; not consolidated market volume.':'Source-specific historical volume, not a live market feed.'} Only revealed intervals are shown. A shaded gap has no assumed volume.</p>

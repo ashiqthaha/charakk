@@ -270,3 +270,5 @@ Unknown and verified no-trade windows remain shaded, never filled with
 invented volumes. The IEX-only split-adjusted source is not consolidated
 market volume. Toggling volume is local presentation and does not fetch,
 grade predictions, change the session, or write any account data.
+
+Optional practice reference levels are selected from the open, high, low or close of already revealed observed ten-minute candles. Up to three dashed lines are displayed using the revealed price scale. Rewinding before the originating interval hides that line; restarting or switching sessions clears the annotations. These local notes do not generate trading signals, alter predictions, trigger network requests, change account state, or export prices.
