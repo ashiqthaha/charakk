@@ -110,7 +110,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             click('Choose instrument')
             p.get_by_label('US instrument').wait_for()
             assert p.get_by_label('US instrument').input_value()=='AAPL'
-            assert p.get_by_label('Session date').is_visible()
+            p.get_by_label('Session date').wait_for(state='visible')
+            p.get_by_text('No verified candle revealed yet.').wait_for()
             assert p.request.get(origin+'/api/lab?mode=replay').json()['account']==before
             assert p.request.get(origin+'/api/kalari').json()==kalari
             assert not errors,errors
