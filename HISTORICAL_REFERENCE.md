@@ -261,3 +261,12 @@ developer tools, and does not hide the actual plotted prices. Starting a new
 drill or returning to manual selection clears the current score and note;
 download a recap before switching if desired. No new market source, account
 write, trade or order is added.
+
+## Optional observed-volume view
+Show observed volume beneath the price chart and in the interval table to
+practice reading activity alongside direction. The bars align with already
+revealed ten-minute windows; the scale is derived from those windows only.
+Unknown and verified no-trade windows remain shaded, never filled with
+invented volumes. The IEX-only split-adjusted source is not consolidated
+market volume. Toggling volume is local presentation and does not fetch,
+grade predictions, change the session, or write any account data.

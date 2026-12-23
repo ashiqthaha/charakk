@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,validHistoricalResponse} from '../lib/history-practice.mjs';
 import {searchHistoricalSymbols,randomHistoricalSession,randomHistoricalInstrument,validBlindSessionList} from '../lib/history-selection.mjs';
 import {historicalClock,historicalWindow} from '../lib/history-clock.mjs';
+import {revealedVolume,displayHistoricalVolume} from '../lib/history-volume.mjs';
 type Direction='up'|'down'|'flat';
 type Score={step:number;guess:Direction;actual?:Direction;outcome:'correct'|'incorrect'|'unscored'};
 type Source={sourceId:string;sourceLabel:string;attribution:string;kind:string};
@@ -41,8 +42,26 @@ function Plot({windows,zone}:{windows:Window[];zone:ClockZone}){
  </g>;})}
  </svg>;
 }
+function VolumePlot({windows,zone}:{windows:Window[];zone:ClockZone}) {
+ const volume=revealedVolume(windows);
+ if(!volume?.observed)return <p>No observed volume revealed yet.</p>;
+ // Same horizontal interval positions as the price chart; scale only from revealed bars.
+ const edge=528,step=edge/Math.max(10,windows.length),height=68,baseline=80;
+ return <svg viewBox="0 0 600 100" className="historyReferencePlot" role="img" aria-label="Revealed historical observed volume, with gaps marked.">
+  <line x1="0" x2={edge} y1={baseline} y2={baseline} stroke="#a7b4c4"/>
+  <text x="596" y="14" textAnchor="end" fontSize="12">{displayHistoricalVolume(volume.max)}</text>
+  <text x="596" y={baseline+4} textAnchor="end" fontSize="12">0</text>
+  {volume.rows.map((row,i)=>{
+   const x=(i+.5)*step,v=row.volume,h=v!==null&&volume.max>0?v/volume.max*height:0;
+   return <g key={row.endMs}>
+    {v===null?<rect x={i*step} width={step-1} height={baseline} fill={row.coverage==='unknown'?'#f2d6b6':'#e3e8ee'}/>:v===0?<line x1={x-step*.28} x2={x+step*.28} y1={baseline-1} y2={baseline-1} stroke="#426994" strokeWidth="2"/>:<rect x={x-step*.28} width={step*.56} y={baseline-Math.max(1,h)} height={Math.max(1,h)} fill="#426994"/>}
+    {(i===0||i===windows.length-1||i%Math.max(1,Math.ceil(windows.length/6))===0)&&<text x={Math.max(20,Math.min(edge-20,x))} y="97" fontSize="14" textAnchor="middle">{historicalClock(row.endMs,zone)}</text>}
+   </g>;
+  })}
+ </svg>;
+}
 function Replay({session,source,zone,setZone,blind=false}:{session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;blind?:boolean}){
- const [identityRevealed,setIdentityRevealed]=useState(false);
+ const [identityRevealed,setIdentityRevealed]=useState(false),[showVolume,setShowVolume]=useState(false);
  const concealed=blind&&!identityRevealed;
  const [steps,setSteps]=useState(0),[retry,setRetry]=useState(0);
  const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
@@ -134,6 +153,7 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
    <span role="status">{failed?`Interval ${steps} could not be verified`:`${steps} of ${max} intervals revealed`}</span>
   </div>
   <p className="quiet">Playback reveals one completed interval at a time and pauses at the last interval. Pause to make a prediction.</p>
+  <label><input type="checkbox" checked={showVolume} onChange={e=>setShowVolume(e.target.checked)}/> Show observed volume</label>
   <section className="predictionDrill" aria-label="Prediction drill">
    <h3>Predict the next close</h3>
    <p className="quiet">Optional pattern practice: compare the next observed close to the last one at the displayed cent precision. No money or trade is involved.</p>
@@ -172,9 +192,14 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
   </section>
   {failed?<div role="alert"><p>Historical interval unavailable. Retry the same interval or go back to an already verified interval. Prior scores are preserved.</p><button type="button" onClick={()=>{setPlaying(false);setFeedback('');setRetry(n=>n+1);}}>Retry this interval</button></div>:!v?<p role="status">Loading selected interval…</p>:<>
    <Plot windows={v.windows} zone={zone}/>
+   {showVolume&&<section aria-label="Historical volume">
+    <h3>Observed volume</h3>
+    <p className="quiet">{source.sourceId==='hf-iex-raw'?'IEX-only split-adjusted archive; not consolidated market volume.':'Source-specific historical volume, not a live market feed.'} Only revealed intervals are shown. A shaded gap has no assumed volume.</p>
+    <VolumePlot windows={v.windows} zone={zone}/>
+   </section>}
    <p className="quiet">Unknown gaps (amber) and verified no-trade intervals (gray) have no fabricated candles.</p>
-   <div className="tableWrap"><table aria-label="Revealed historical intervals"><thead><tr><th>End {zone}</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Coverage</th></tr></thead>
-   <tbody>{v.windows.map(w=><tr key={w.endMs}><th scope="row">{historicalClock(w.endMs,zone)}</th>{(['open','high','low','close'] as const).map(k=><td key={k}>{w.candle?money(w.candle[k]):'—'}</td>)}<td>{w.coverage==='unknown'?'Unknown':w.coverage==='no-trades'?'No trades':'Observed'}</td></tr>)}</tbody>
+   <div className="tableWrap"><table aria-label="Revealed historical intervals"><thead><tr><th>End {zone}</th><th>Open</th><th>High</th><th>Low</th><th>Close</th>{showVolume&&<th>Volume</th>}<th>Coverage</th></tr></thead>
+   <tbody>{v.windows.map(w=><tr key={w.endMs}><th scope="row">{historicalClock(w.endMs,zone)}</th>{(['open','high','low','close'] as const).map(k=><td key={k}>{w.candle?money(w.candle[k]):'—'}</td>)}{showVolume&&<td>{w.coverage==='traded'?displayHistoricalVolume(w.candle?.volume??null):'—'}</td>}<td>{w.coverage==='unknown'?'Unknown':w.coverage==='no-trades'?'No trades':'Observed'}</td></tr>)}</tbody>
    </table></div>
   </>}
  </>;
