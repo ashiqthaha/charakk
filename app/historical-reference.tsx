@@ -42,21 +42,22 @@ function Plot({windows}:{windows:Window[]}){
 }
 function Replay({session}:{session:Session}){
  const [steps,setSteps]=useState(0);
+ const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
  const [guess,setGuess]=useState<Direction|null>(null),[scores,setScores]=useState<Score[]>([]);
  const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(0);
  const [feedback,setFeedback]=useState('');
- function restart(){pending.current=null;furthest.current=0;setGuess(null);setScores([]);setFeedback('');setSteps(0);}
+ function restart(){setPlaying(false);pending.current=null;furthest.current=0;setGuess(null);setScores([]);setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
  const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps);
  // Retry by remounting here is handled at the parent; stepping back never fetches future candles.
  const v=result?.value;
  const max=Math.ceil((session.closeMs-session.openMs)/600000);
- const eligible=Boolean(v&&steps===v.steps&&steps>=furthest.current&&forecastNext(v,'up'));
+ const eligible=Boolean(!playing&&v&&steps===v.steps&&steps>=furthest.current&&forecastNext(v,'up'));
  const directionLabel=(direction:Direction)=>direction==='up'?'Up':direction==='down'?'Down':'Unchanged';
  const graded=scores.filter(s=>s.outcome!=='unscored'),correct=graded.filter(s=>s.outcome==='correct').length;
  useEffect(()=>{
   if(!result)return;
-  if(result.error){pending.current=null;setGuess(null);setFeedback('Interval could not be verified; no prediction scored.');return;}
+  if(result.error){setPlaying(false);pending.current=null;setGuess(null);setFeedback('Interval could not be verified; no prediction scored.');return;}
   if(!v||v.identity.sha256!==session.sha256||v.steps!==steps)return;
   furthest.current=Math.max(furthest.current,steps);
   const attempt=pending.current;
@@ -68,6 +69,19 @@ function Replay({session}:{session:Session}){
   setFeedback(score.outcome==='unscored'?'No observed next close; prediction not scored.':
    (score.outcome==='correct'?'Correct. ':'Not quite. ')+'Next observed close: '+directionLabel(score.actual!)+'.');
  },[result,v,session.sha256,steps]);
+ // Playback advances only after the currently requested interval has arrived.
+ // Pausing, changing speed, remounting a session, or a failed response cancels
+ // the pending timer. Future intervals are never prefetched.
+ useEffect(()=>{
+  if(!playing)return;
+  if(steps>=max||result?.error){setPlaying(false);return;}
+  if(!v||v.steps!==steps||v.identity.sha256!==session.sha256)return;
+  const timer=setTimeout(()=>{
+   pending.current=null;furthest.current=Math.max(furthest.current,steps+1);
+   setFeedback('');setSteps(steps+1);
+  },intervalMs);
+  return ()=>clearTimeout(timer);
+ },[playing,intervalMs,steps,max,result,v,session.sha256]);
  function reveal(){
   if(!v||steps===max||v.steps!==steps)return;
   pending.current=eligible&&guess?forecastNext(v,guess):null;
@@ -75,15 +89,21 @@ function Replay({session}:{session:Session}){
   furthest.current=Math.max(furthest.current,steps+1);
   setGuess(null);setFeedback('');setSteps(steps+1);
  }
- function back(){pending.current=null;setGuess(null);setFeedback('');setSteps(s=>Math.max(0,s-1));}
+ function back(){setPlaying(false);pending.current=null;setGuess(null);setFeedback('');setSteps(s=>Math.max(0,s-1));}
  return <>
   <p>{date(session.openMs)} · {session.exchange} · UTC · USD</p>
   <div className="sourceBar" role="group" aria-label="Replay controls">
    <button onClick={restart} disabled={steps===0}>Restart</button>
-   <button onClick={back} disabled={steps===0||(!v&&!result?.error)}>Back</button>
-   <button onClick={reveal} disabled={steps===max||!v}>Reveal next 10 min</button>
+   <button onClick={back} disabled={playing||steps===0||(!v&&!result?.error)}>Back</button>
+   <button onClick={reveal} disabled={playing||steps===max||!v}>Reveal next 10 min</button>
+   <button type="button" onClick={()=>{if(playing)setPlaying(false);else if(v&&!guess&&steps<max){pending.current=null;setPlaying(true);}}} disabled={!playing&&(!v||!!guess||steps===max)}>{playing?'Pause playback':'Play intervals'}</button>
+   <label htmlFor="history-playback-speed">Playback speed</label>
+   <select id="history-playback-speed" value={intervalMs} onChange={e=>setIntervalMs(Number(e.target.value))}>
+    <option value={4000}>Slow · 4 sec</option><option value={2000}>Normal · 2 sec</option><option value={1000}>Fast · 1 sec</option>
+   </select>
    <span role="status">{steps} of {max} intervals revealed</span>
   </div>
+  <p className="quiet">Playback reveals one completed interval at a time and pauses at the last interval. Pause to make a prediction.</p>
   <section className="predictionDrill" aria-label="Prediction drill">
    <h3>Predict the next close</h3>
    <p className="quiet">Optional pattern practice: compare the next observed close to the last one at the displayed cent precision. No money or trade is involved.</p>
@@ -91,7 +111,7 @@ function Replay({session}:{session:Session}){
     {(['up','down','flat'] as const).map(direction=><button key={direction} aria-pressed={guess===direction} disabled={!eligible} onClick={()=>setGuess(guess===direction?null:direction)}>{directionLabel(direction)}</button>)}
    </div>
    {eligible?<p className="quiet">{guess?'Your prediction: '+directionLabel(guess)+'. Reveal the next interval to check.':'Choose a direction or just reveal.'}</p>:
-    <p className="quiet">{steps<furthest.current?'Already revealed. Return to the latest interval to make a new prediction.':steps===max?'Session complete. Restart for another practice run.':'Reveal an observed interval first. Gaps cannot be used as prediction prices.'}</p>}
+    <p className="quiet">{playing?'Playback running; pause to make a prediction.':steps<furthest.current?'Already revealed. Return to the latest interval to make a new prediction.':steps===max?'Session complete. Restart for another practice run.':'Reveal an observed interval first. Gaps cannot be used as prediction prices.'}</p>}
    <p role="status">{correct} correct out of {graded.length} scored · {scores.length-graded.length} unscored</p>
    {feedback&&<p role="status">{feedback}</p>}
   </section>

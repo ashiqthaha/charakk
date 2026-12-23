@@ -183,3 +183,14 @@ the fixed file as a rolling feed. Missing IEX intervals remain unknown, and
 the attribution includes the inline IEX terms link plus HF terms. The
 currently verified 150-stock 2026 archive spans Jan 2 through Dec 11; this
 does not assert a complete 365-day period or current prices.
+
+## Timed reference playback
+Manual stepwise reveal remains the default. An optional playback control advances
+one ten-minute interval after the previous response arrives at slow (4 sec),
+normal (2 sec) or fast (1 sec) pace. Pause cancels the next timer, and a failed
+response, last interval or new symbol/session stops playback. Choosing a
+prediction disables Play until it is revealed or cleared; automatic reveals
+do not grade guesses. No future interval is prefetched and no account/order
+state is written. Synthetic fixture browser tests exercise pause, end, session
+switch and sequential request order; genuine private 150-symbol archive test
+exercises play/pause and existing pattern practice.
