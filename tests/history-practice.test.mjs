@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {forecastNext,gradeForecast} from '../lib/history-practice.mjs';
+const window=(start,close,coverage='traded')=>({startMs:start,endMs:start+600000,coverage,candle:coverage==='traded'?{close}:null});
+const view=(windows,sha='fixture')=>({kind:'historical-chart-only',identity:{sha256:sha},windows,steps:windows.length,maxSteps:5});
+test('grades only the next adjacent observed close, not its opening price or future windows',()=>{
+ const before=view([window(0,100)]);
+ const forecast=forecastNext(before,'up');
+ assert.deepEqual(forecast,{session:'fixture',step:2,direction:'up',priorEnd:600000,priorClose:100});
+ assert.deepEqual(gradeForecast(forecast,view([window(0,100),window(600000,101)])),{step:2,guess:'up',actual:'up',outcome:'correct'});
+ assert.equal(gradeForecast(forecast,view([window(0,100),window(600000,99)])).outcome,'incorrect');
+ assert.equal(gradeForecast(forecast,view([window(0,100),window(600000,100)])).actual,'flat');
+ assert.equal(gradeForecast(forecast,view([window(0,100),window(600000,101),window(1200000,102)])),null);
+});
+test('market gaps never create an observed price, nor grade a guess as wrong',()=>{
+ const before=view([window(0,100)]);
+ const forecast=forecastNext(before,'down');
+ for(const gap of ['unknown','no-trades']){
+  const after=view([window(0,100),window(600000,0,gap)]);
+  assert.equal(gradeForecast(forecast,after).outcome,'unscored');
+  assert.equal(forecastNext(after,'up'),null);
+ }
+ assert.equal(forecastNext(view([]),'up'),null);
+ assert.equal(forecastNext(before,'buy'),null);
+ assert.equal(forecastNext({...before,maxSteps:1},'up'),null);
+});
+test('mismatched identity, prior data, and range are not scored',()=>{
+ const forecast=forecastNext(view([window(0,100)]),'flat');
+ for(const bad of [view([window(0,100),window(600000,100)],'other'),view([window(0,99),window(600000,100)]),
+   view([window(0,100),window(1200000,100)]),{...view([window(0,100)]),steps:2},view([window(0,100)])]){
+  assert.equal(gradeForecast(forecast,bad),null);
+ }
+});
+
+test('direction uses the cents shown on-screen; sub-cent differences cannot falsely mark a visible tie wrong',()=>{
+ const before=view([window(0,100.001)]);
+ const forecast=forecastNext(before,'flat');
+ assert.equal(gradeForecast(forecast,view([window(0,100.001),window(600000,100.004)])).outcome,'correct');
+});

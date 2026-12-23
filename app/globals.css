@@ -332,3 +332,5 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
 .historyReferencePlot{width:100%;max-height:320px;display:block;background:white;border:1px solid var(--line);border-radius:.5rem;margin:.65rem 0}
 .historyView select{max-width:100%;min-height:44px;color:inherit;background:white;border:1px solid var(--line);border-radius:.5rem;padding:.45rem}
 .practice>.historicalReference{grid-row:auto;grid-column:1/-1;width:100%;max-width:980px;margin:0 auto}
+
+.predictionDrill{border:1px solid var(--line,#d8dfe8);border-radius:10px;padding:12px;margin:12px 0}.predictionDrill h3{margin:0 0 6px}.predictionDrill .sourceBar{display:flex;flex-wrap:wrap;gap:8px}.predictionDrill .sourceBar button[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px;font-weight:700}.predictionDrill p{margin:8px 0}

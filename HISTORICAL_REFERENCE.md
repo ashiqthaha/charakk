@@ -89,3 +89,22 @@ Test: `npm test`, `npm run build` and `LD_LIBRARY_PATH=/tmp python3 tests/hf-imp
 in a disposable local environment. The private browser uses fictional RAW CSV
 fixtures through the actual importer/server, not real IEX data. The direct
 provider network account and Oracle acceptance remain pending.
+
+## Optional prediction drill
+
+After revealing an observed ten-minute candle, the user may choose Up,
+Down, or Unchanged before revealing the next interval. The drill grades
+the next immediately adjacent observed close relative to the prior close,
+at the same cent precision displayed on the chart. Missing and verified
+no-trade intervals are explicitly unscored, not losses; a gap cannot
+serve as the prior price. No price is inferred. Back navigation cannot
+score an already-revealed interval again. Restart or symbol/date change
+clears the in-memory practice results. This is personal feedback, not a
+server-verified leaderboard, investment advice, trade or balance action.
+The only data requested is the existing progressively revealed historical
+view. The data approval gate is unchanged, and no genuine market data is
+included in the fixture or release kit.
+
+The prediction drill has direct logic tests and a fixture-only actual
+runtime browser test at 360/1366 px, including direction outcomes, missing
+coverage, repeated reveal, source reset and unchanged account state.
