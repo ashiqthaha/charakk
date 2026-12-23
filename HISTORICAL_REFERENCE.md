@@ -4,7 +4,7 @@ This adds a signed-in read-only Historical practice market tab. It selects a U.S
 
 ## Source contract and release gate
 
-Ash accepts U.S.-only historical data, targeted at 150 liquid names and up to 365 days of history, not real-time trading. Prefer genuinely historical, attributed exchange observations; do not silently label one exchange as the consolidated U.S. market. The HF Data Library's compilation is CC BY 4.0 subject to IEX's terms and the academic/educational research purpose. The current official IEX terms were not independently retrieved; the legacy IEX site says direct historical PCAP downloads are unavailable. Nothing was downloaded or agreed to on Ash's behalf. No source is cleared for public activation by this candidate.
+Ash accepts U.S.-only historical data, targeted at 150 liquid names and up to 365 days of history, not real-time trading. Prefer genuinely historical, attributed exchange observations; do not silently label one exchange as the consolidated U.S. market. The HF Data Library's compilation is CC BY 4.0 subject to IEX's terms and the academic/educational research purpose. The official [IEX Historical Data Terms of Use](https://www.iex.io/legal/hist-data-terms) were directly reviewed December 23, 2026: downstream sharing must carry IEX attribution; IEX retains proprietary rights, disclaims accuracy and imposes indemnity, and the observations do not represent other venues. The [HF Data Library terms](https://hfdatalibrary.com/pages/terms), effective October 10, 2026, cover educational research, attribution, account accuracy/security, downstream notice, and indemnity. Approval of both terms and account registration requested separately. The importer and downloader do not accept or waive terms for the operator and do not auto-activate. No genuine prices have been downloaded yet.
 
 The operator installs a separate private data directory with no symlink components. Keep its files immutable and outside the web root. It includes manifest.json and the exact SHA-256-named session JSON files. The manifest is separately pinned at startup, must contain a source ID, source label, attribution text, minimum delay (at least 86400000 ms), version 1 and sessions. Each session contains sha256, issuerId, symbol, exchange, currency (USD), openMs, closeMs and availableMs. Times are aligned minutes except availableMs; all ms are UTC. The tape JSON is version 1 with sourceId, issuerId, symbol, exchange, currency, openMs, closeMs, availableMs, bars and verifiedEmptyMinutes fields. Bars contain startMs, open/high/low/close and volume. Do not mark absent bars as verified empty unless trusted coverage establishes no eligible trades. Missing coverage yields explicit unknown intervals, with no price fabrication. Use exchange-calendar evidence including half-days and DST.
 
@@ -15,3 +15,77 @@ The application must be built from the exact candidate via npm run build. The de
 ## Tests
 
 npm test and npm run build; private Chromium via tests/history-reference-browser.py using synthetic source. Signed-in passes at 360 and 1366px, account isolation, user-facing source/date controls, stepwise reveal and no future prices, missing data, signed-out denial and cross-site refusal, no account mutation. Actual reproducible desktop grid collision fixed before final acceptance. No Oracle deployment or source connection performed.
+
+## Official source acquisition and conversion
+
+The provider's official [API reference](https://hfdatalibrary.com/pages/api) uses
+a verified account, private API key, RAW one-minute CSV token then download. The
+[Raw/Clean documentation](https://hfdatalibrary.com/pages/versions) and [dictionary](https://hfdatalibrary.com/pages/dictionary)
+define Eastern-time minute timestamps and columns. Use only Raw: the Clean
+centered-window outlier test uses information on both sides of each bar and
+would introduce look-ahead into this practice interface. Prices and volume
+are split-adjusted, not raw as-traded prices or consolidated prices.
+
+Only after the operator has accepted both provider/exchange terms and verified
+a legitimate key, set CHARAKK_HF_API_KEY securely in the downloading process.
+Do not enter it into a command argument, repository, log, manifest, or browser.
+The operator-only stdlib client can fetch the selected tickers with official
+signed RAW CSV flow and limited pacing. No redirect or untrusted URL followed.
+
+```sh
+python3 ops/fetch-hf-raw.py --terms-approved yes --symbols AAPL,MSFT --output /private/hf-raw-YYYYMMDD
+```
+
+The output receipt includes acquisition UTC, each file SHA-256 and names;
+no API keys or signed URLs are recorded. Before importing, check each
+symbol belongs to the same issuer across the selected dates (ticker reuse
+must not mix securities) and create a reviewed import plan JSON:
+
+```json
+{
+  "version": 1,
+  "acquiredAt": "COPY VERIFIED UTC FROM DOWNLOAD RECEIPT",
+  "calendar": {
+    "start": "2026-01-01",
+    "end": "2026-12-31",
+    "evidence": ["https://www.iex.io/resources/trading/trading-hours-holidays"],
+    "days": "COPY COMPLETE days OBJECT FROM ops/calendars/iex-2026.json"
+  },
+  "symbols": [{
+    "symbol": "AAPL",
+    "issuerId": "REVIEWED-STABLE-ISSUER-ID",
+    "identityEvidence": "https://REVIEWED-ISSUER-INFORMATION",
+    "file": "AAPL_raw.csv",
+    "sha256": "COPY MATCHING RAW DOWNLOAD SHA256"
+  }]
+}
+```
+
+The supplied 2026 calendar was verified from IEX's own equities schedule
+and Dec 24 announcement. It has 251 sessions, two abbreviated days (Nov 27
+and Dec 24), and is intentionally bounded to the 2026 calendar year.
+It is a scheduled calendar; for exceptional halts/closures confirm operational
+coverage rather than infer no trades from holes. No data outside the reviewed
+calendar is admitted. The operator may substitute a similarly verified,
+complete 365-day calendar for multi-year imports.
+
+```sh
+python3 ops/import-hf-reference.py --plan /private/reviewed-plan.json --input /private/hf-raw-YYYYMMDD --output /private/historical-candidate-YYYYMMDD
+```
+
+The import validates exact pinned RAW CSV bytes, timestamps against Date/Time
+columns and Eastern zone including DST, explicit calendar days, early closes,
+bounded price/volume and issuer/file mapping. Identical duplicates are
+counted; conflicting/invalid observations and absent minutes remain unknown.
+Out-of-session, holiday and <24h delayed rows are excluded. There is no
+forward fill or fabricated price. This writes a *new private directory only*,
+content-addressed tape files, import report, then manifest last. It cannot
+activate the chart. The source terms and attribution links appear on the
+historical page. The operator must independently approve public educational
+display and configure the previously documented manifest gate; do not expose
+unverified data or use reference values for real or paper execution.
+
+Test: `npm test`, `npm run build` and `LD_LIBRARY_PATH=/tmp python3 tests/hf-import-browser.py`
+in a disposable local environment. The private browser uses fictional RAW CSV
+fixtures through the actual importer/server, not real IEX data. The direct
+provider network account and Oracle acceptance remain pending.

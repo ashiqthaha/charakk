@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-type Source={sourceLabel:string;attribution:string;kind:string};
+type Source={sourceId:string;sourceLabel:string;attribution:string;kind:string};
 type Session={sha256:string;symbol:string;exchange:string;openMs:number;closeMs:number};
 type Candle={open:number;high:number;low:number;close:number;volume:number};
 type Window={startMs:number;endMs:number;coverage:'traded'|'no-trades'|'unknown';candle:Candle|null};
@@ -82,6 +82,8 @@ export default function HistoricalReference(){
   <label htmlFor="historical-symbol">US instrument</label><select id="historical-symbol" value={selected??''} onChange={e=>select(e.target.value)}>{r.value.symbols.map(s=><option key={s.symbol}>{s.symbol}</option>)}</select>
   {selected&&<Dates key={selected} symbol={selected}/>}
   <p className="quiet">{r.value.attribution}</p>
+  {r.value.sourceId==='hf-iex-raw'&&<p className="quiet">Review the <a href="https://www.iex.io/legal/hist-data-terms" target="_blank" rel="noopener noreferrer">IEX Historical Data Terms of Use</a> and <a href="https://hfdatalibrary.com/pages/terms" target="_blank" rel="noopener noreferrer">HF Data Library Terms of Use</a>. This is IEX-only split-adjusted data for educational reference, never real-world trading.</p>}
+
  </>}
  </section>;
 }
