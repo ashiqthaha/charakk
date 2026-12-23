@@ -231,3 +231,12 @@ leaderboard or investment recommendation is produced. The current run and
 reflection reset when you restart or choose another session; download first
 if you want to keep them. Genuine IEX recaps identify the historical source
 and link its terms. This is personal educational reference only.
+
+## Exchange-local clock
+The historical chart defaults to New York exchange time (ET) and supports
+UTC as an explicit alternative. The displayed session window, revealed
+candle end labels, chart ticks and prediction review times all use the same
+clock. The source's exact UTC boundaries are the authority: DST and actual
+shortened sessions are formatted without inventing more intervals. Switching
+the display zone keeps the current verified replay and score unchanged and
+does not fetch another tape interval. This is not a live market clock.
