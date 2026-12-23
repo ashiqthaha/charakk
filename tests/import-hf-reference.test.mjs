@@ -15,10 +15,10 @@ const row=(date,h,m,price=10,volume=100,source='iex')=>{
  const [yy,mo,dd]=date.split('-'),time=String(h).padStart(2,'0')+String(m).padStart(2,'0');
  return `${date} ${time.slice(0,2)}:${time.slice(2)}:00,${mo}/${dd}/${yy},${time},${price},${price+1},${price-1},${price},${volume},${source}`;
 };
-function fixture(t, rows, adjust=()=>{}) {
+function fixture(t, rows, adjust=()=>{}, columns=header) {
  const dir=mkdtempSync(join(tmpdir(),'charakk-hf-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const input=join(dir,'input');mkdirSync(input);
- const csv=[header,...rows].join('\n')+'\n';writeFileSync(join(input,'DEMO_raw.csv'),csv);
+ const csv=[columns,...rows].join('\n')+'\n';writeFileSync(join(input,'DEMO_raw.csv'),csv);
  const plan={version:1,acquiredAt:'2026-12-26T20:00:00Z',calendar:structuredClone(calendar),symbols:[{symbol:'DEMO',issuerId:'fixture-issuer',identityEvidence:'https://example.test/fixture-only',file:'DEMO_raw.csv',sha256:hash(csv)}]};
  adjust(plan);
  const pp=join(dir,'plan.json');writeFileSync(pp,JSON.stringify(plan));
@@ -68,4 +68,15 @@ test('bad source, bad pin, missing session day or wrong file identity never crea
  ]){
   const f=fixture(t,rows,change);assert.notEqual(f.result.status,0);assert.equal(existsSync(join(f.out,'manifest.json')),false);
  }
+});
+
+test('actual browser RAW CSV seven-column schema is admitted, redundant Date and Time are optional only as a pair',t=>{
+ const rows=Array.from({length:10},(_,i)=>row('2026-06-01',9,30+i,20+i).split(',').filter((_,j)=>j!==1&&j!==2).join(','));
+ const f=fixture(t,rows,()=>{},'datetime,Open,High,Low,Close,Volume,source');
+ assert.equal(f.result.status,0,f.result.stderr);
+ const m=JSON.parse(readFileSync(join(f.out,'manifest.json')));
+ assert.equal(m.sessions.length,1);
+ assert.equal(new Date(m.sessions[0].openMs).toISOString(),'2026-06-01T13:30:00.000Z');
+ const broken=fixture(t,rows.map(x=>x.replace(',',',06/01/2026,')),()=>{},'datetime,Date,Open,High,Low,Close,Volume,source');
+ assert.notEqual(broken.result.status,0);assert.equal(existsSync(join(broken.out,'manifest.json')),false);
 });

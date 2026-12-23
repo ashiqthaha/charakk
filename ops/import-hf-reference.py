@@ -28,6 +28,9 @@ ATTRIBUTION = (
 )
 TZ = ZoneInfo("America/New_York")
 HEADER = {"datetime", "Date", "Time", "Open", "High", "Low", "Close", "Volume", "source"}
+BROWSER_RAW_HEADER = HEADER - {"Date", "Time"}
+# The actual provider browser RAW CSV was verified with these seven columns.
+ACCEPTED_HEADERS = (HEADER, BROWSER_RAW_HEADER)
 ID = re.compile(r"[A-Za-z0-9._:/-]{1,64}")
 SYMBOL = re.compile(r"[A-Z0-9.\-]{1,32}")
 PIN = re.compile(r"[a-f0-9]{64}")
@@ -96,14 +99,16 @@ def file_for(root, name):
 
 
 def minute_row(row):
-    require(set(row) == HEADER and None not in row and all(isinstance(v, str) for v in row.values()), "Unexpected CSV row structure")
+    require(set(row) in ACCEPTED_HEADERS and None not in row and all(isinstance(v, str) for v in row.values()), "Unexpected CSV row structure")
     require(row["source"] == "iex", "Expected IEX source")
     raw = row["datetime"]
     require(re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:00", raw), "Expected naive Eastern minute-start timestamp")
     local = dt.datetime.strptime(raw, "%Y-%m-%d %H:%M:%S")
-    date = dt.datetime.strptime(row["Date"], "%m/%d/%Y").date()
-    require(row["Date"] == date.strftime("%m/%d/%Y") and local.date() == date, "Conflicting calendar date")
-    require(re.fullmatch(r"\d{3,4}", row["Time"]) and row["Time"].zfill(4) == local.strftime("%H%M"), "Conflicting time")
+    date = local.date()
+    if "Date" in row:
+        stated = dt.datetime.strptime(row["Date"], "%m/%d/%Y").date()
+        require(row["Date"] == stated.strftime("%m/%d/%Y") and stated == date, "Conflicting calendar date")
+        require(re.fullmatch(r"\d{3,4}", row["Time"]) and row["Time"].zfill(4) == local.strftime("%H%M"), "Conflicting time")
     return date.isoformat(), int(local.replace(tzinfo=TZ).timestamp() * 1000)
 
 
@@ -140,7 +145,7 @@ def read_symbol(path, expected_sha, sessions, acquired, now):
         snapshot.seek(0)
         with io.TextIOWrapper(snapshot, encoding="utf-8-sig", newline="") as handle:
             reader = csv.DictReader(handle)
-            require(reader.fieldnames and len(reader.fieldnames) == len(HEADER) and set(reader.fieldnames) == HEADER, "RAW schema mismatch; do not guess columns")
+            require(reader.fieldnames and len(reader.fieldnames) == len(set(reader.fieldnames)) and set(reader.fieldnames) in ACCEPTED_HEADERS, "RAW schema mismatch; do not guess columns")
             for row in reader:
                 day, start = minute_row(row)
                 if day not in sessions:

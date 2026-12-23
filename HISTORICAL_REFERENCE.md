@@ -4,7 +4,7 @@ This adds a signed-in read-only Historical practice market tab. It selects a U.S
 
 ## Source contract and release gate
 
-Ash accepts U.S.-only historical data, targeted at 150 liquid names and up to 365 days of history, not real-time trading. Prefer genuinely historical, attributed exchange observations; do not silently label one exchange as the consolidated U.S. market. The HF Data Library's compilation is CC BY 4.0 subject to IEX's terms and the academic/educational research purpose. The official [IEX Historical Data Terms of Use](https://www.iex.io/legal/hist-data-terms) were directly reviewed December 23, 2026: downstream sharing must carry IEX attribution; IEX retains proprietary rights, disclaims accuracy and imposes indemnity, and the observations do not represent other venues. The [HF Data Library terms](https://hfdatalibrary.com/pages/terms), effective October 10, 2026, cover educational research, attribution, account accuracy/security, downstream notice, and indemnity. Approval of both terms and account registration requested separately. The importer and downloader do not accept or waive terms for the operator and do not auto-activate. No genuine prices have been downloaded yet.
+Ash accepts U.S.-only historical data, targeted at 150 liquid names and up to 365 days of history, not real-time trading. Prefer genuinely historical, attributed exchange observations; do not silently label one exchange as the consolidated U.S. market. The HF Data Library's compilation is CC BY 4.0 subject to IEX's terms and the academic/educational research purpose. The official [IEX Historical Data Terms of Use](https://www.iex.io/legal/hist-data-terms) were directly reviewed December 23, 2026: downstream sharing must carry IEX attribution; IEX retains proprietary rights, disclaims accuracy and imposes indemnity, and the observations do not represent other venues. The [HF Data Library terms](https://hfdatalibrary.com/pages/terms), effective October 10, 2026, cover educational research, attribution, account accuracy/security, downstream notice, and indemnity. The importer and downloader do not accept or waive terms for the operator and do not auto-activate. On December 23, 2026 the operator expressly approved the educational terms and obtained genuine raw files separately. The repository and this source archive include no downloaded market-data files.
 
 The operator installs a separate private data directory with no symlink components. Keep its files immutable and outside the web root. It includes manifest.json and the exact SHA-256-named session JSON files. The manifest is separately pinned at startup, must contain a source ID, source label, attribution text, minimum delay (at least 86400000 ms), version 1 and sessions. Each session contains sha256, issuerId, symbol, exchange, currency (USD), openMs, closeMs and availableMs. Times are aligned minutes except availableMs; all ms are UTC. The tape JSON is version 1 with sourceId, issuerId, symbol, exchange, currency, openMs, closeMs, availableMs, bars and verifiedEmptyMinutes fields. Bars contain startMs, open/high/low/close and volume. Do not mark absent bars as verified empty unless trusted coverage establishes no eligible trades. Missing coverage yields explicit unknown intervals, with no price fabrication. Use exchange-calendar evidence including half-days and DST.
 
@@ -73,8 +73,7 @@ complete 365-day calendar for multi-year imports.
 python3 ops/import-hf-reference.py --plan /private/reviewed-plan.json --input /private/hf-raw-YYYYMMDD --output /private/historical-candidate-YYYYMMDD
 ```
 
-The import validates exact pinned RAW CSV bytes, timestamps against Date/Time
-columns and Eastern zone including DST, explicit calendar days, early closes,
+The import validates exact pinned RAW CSV bytes, timestamps against the redundant Date/Time columns when both are present, and Eastern zone including DST, explicit calendar days, early closes,
 bounded price/volume and issuer/file mapping. Identical duplicates are
 counted; conflicting/invalid observations and absent minutes remain unknown.
 Out-of-session, holiday and <24h delayed rows are excluded. There is no
@@ -108,3 +107,18 @@ included in the fixture or release kit.
 The prediction drill has direct logic tests and a fixture-only actual
 runtime browser test at 360/1366 px, including direction outcomes, missing
 coverage, repeated reveal, source reset and unchanged account state.
+
+
+## Observed provider CSV format (December 23, 2026)
+
+The actual authenticated browser RAW one-minute CSV uses seven columns:
+`datetime,Open,High,Low,Close,Volume,source`. The importer accepts that exact
+header or the previously documented nine-column header with both Date and
+Time. It never accepts one redundant field without the other, duplicate
+columns, an unexpected source, or a guessed format. The naive datetime
+is Eastern under the provider's documented dictionary; calendar boundaries
+continue to come from the verified IEX exchange schedule. The source
+publishes an infrastructure-delay notice; use dates actually present in
+each downloaded ticker, never infer freshness from the website update
+timestamp. No actual data is committed to GitHub. Data access/activation
+and deployment remain independent.
