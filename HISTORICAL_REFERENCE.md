@@ -240,3 +240,13 @@ clock. The source's exact UTC boundaries are the authority: DST and actual
 shortened sessions are formatted without inventing more intervals. Switching
 the display zone keeps the current verified replay and score unchanged and
 does not fetch another tape interval. This is not a live market clock.
+
+## Recover interrupted history reads
+Catalog and date errors offer a retry without changing the selected instrument. A
+failed replay request stops playback and offers Retry this interval, requesting
+only that same pinned step. Previously confirmed scores and reflection are
+retained; a failed pending prediction is not scored. Returning to an already
+verified interval does not regrade it. The UI verifies session identity, interval
+count, boundaries, and data coverage before showing any candles. Mismatched or
+future windows are refused even if a response says it is historical. The account,
+paper positions and archive are unchanged.

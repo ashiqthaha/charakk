@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText} from '../lib/history-practice.mjs';
+import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,validHistoricalResponse} from '../lib/history-practice.mjs';
 import {searchHistoricalSymbols,randomHistoricalSession} from '../lib/history-selection.mjs';
 import {historicalClock,historicalWindow} from '../lib/history-clock.mjs';
 type Direction='up'|'down'|'flat';
@@ -13,19 +13,19 @@ type View=Source&{identity:Session;steps:number;maxSteps:number;windows:Window[]
 const date=(t:number)=>new Date(t).toISOString().slice(0,10);
 type ClockZone='ET'|'UTC';
 const money=(n:number)=>n.toFixed(2);
-function useRequest<T>(query:string|null){
- const [result,set]=useState<{key:string;value?:T;error?:boolean}>();
+function useRequest<T>(query:string|null,retry=0){
+ const [result,set]=useState<{key:string;attempt:number;value?:T;error?:boolean}>();
  useEffect(()=>{
   if(query===null)return;
   const abort=new AbortController();
   fetch('/api/history-reference'+query,{signal:abort.signal,cache:'no-store'}).then(async r=>{
    if(!r.ok)throw Error();
    const value=await r.json();if(value.kind!=='historical-chart-only')throw Error();
-   if(!abort.signal.aborted)set({key:query,value});
-  }).catch(()=>{if(!abort.signal.aborted)set({key:query,error:true});});
+   if(!abort.signal.aborted)set({key:query,attempt:retry,value});
+  }).catch(()=>{if(!abort.signal.aborted)set({key:query,attempt:retry,error:true});});
   return ()=>abort.abort();
- },[query]);
- return result?.key===query?result:undefined;
+ },[query,retry]);
+ return result?.key===query&&result.attempt===retry?result:undefined;
 }
 function Plot({windows,zone}:{windows:Window[];zone:ClockZone}){
  const candles=windows.flatMap(w=>w.candle?[w.candle]:[]);
@@ -42,7 +42,7 @@ function Plot({windows,zone}:{windows:Window[];zone:ClockZone}){
  </svg>;
 }
 function Replay({session,source,zone,setZone}:{session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void}){
- const [steps,setSteps]=useState(0);
+ const [steps,setSteps]=useState(0),[retry,setRetry]=useState(0);
  const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
  const [guess,setGuess]=useState<Direction|null>(null),[scores,setScores]=useState<Score[]>([]);
  const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(0),verified=useRef(0);
@@ -50,16 +50,18 @@ function Replay({session,source,zone,setZone}:{session:Session;source:Source;zon
  const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
  function restart(){setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
- const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps);
- // Retry by remounting here is handled at the parent; stepping back never fetches future candles.
- const v=result?.value;
+ const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps,retry);
+ // Only the selected exact session and requested completed intervals may render.
  const max=Math.ceil((session.closeMs-session.openMs)/600000);
+ const raw=result?.value;
+ const v=raw&&validHistoricalResponse(raw,session,steps,max)?raw:undefined;
+ const failed=Boolean(result?.error||(raw&&!v));
  const eligible=Boolean(!playing&&v&&steps===v.steps&&steps>=furthest.current&&forecastNext(v,'up'));
  const directionLabel=(direction:Direction)=>direction==='up'?'Up':direction==='down'?'Down':'Unchanged';
  const graded=scores.filter(s=>s.outcome!=='unscored'),correct=graded.filter(s=>s.outcome==='correct').length;
  useEffect(()=>{
   if(!result)return;
-  if(result.error){setPlaying(false);pending.current=null;setGuess(null);setFeedback('Interval could not be verified; no prediction scored.');return;}
+  if(failed){setPlaying(false);pending.current=null;setGuess(null);setFeedback('Interval could not be verified; no prediction scored.');return;}
   if(!v||v.identity.sha256!==session.sha256||v.steps!==steps)return;
   furthest.current=Math.max(furthest.current,steps);verified.current=Math.max(verified.current,steps);
   const attempt=pending.current;
@@ -70,25 +72,24 @@ function Replay({session,source,zone,setZone}:{session:Session;source:Source;zon
   setScores(prior=>prior.some(s=>s.step===score.step)?prior:[...prior,score]);
   setFeedback(score.outcome==='unscored'?'No observed next close; prediction not scored.':
    (score.outcome==='correct'?'Correct. ':'Not quite. ')+'Next observed close: '+directionLabel(score.actual!)+'.');
- },[result,v,session.sha256,steps]);
+ },[result,v,session.sha256,steps,failed]);
  // Playback advances only after the currently requested interval has arrived.
  // Pausing, changing speed, remounting a session, or a failed response cancels
  // the pending timer. Future intervals are never prefetched.
  useEffect(()=>{
   if(!playing)return;
-  if(steps>=max||result?.error){setPlaying(false);return;}
+  if(steps>=max||failed){setPlaying(false);return;}
   if(!v||v.steps!==steps||v.identity.sha256!==session.sha256)return;
   const timer=setTimeout(()=>{
-   pending.current=null;furthest.current=Math.max(furthest.current,steps+1);
+   pending.current=null;
    setFeedback('');setSteps(steps+1);
   },intervalMs);
   return ()=>clearTimeout(timer);
- },[playing,intervalMs,steps,max,result,v,session.sha256]);
+ },[playing,intervalMs,steps,max,failed,v,session.sha256]);
  function reveal(){
   if(!v||steps===max||v.steps!==steps)return;
   pending.current=eligible&&guess?forecastNext(v,guess):null;
-  // Returning to a revealed interval must not earn a second score.
-  furthest.current=Math.max(furthest.current,steps+1);
+  // The greatest revealed step advances only on a verified response. A failed read is not a revealed interval.
   setGuess(null);setFeedback('');setSteps(steps+1);
  }
  function back(){setPlaying(false);pending.current=null;setGuess(null);setFeedback('');setSteps(s=>Math.max(0,s-1));}
@@ -117,14 +118,14 @@ function Replay({session,source,zone,setZone}:{session:Session;source:Source;zon
   </div>
   <div className="sourceBar" role="group" aria-label="Replay controls">
    <button onClick={restart} disabled={steps===0}>Restart</button>
-   <button onClick={back} disabled={playing||steps===0||(!v&&!result?.error)}>Back</button>
+   <button onClick={back} disabled={playing||steps===0||(!v&&!failed)}>Back</button>
    <button onClick={reveal} disabled={playing||steps===max||!v}>Reveal next 10 min</button>
    <button type="button" onClick={()=>{if(playing)setPlaying(false);else if(v&&!guess&&steps<max){pending.current=null;setPlaying(true);}}} disabled={!playing&&(!v||!!guess||steps===max)}>{playing?'Pause playback':'Play intervals'}</button>
    <label htmlFor="history-playback-speed">Playback speed</label>
    <select id="history-playback-speed" value={intervalMs} onChange={e=>setIntervalMs(Number(e.target.value))}>
     <option value={4000}>Slow · 4 sec</option><option value={2000}>Normal · 2 sec</option><option value={1000}>Fast · 1 sec</option>
    </select>
-   <span role="status">{steps} of {max} intervals revealed</span>
+   <span role="status">{failed?`Interval ${steps} could not be verified`:`${steps} of ${max} intervals revealed`}</span>
   </div>
   <p className="quiet">Playback reveals one completed interval at a time and pauses at the last interval. Pause to make a prediction.</p>
   <section className="predictionDrill" aria-label="Prediction drill">
@@ -162,7 +163,7 @@ function Replay({session,source,zone,setZone}:{session:Session;source:Source;zon
     <button type="button" disabled={playing||!v||steps===verified.current||!!guess} onClick={()=>review(verified.current)}>Return to latest revealed interval</button>
    </details>}
   </section>
-  {result?.error?<p role="alert">Historical session unavailable. Choose another date or reload.</p>:!v?<p role="status">Loading selected interval…</p>:<>
+  {failed?<div role="alert"><p>Historical interval unavailable. Retry the same interval or go back to an already verified interval. Prior scores are preserved.</p><button type="button" onClick={()=>{setPlaying(false);setFeedback('');setRetry(n=>n+1);}}>Retry this interval</button></div>:!v?<p role="status">Loading selected interval…</p>:<>
    <Plot windows={v.windows} zone={zone}/>
    <p className="quiet">Unknown gaps (amber) and verified no-trade intervals (gray) have no fabricated candles.</p>
    <div className="tableWrap"><table aria-label="Revealed historical intervals"><thead><tr><th>End {zone}</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Coverage</th></tr></thead>
@@ -172,9 +173,9 @@ function Replay({session,source,zone,setZone}:{session:Session;source:Source;zon
  </>;
 }
 function Dates({symbol,zone,setZone}:{symbol:string;zone:ClockZone;setZone:(zone:ClockZone)=>void}){
- const r=useRequest<Source&{sessions:Session[]}>('?symbol='+encodeURIComponent(symbol));
- const [selected,setSelected]=useState('');
- if(r?.error)return <p role="alert">No sessions available for this symbol.</p>;
+ const [selected,setSelected]=useState(''),[retry,setRetry]=useState(0);
+ const r=useRequest<Source&{sessions:Session[]}>('?symbol='+encodeURIComponent(symbol),retry);
+ if(r?.error)return <div role="alert"><p>Could not load sessions for this symbol.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry dates</button></div>;
  if(!r?.value)return <p role="status">Loading historical dates…</p>;
  const sessions=r.value.sessions,session=sessions.find(s=>s.sha256===selected)??sessions[0];
  if(!session)return <p>No sessions available.</p>;
@@ -192,14 +193,14 @@ function Attribution({source}:{source:Source}){
  return <p className="quiet">{before}<a href={url} target="_blank" rel="noopener noreferrer">{label}</a>{after}</p>;
 }
 export default function HistoricalReference(){
- const r=useRequest<Catalog>('');
- const [symbol,select]=useState(''),[search,setSearch]=useState(''),[zone,setZone]=useState<ClockZone>('ET');
+ const [symbol,select]=useState(''),[search,setSearch]=useState(''),[zone,setZone]=useState<ClockZone>('ET'),[retry,setRetry]=useState(0);
+ const r=useRequest<Catalog>('',retry);
  const selected=r?.value?.symbols.find(s=>s.symbol===symbol)?.symbol??r?.value?.symbols[0]?.symbol;
  const filtered=searchHistoricalSymbols(r?.value?.symbols??[],search,selected);
  return <section className="instrument historyView historicalReference" aria-label="Historical practice">
  <div className="line"><h2>Historical pattern practice</h2><span className="sourceTag">NOT LIVE</span></div>
  <p>Practice reading earlier market movements one interval at a time. No trades, balances, orders or investment signals come from this reference chart.</p>
- {r?.error?<p role="alert">Historical reference is unavailable.</p>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
+ {r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
   <p><strong>{r.value.sourceLabel}</strong> · Fixed historical archive, not a live feed</p>
   <p>{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>
   <label htmlFor="historical-search">Find instrument</label><input id="historical-search" type="search" value={search} maxLength={32} placeholder="Search symbol, e.g. AAPL" onChange={e=>setSearch(e.target.value)}/>

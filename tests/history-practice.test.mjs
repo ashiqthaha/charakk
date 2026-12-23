@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText} from '../lib/history-practice.mjs';
+import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,validHistoricalResponse} from '../lib/history-practice.mjs';
 const window=(start,close,coverage='traded')=>({startMs:start,endMs:start+600000,coverage,candle:coverage==='traded'?{close}:null});
 const view=(windows,sha='fixture')=>({kind:'historical-chart-only',identity:{sha256:sha},windows,steps:windows.length,maxSteps:5});
 test('grades only the next adjacent observed close, not its opening price or future windows',()=>{
@@ -69,4 +69,19 @@ test('recap separates unknown observations and counts only valid revealed attemp
  assert.doesNotMatch(result,/future interval|sha256|priorClose/);
  assert.equal(predictionRecapText({symbol:'../unsafe',date:'2026-12-11',source:'IEX historical',scores,verifiedStep:4}),null);
  assert.equal(predictionRecapText({symbol:'AAPL',date:'2026-12-11',source:'IEX historical',scores,verifiedStep:0}),null);
+});
+
+
+test('replay display accepts only the requested pinned session and completed prefix',()=>{
+ const session={sha256:'fixture',symbol:'AAPL',exchange:'IEX',openMs:0,closeMs:900000};
+ const bar={startMs:0,endMs:600000,coverage:'traded',candle:{open:100,high:101,low:99,close:100,volume:10}};
+ const partial={startMs:600000,endMs:900000,coverage:'unknown',candle:null};
+ const v={kind:'historical-chart-only',identity:session,steps:1,maxSteps:2,windows:[bar]};
+ assert.equal(validHistoricalResponse(v,session,1,2),true);
+ assert.equal(validHistoricalResponse({...v,steps:0,windows:[]},session,0,2),true);
+ assert.equal(validHistoricalResponse({...v,steps:2,windows:[bar,partial]},session,2,2),true);
+ for(const bad of [{...v,windows:[bar,partial]},{...v,identity:{...session,sha256:'other'}},
+  {...v,identity:{...session,symbol:'MSFT'}},{...v,windows:[{...bar,endMs:900000}]},
+  {...v,windows:[{...bar,coverage:'unknown'}]},{...v,windows:[{...bar,candle:{...bar.candle,volume:-1}}]}])
+  assert.equal(validHistoricalResponse(bad,session,1,2),false);
 });
