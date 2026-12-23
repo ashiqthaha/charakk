@@ -144,3 +144,24 @@ source, mutate accounts, or change any trading price. Keep the original
 import reports and source evidence; the merge report records the batch pins
 and input provenance. For expansion, merge the original disjoint batches
 rather than feeding the resulting combined directory back to the merger.
+
+### Private data transfer before activation
+
+Transport the reviewed catalog as a private archive (not a Git object). The
+operator separately retains the archive SHA-256 and the manifest SHA-256.
+Before enabling the reference on the destination, run as the intended
+historical data reader under a private non-symlink parent directory:
+
+```sh
+python3 ops/install-hf-reference-archive.py /private/catalog.tar.gz \
+  ARCHIVE_SHA256 MANIFEST_SHA256 /private/new-catalog
+```
+
+This helper verifies both pins, bounds compressed and inflated sizes, rejects
+non-regular, duplicate and unexpected paths, hashes each tape, checks source
+and provenance, and publishes the verified manifest last in a new private
+directory. It never changes a running service, environment, accounts, flags,
+existing data or prior release. Operator review must still verify source terms
+and run the actual historical chart reader across the data before enabling the
+separate historical reference flag. No claims of a real-time or consolidated
+data feed are permitted.
