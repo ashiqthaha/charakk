@@ -165,3 +165,14 @@ existing data or prior release. Operator review must still verify source terms
 and run the actual historical chart reader across the data before enabling the
 separate historical reference flag. No claims of a real-time or consolidated
 data feed are permitted.
+
+### Finding a session in the full reference catalog
+
+The Historical practice screen now offers a symbol search, retaining the
+currently playing instrument and score until the learner explicitly selects a
+different one. “Choose random session” selects a different exact recorded
+session for the current instrument, starts the reveal cursor at zero and
+clears the local prediction score. It does not sample prices, alter the
+catalog, introduce synthetic candles, or mutate paper accounts. The full
+150-instrument catalog remains searchable even after a filter returns no
+matches.

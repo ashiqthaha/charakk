@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {forecastNext,gradeForecast} from '../lib/history-practice.mjs';
+import {searchHistoricalSymbols,randomHistoricalSession} from '../lib/history-selection.mjs';
 type Direction='up'|'down'|'flat';
 type Score={step:number;guess:Direction;actual?:Direction;outcome:'correct'|'incorrect'|'unscored'};
 type Source={sourceId:string;sourceLabel:string;attribution:string;kind:string};
@@ -111,18 +112,24 @@ function Dates({symbol}:{symbol:string}){
  if(!session)return <p>No sessions available.</p>;
  return <><label htmlFor="historical-date">Session date</label>
  <select id="historical-date" value={session.sha256} onChange={e=>setSelected(e.target.value)}>{sessions.map(s=><option key={s.sha256} value={s.sha256}>{date(s.openMs)} · {s.exchange}</option>)}</select>
+ <button type="button" disabled={sessions.length<2} onClick={()=>{const next=randomHistoricalSession(sessions,session.sha256);if(next)setSelected(next);}}>Choose random session</button>
+ <p className="quiet">Random session starts a fresh drill; your account and prior paper positions are unchanged.</p>
  <Replay key={session.sha256} session={session}/></>;
 }
 export default function HistoricalReference(){
  const r=useRequest<Source&{symbols:{symbol:string;count:number}[]}>('');
- const [symbol,select]=useState('');
+ const [symbol,select]=useState(''),[search,setSearch]=useState('');
  const selected=r?.value?.symbols.find(s=>s.symbol===symbol)?.symbol??r?.value?.symbols[0]?.symbol;
+ const filtered=searchHistoricalSymbols(r?.value?.symbols??[],search,selected);
  return <section className="instrument historyView historicalReference" aria-label="Historical practice">
  <div className="line"><h2>Historical pattern practice</h2><span className="sourceTag">NOT LIVE</span></div>
  <p>Practice reading earlier market movements one interval at a time. No trades, balances, orders or investment signals come from this reference chart.</p>
  {r?.error?<p role="alert">Historical reference is unavailable.</p>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
   <p><strong>{r.value.sourceLabel}</strong> · At least one day delayed</p>
-  <label htmlFor="historical-symbol">US instrument</label><select id="historical-symbol" value={selected??''} onChange={e=>select(e.target.value)}>{r.value.symbols.map(s=><option key={s.symbol}>{s.symbol}</option>)}</select>
+  <label htmlFor="historical-search">Find instrument</label><input id="historical-search" type="search" value={search} maxLength={32} placeholder="Search symbol, e.g. AAPL" onChange={e=>setSearch(e.target.value)}/>
+  <p role="status">{filtered.count} matching instruments{search?' · Select an instrument to switch.':''}</p>
+  {search&&<button type="button" onClick={()=>setSearch('')}>Clear instrument search</button>}
+  <label htmlFor="historical-symbol">US instrument</label><select id="historical-symbol" value={selected??''} onChange={e=>select(e.target.value)}>{filtered.options.map(s=><option key={s.symbol}>{s.symbol}</option>)}</select>
   {selected&&<Dates key={selected} symbol={selected}/>}
   <p className="quiet">{r.value.attribution}</p>
   {r.value.sourceId==='hf-iex-raw'&&<p className="quiet">Review the <a href="https://www.iex.io/legal/hist-data-terms" target="_blank" rel="noopener noreferrer">IEX Historical Data Terms of Use</a> and <a href="https://hfdatalibrary.com/pages/terms" target="_blank" rel="noopener noreferrer">HF Data Library Terms of Use</a>. This is IEX-only split-adjusted data for educational reference, never real-world trading.</p>}
