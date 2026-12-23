@@ -336,3 +336,5 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
 .predictionDrill{border:1px solid var(--line,#d8dfe8);border-radius:10px;padding:12px;margin:12px 0}.predictionDrill h3{margin:0 0 6px}.predictionDrill .sourceBar{display:flex;flex-wrap:wrap;gap:8px}.predictionDrill .sourceBar button[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px;font-weight:700}.predictionDrill p{margin:8px 0}
 
 .predictionReview{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.predictionReview summary{cursor:pointer;font-weight:650;padding:8px 0}.predictionReview label{display:flex;gap:8px;align-items:center;margin:8px 0}.predictionReview th button{min-height:40px;text-align:left;white-space:nowrap}.predictionReview .tableWrap{max-width:100%;overflow-x:auto}
+.predictionReview textarea{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;resize:vertical;border:1px solid var(--line);border-radius:.5rem;padding:.55rem .65rem;font:inherit;color:var(--fg);background:#fff;margin:.4rem 0}
+.predictionReview textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

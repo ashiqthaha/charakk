@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {forecastNext,gradeForecast,reviewPredictions} from '../lib/history-practice.mjs';
+import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText} from '../lib/history-practice.mjs';
 import {searchHistoricalSymbols,randomHistoricalSession} from '../lib/history-selection.mjs';
 type Direction='up'|'down'|'flat';
 type Score={step:number;guess:Direction;actual?:Direction;outcome:'correct'|'incorrect'|'unscored'};
@@ -40,14 +40,14 @@ function Plot({windows}:{windows:Window[]}){
  </g>;})}
  </svg>;
 }
-function Replay({session}:{session:Session}){
+function Replay({session,source}:{session:Session;source:Source}){
  const [steps,setSteps]=useState(0);
  const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
  const [guess,setGuess]=useState<Direction|null>(null),[scores,setScores]=useState<Score[]>([]);
  const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(0),verified=useRef(0);
  const [mistakesOnly,setMistakesOnly]=useState(false);
- const [feedback,setFeedback]=useState('');
- function restart(){setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setScores([]);setFeedback('');setSteps(0);}
+ const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
+ function restart(){setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
  const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps);
  // Retry by remounting here is handled at the parent; stepping back never fetches future candles.
@@ -96,6 +96,14 @@ function Replay({session}:{session:Session}){
   setGuess(null);setFeedback('');setSteps(step);
  }
  const reviewed=reviewPredictions(scores,verified.current,mistakesOnly) as Score[];
+ const recap=predictionRecap(scores,verified.current);
+ function downloadRecap(){
+  const text=predictionRecapText({symbol:session.symbol,date:date(session.openMs),source:source.sourceLabel+(source.sourceId==='hf-iex-raw'?' | Data provided for free by IEX. Terms: https://www.iex.io/legal/hist-data-terms; HF Data Library: https://hfdatalibrary.com/pages/terms':''),scores,verifiedStep:verified.current,note:reflection});
+  if(!text)return;
+  const href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');
+  a.href=href;a.download='charakk-'+session.symbol+'-'+date(session.openMs)+'-recap.txt';a.click();
+  setTimeout(()=>URL.revokeObjectURL(href),1000);
+ }
 
  return <>
   <p>{date(session.openMs)} · {session.exchange} · UTC · USD</p>
@@ -121,6 +129,17 @@ function Replay({session}:{session:Session}){
     <p className="quiet">{playing?'Playback running; pause to make a prediction.':steps<furthest.current?'Already revealed. Return to the latest interval to make a new prediction.':steps===max?'Session complete. Restart for another practice run.':'Reveal an observed interval first. Gaps cannot be used as prediction prices.'}</p>}
    <p role="status">{correct} correct out of {graded.length} scored · {scores.length-graded.length} unscored</p>
    {feedback&&<p role="status">{feedback}</p>}
+   {recap.attempts>0&&<details className="predictionReview">
+    <summary>Practice recap</summary>
+    <p className="quiet">Compare your own guesses by direction. This small sample is not a measure of trading returns or future results.</p>
+    <div className="tableWrap"><table aria-label="Prediction recap"><thead><tr><th>Guessed</th><th>Correct</th><th>Incorrect</th><th>Unscored</th></tr></thead><tbody>
+     {recap.breakdown.map(row=><tr key={row.guess}><th scope="row">{directionLabel(row.guess as Direction)}</th><td>{row.correct}</td><td>{row.incorrect}</td><td>{row.unscored}</td></tr>)}
+    </tbody></table></div>
+    <label htmlFor="practice-reflection">What did you notice? (optional)</label>
+    <textarea id="practice-reflection" maxLength={1000} rows={3} value={reflection} onChange={event=>setReflection(event.target.value)} placeholder="What pattern did you expect, and what surprised you?"/>
+    <p className="quiet">This reflection stays in this run until you download it. Do not include personal or brokerage details. The download contains only counts and your note, not market prices.</p>
+    <button type="button" disabled={playing||!!guess||!v||!!pending.current} onClick={downloadRecap}>Download practice recap</button>
+   </details>}
    {scores.length>0&&<details className="predictionReview">
     <summary>Review predictions ({scores.length})</summary>
     <p className="quiet">Revisit a completed interval from this run. Reviewing will not add another score or reveal future data.</p>
@@ -155,7 +174,7 @@ function Dates({symbol}:{symbol:string}){
  <select id="historical-date" value={session.sha256} onChange={e=>setSelected(e.target.value)}>{sessions.map(s=><option key={s.sha256} value={s.sha256}>{date(s.openMs)} · {s.exchange}</option>)}</select>
  <button type="button" disabled={sessions.length<2} onClick={()=>{const next=randomHistoricalSession(sessions,session.sha256);if(next)setSelected(next);}}>Choose random session</button>
  <p className="quiet">Random session starts a fresh drill; your account and prior paper positions are unchanged.</p>
- <Replay key={session.sha256} session={session}/></>;
+ <Replay key={session.sha256} session={session} source={r.value}/></>;
 }
 function Attribution({source}:{source:Source}){
  const label='IEX Historical Data Terms of Use',url='https://www.iex.io/legal/hist-data-terms';

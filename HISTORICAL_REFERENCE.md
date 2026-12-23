@@ -219,3 +219,15 @@ or unknown rather than treating scheduled days as proof of observed data.
 Existing tape hashes should be compared against a fresh expanded import,
 and activation must wait for a pinned private archive and normal release
 checks. Dates do not imply all listings traded on all sessions.
+
+## Personal practice recap
+After making a prediction, open Practice recap to compare correct, incorrect
+and unscored guesses for Up, Down and Unchanged. Only already verified
+first attempts in this run are included; missing observations are not wrong
+answers. A short optional reflection can be downloaded with the counts as a
+personal text file. The file contains no raw tape, candle prices, account,
+trade, balance or login information. No server write, new market request,
+leaderboard or investment recommendation is produced. The current run and
+reflection reset when you restart or choose another session; download first
+if you want to keep them. Genuine IEX recaps identify the historical source
+and link its terms. This is personal educational reference only.

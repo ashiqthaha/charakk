@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {forecastNext,gradeForecast,reviewPredictions} from '../lib/history-practice.mjs';
+import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText} from '../lib/history-practice.mjs';
 const window=(start,close,coverage='traded')=>({startMs:start,endMs:start+600000,coverage,candle:coverage==='traded'?{close}:null});
 const view=(windows,sha='fixture')=>({kind:'historical-chart-only',identity:{sha256:sha},windows,steps:windows.length,maxSteps:5});
 test('grades only the next adjacent observed close, not its opening price or future windows',()=>{
@@ -48,4 +48,25 @@ test('review includes only consistent already-revealed attempts, never uncovers 
  assert.deepEqual(reviewPredictions(rows,4),[good,mistake,gap]);
  assert.deepEqual(reviewPredictions(rows,4,true),[mistake]);
  assert.deepEqual(reviewPredictions(rows,0),[]);
+});
+
+
+test('recap separates unknown observations and counts only valid revealed attempts',()=>{
+ const scores=[
+  {step:2,guess:'up',actual:'up',outcome:'correct'},
+  {step:3,guess:'down',actual:'up',outcome:'incorrect'},
+  {step:4,guess:'flat',outcome:'unscored'},
+  {step:5,guess:'up',actual:'up',outcome:'correct'},
+ ];
+ assert.deepEqual(predictionRecap(scores,4),{attempts:3,correct:1,scored:2,breakdown:[
+  {guess:'up',correct:1,incorrect:0,unscored:0},
+  {guess:'down',correct:0,incorrect:1,unscored:0},
+  {guess:'flat',correct:0,incorrect:0,unscored:1},
+ ]});
+ const result=predictionRecapText({symbol:'AAPL',date:'2026-12-11',source:'IEX historical',scores,verifiedStep:4,note:'Momentum faded'});
+ assert.match(result,/1 correct out of 2 scored; 1 unscored/);assert.match(result,/Momentum faded/);
+ assert.match(result,/Unchanged: 0 correct, 0 incorrect, 1 unscored/);
+ assert.doesNotMatch(result,/future interval|sha256|priorClose/);
+ assert.equal(predictionRecapText({symbol:'../unsafe',date:'2026-12-11',source:'IEX historical',scores,verifiedStep:4}),null);
+ assert.equal(predictionRecapText({symbol:'AAPL',date:'2026-12-11',source:'IEX historical',scores,verifiedStep:0}),null);
 });
