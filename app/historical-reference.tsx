@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {forecastNext,gradeForecast} from '../lib/history-practice.mjs';
+import {forecastNext,gradeForecast,reviewPredictions} from '../lib/history-practice.mjs';
 import {searchHistoricalSymbols,randomHistoricalSession} from '../lib/history-selection.mjs';
 type Direction='up'|'down'|'flat';
 type Score={step:number;guess:Direction;actual?:Direction;outcome:'correct'|'incorrect'|'unscored'};
@@ -44,9 +44,10 @@ function Replay({session}:{session:Session}){
  const [steps,setSteps]=useState(0);
  const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
  const [guess,setGuess]=useState<Direction|null>(null),[scores,setScores]=useState<Score[]>([]);
- const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(0);
+ const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(0),verified=useRef(0);
+ const [mistakesOnly,setMistakesOnly]=useState(false);
  const [feedback,setFeedback]=useState('');
- function restart(){setPlaying(false);pending.current=null;furthest.current=0;setGuess(null);setScores([]);setFeedback('');setSteps(0);}
+ function restart(){setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setScores([]);setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
  const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps);
  // Retry by remounting here is handled at the parent; stepping back never fetches future candles.
@@ -59,7 +60,7 @@ function Replay({session}:{session:Session}){
   if(!result)return;
   if(result.error){setPlaying(false);pending.current=null;setGuess(null);setFeedback('Interval could not be verified; no prediction scored.');return;}
   if(!v||v.identity.sha256!==session.sha256||v.steps!==steps)return;
-  furthest.current=Math.max(furthest.current,steps);
+  furthest.current=Math.max(furthest.current,steps);verified.current=Math.max(verified.current,steps);
   const attempt=pending.current;
   if(!attempt)return;
   pending.current=null;
@@ -90,6 +91,12 @@ function Replay({session}:{session:Session}){
   setGuess(null);setFeedback('');setSteps(steps+1);
  }
  function back(){setPlaying(false);pending.current=null;setGuess(null);setFeedback('');setSteps(s=>Math.max(0,s-1));}
+ function review(step:number){
+  if(playing||!v||pending.current||!Number.isSafeInteger(step)||step<1||step>verified.current)return;
+  setGuess(null);setFeedback('');setSteps(step);
+ }
+ const reviewed=reviewPredictions(scores,verified.current,mistakesOnly) as Score[];
+
  return <>
   <p>{date(session.openMs)} · {session.exchange} · UTC · USD</p>
   <div className="sourceBar" role="group" aria-label="Replay controls">
@@ -114,6 +121,19 @@ function Replay({session}:{session:Session}){
     <p className="quiet">{playing?'Playback running; pause to make a prediction.':steps<furthest.current?'Already revealed. Return to the latest interval to make a new prediction.':steps===max?'Session complete. Restart for another practice run.':'Reveal an observed interval first. Gaps cannot be used as prediction prices.'}</p>}
    <p role="status">{correct} correct out of {graded.length} scored · {scores.length-graded.length} unscored</p>
    {feedback&&<p role="status">{feedback}</p>}
+   {scores.length>0&&<details className="predictionReview">
+    <summary>Review predictions ({scores.length})</summary>
+    <p className="quiet">Revisit a completed interval from this run. Reviewing will not add another score or reveal future data.</p>
+    <label><input type="checkbox" checked={mistakesOnly} onChange={e=>setMistakesOnly(e.target.checked)}/> Mistakes only</label>
+    <div className="tableWrap"><table aria-label="Prediction review"><thead><tr><th>Interval</th><th>Guess</th><th>Observed</th><th>Outcome</th></tr></thead><tbody>
+     {reviewed.map(score=><tr key={score.step}>
+      <th scope="row"><button type="button" aria-label={'Review interval '+score.step} disabled={playing||!v||steps===score.step||!!guess} onClick={()=>review(score.step)}>{score.step} · {time(Math.min(session.closeMs,session.openMs+score.step*600000))}</button></th>
+      <td>{directionLabel(score.guess)}</td><td>{score.actual?directionLabel(score.actual):'—'}</td><td>{score.outcome==='correct'?'Correct':score.outcome==='incorrect'?'Incorrect':'Unscored'}</td>
+     </tr>)}
+    </tbody></table></div>
+    {!reviewed.length&&<p>No incorrect predictions in this practice run.</p>}
+    <button type="button" disabled={playing||!v||steps===verified.current||!!guess} onClick={()=>review(verified.current)}>Return to latest revealed interval</button>
+   </details>}
   </section>
   {result?.error?<p role="alert">Historical session unavailable. Choose another date or reload.</p>:!v?<p role="status">Loading selected interval…</p>:<>
    <Plot windows={v.windows}/>

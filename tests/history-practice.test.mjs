@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {forecastNext,gradeForecast} from '../lib/history-practice.mjs';
+import {forecastNext,gradeForecast,reviewPredictions} from '../lib/history-practice.mjs';
 const window=(start,close,coverage='traded')=>({startMs:start,endMs:start+600000,coverage,candle:coverage==='traded'?{close}:null});
 const view=(windows,sha='fixture')=>({kind:'historical-chart-only',identity:{sha256:sha},windows,steps:windows.length,maxSteps:5});
 test('grades only the next adjacent observed close, not its opening price or future windows',()=>{
@@ -36,4 +36,16 @@ test('direction uses the cents shown on-screen; sub-cent differences cannot fals
  const before=view([window(0,100.001)]);
  const forecast=forecastNext(before,'flat');
  assert.equal(gradeForecast(forecast,view([window(0,100.001),window(600000,100.004)])).outcome,'correct');
+});
+
+test('review includes only consistent already-revealed attempts, never uncovers future intervals',()=>{
+ const good={step:2,guess:'up',actual:'up',outcome:'correct'};
+ const mistake={step:3,guess:'down',actual:'up',outcome:'incorrect'};
+ const gap={step:4,guess:'flat',outcome:'unscored'};
+ const future={step:5,guess:'up',actual:'down',outcome:'incorrect'};
+ const invalid={step:1,guess:'up',actual:'up',outcome:'correct'};
+ const rows=[gap,mistake,good,future,invalid,good,{...mistake,step:6,actual:'down'}];
+ assert.deepEqual(reviewPredictions(rows,4),[good,mistake,gap]);
+ assert.deepEqual(reviewPredictions(rows,4,true),[mistake]);
+ assert.deepEqual(reviewPredictions(rows,0),[]);
 });

@@ -194,3 +194,14 @@ do not grade guesses. No future interval is prefetched and no account/order
 state is written. Synthetic fixture browser tests exercise pause, end, session
 switch and sequential request order; genuine private 150-symbol archive test
 exercises play/pause and existing pattern practice.
+
+## Review pattern-recognition mistakes
+Once predictions have been graded, a collapsed review table lists each
+attempt's interval/end time, guess, observed direction and outcome. Mistakes
+only filters incorrect attempts; missing-price outcomes remain unscored.
+Review opens only a previously verified interval, disables regrading while
+behind the last revealed step, and offers return to the latest verified
+interval. No new price observations, account state or persistent analytics
+are included. Restart and changing session clear the review. Synthetic and
+genuine private archive browser fixtures exercise review, return, no regrade
+and unchanged accounts.
