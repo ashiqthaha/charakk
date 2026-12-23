@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         origin='http://127.0.0.1:'+proc.stdout.readline().decode().split()[-1]
         for width in (360,1366):
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM','/usr/bin/chromium'),
-                args=['--no-sandbox','--disable-gpu','--single-process'])
+                args=['--no-sandbox','--disable-gpu'])
             p=browser.new_page(viewport={'width':width,'height':844}, has_touch=width<500,
                 is_mobile=width<500)
             p.set_default_timeout(10000)

@@ -324,3 +324,7 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
 .kalari .resetWarning button:nth-of-type(2){background:#214d8b;color:white}
 .kalari .resetWarning button:last-child{background:white;color:var(--warn)}
 .kalari .kHead button:disabled{color:var(--muted);opacity:1}
+.arenaDesk .utcNote{font-size:12px;color:var(--muted);margin:4px 0}
+.arenaDesk .utcNote strong{display:block;color:#77470e;margin-top:3px}
+.arenaDesk .ranges button:last-child{color:var(--accent)}
+.arenaDesk .ranges button:last-child:disabled{color:var(--muted)}

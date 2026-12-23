@@ -162,7 +162,7 @@ function finalMarks(v){
  return Number.isSafeInteger(equity)&&equity>=55000&&equity===v.equity&&equity===v.result.netCents?marks:null;
 }
 
-export function kalariStore(db,config={}){
+export function kalariStore(db,config={},clock=Date.now){
  // Allocation only. Reading, marking and retrying always use the persisted key.
  const rotation=config.CHARAKK_KALARI_V2==='on'?scenarios:['A','B'];
  db.exec(`
@@ -177,7 +177,7 @@ export function kalariStore(db,config={}){
  `);
  const enabled=config.CHARAKK_SYNTHETIC_ARENA==='paper'&&config.CHARAKK_MARKET_ENABLED!=='true'&&
   config.CHARAKK_IEX_ENABLED!=='true'&&!config.CHARAKK_HISTORY_OWNER&&!config.CHARAKK_ACCESS_OWNER&&!config.CHARAKK_NATIVE_AUTH;
- const arena=enabled?arenaStore(db,finalMarks):null;
+ const arena=enabled?arenaStore(db,finalMarks,config.CHARAKK_ARENA_CLOCK==='utc-v1'):null;
  const read=db.prepare('SELECT saved FROM kalari_sample_v1 WHERE owner=?');
  const write=db.prepare('UPDATE kalari_sample_v1 SET saved=? WHERE owner=? AND saved=?');
  const create=db.prepare('INSERT INTO kalari_sample_v1 VALUES(?,?)');
@@ -194,7 +194,7 @@ export function kalariStore(db,config={}){
   if(!stored)archive.run(owner,final.round,v.run,JSON.stringify(final));
   return {...v,result:final.result,final};
  }
- function action(owner,input){
+ function action(owner,input,now){
   let row=read.get(owner);
   if(!row){
    create.run(owner,JSON.stringify(initial(null,rotation[0])));
@@ -210,7 +210,7 @@ export function kalariStore(db,config={}){
   if(Object.keys(input).some(k=>!['kind','run','rev',...fields].includes(k)))
    return [422,{error:'Unexpected practice field.'}];
   if(input.kind==='arena'){
-   if(!arena||!input.action||!arena.act(owner,current,input.action))return conflict;
+   if(!arena||!input.action||!arena.act(owner,current,input.action,now))return conflict;
    return [200,current];
   }
   if(state.run!==input.run||state.rev!==input.rev)return conflict;
@@ -222,14 +222,19 @@ export function kalariStore(db,config={}){
  function store(owner,input){
   db.exec('BEGIN IMMEDIATE');
   try{
-   const reply=action(owner,input);
-   if(arena&&reply[0]===200)reply[1].arena=arena.view(owner,reply[1]);
+   const now=clock(),reply=action(owner,input,now);
+   if(arena&&reply[0]===200)reply[1].arena=arena.view(owner,reply[1],now);
    // Keep scenario identity and debrief server-side until the close.
    if(reply[0]===200&&!reply[1].final&&debrief[reply[1].tape])delete reply[1].tape;
    db.exec('COMMIT');
    return reply;
   }catch(e){db.exec('ROLLBACK');throw e;}
  }
+ if(arena)store.sweep=()=>{
+  db.exec('BEGIN IMMEDIATE');
+  try{arena.sweep(clock());db.exec('COMMIT');}
+  catch(e){db.exec('ROLLBACK');throw e;}
+ };
  store.rounds=(owner,before=Number.MAX_SAFE_INTEGER)=>{
   const items=page.all(owner,before).map(row=>JSON.parse(row.saved));
   return {rounds:items.slice(0,5),before:items.length>5?items[4].round:null};
