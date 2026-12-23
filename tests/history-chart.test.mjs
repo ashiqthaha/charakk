@@ -28,6 +28,8 @@ test('off by default; explicitly approved and pinned manifest only',t=>{
 test('public catalog exposes no future prices; exact read-only replay preserves gaps',t=>{
  const {cfg,sessions}=setup(t);const c=historyChart(cfg,()=>now);
  assert.deepEqual(c.symbols().symbols,[{symbol:'DEMO',count:1},{symbol:'TEST',count:1}]);
+ assert.equal(c.symbols().coverageStartMs,Math.min(...sessions.map(s=>s.openMs)));
+ assert.equal(c.symbols().coverageEndMs,Math.max(...sessions.map(s=>s.closeMs)));
  assert.equal(JSON.stringify(c.sessions('TEST')).includes('"open":'),false);
  const sha=sessions[0].sha256;
  assert.deepEqual(c.view(sha,0).windows,[]);

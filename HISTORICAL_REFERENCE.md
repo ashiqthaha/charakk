@@ -176,3 +176,10 @@ clears the local prediction score. It does not sample prices, alter the
 catalog, introduce synthetic candles, or mutate paper accounts. The full
 150-instrument catalog remains searchable even after a filter returns no
 matches.
+
+The catalog endpoint reports first and last admitted session timestamps; the
+reference screen presents those actual archive dates instead of describing
+the fixed file as a rolling feed. Missing IEX intervals remain unknown, and
+the attribution includes the inline IEX terms link plus HF terms. The
+currently verified 150-stock 2026 archive spans Jan 2 through Dec 11; this
+does not assert a complete 365-day period or current prices.

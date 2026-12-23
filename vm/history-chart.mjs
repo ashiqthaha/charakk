@@ -32,6 +32,7 @@ export function historyChart(config,clock=Date.now) {
     !Array.isArray(m.sessions)||!m.sessions.length||m.sessions.length>150*366||
     !Number.isSafeInteger(m.minDelayMs)||m.minDelayMs<DAY)fail();
  const byHash=new Map(),bySymbol=new Map(),unique=new Set(),now=clock();
+ let coverageStartMs=Infinity,coverageEndMs=0;
  for(const s of m.sessions){
   if(!pin(s.sha256)||!id(s.issuerId)||!id(s.symbol,32)||!id(s.exchange,16)||s.currency!=='USD'||
      !aligned(s.openMs)||!aligned(s.closeMs)||s.closeMs<=s.openMs||s.closeMs-s.openMs>DAY||
@@ -42,6 +43,7 @@ export function historyChart(config,clock=Date.now) {
   const entry=Object.freeze({sha256:s.sha256,issuerId:s.issuerId,symbol:s.symbol,exchange:s.exchange,currency:s.currency,
      openMs:s.openMs,closeMs:s.closeMs,availableMs:s.availableMs});
   byHash.set(s.sha256,entry);
+  coverageStartMs=Math.min(coverageStartMs,s.openMs);coverageEndMs=Math.max(coverageEndMs,s.closeMs);
   const group=bySymbol.get(s.symbol)||[];
   // Do not allow reused tickers or conflicting exchange identities in this catalog.
   if(group.length&&(group[0].issuerId!==s.issuerId||group[0].exchange!==s.exchange))fail();
@@ -52,7 +54,7 @@ export function historyChart(config,clock=Date.now) {
  const attribution=Object.freeze({sourceId:m.sourceId,sourceLabel:m.sourceLabel,attribution:m.attribution,
   kind:'historical-chart-only',minDelayMs:m.minDelayMs});
  return Object.freeze({
-  symbols(){return {...attribution,symbols:[...bySymbol.keys()].sort().map(symbol=>({symbol,count:bySymbol.get(symbol).length}))};},
+  symbols(){return {...attribution,coverageStartMs,coverageEndMs,symbols:[...bySymbol.keys()].sort().map(symbol=>({symbol,count:bySymbol.get(symbol).length}))};},
   sessions(symbol){if(!bySymbol.has(symbol))fail();return {...attribution,sessions:bySymbol.get(symbol)};},
   view(sha,steps){
    const expected=byHash.get(sha);if(!expected||!Number.isSafeInteger(steps)||steps<0||steps>Math.ceil((expected.closeMs-expected.openMs)/STEP))fail();
