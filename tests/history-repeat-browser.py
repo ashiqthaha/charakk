@@ -68,14 +68,18 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             p.locator('form button').click();p.locator('.kalari .plot').wait_for()
             assert 'Synthetic archive & "demo"' in entry.inner_text() and 'simulated prices' in entry.inner_text()
             assert not history() and not p.get_by_role('region',name='Historical paper exercise').count()
-            p.evaluate('Math.random=()=>0')
             saved=storage()
             before=snapshot()
             click('Start guided drill')
             p.get_by_text('No verified candle revealed yet.').wait_for()
             keep='Keep session for repeat practice'
             assert not p.get_by_text(keep).count()
-            click('Reveal instrument and date')
+            with p.expect_response(lambda r:r.url.endswith('/api/history-blind')) as result:
+                click('Reveal instrument and date')
+            chosen=result.value.json()['identity']
+            tape,prior=(prior,tape) if chosen['sha256']==sha(prior) else (tape,prior)
+            start=json.loads(tape)['openMs']
+            assert chosen['sha256']==sha(tape)
             assert snapshot()==before
             click(keep)
             p.get_by_text('Kept in your practice notebook.').wait_for()
@@ -95,7 +99,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert not any('steps=' in u and not u.endswith('steps=0') for u in history())
             def reopen():
                 click('Practice notebook')
-                p.get_by_role('region',name='Kept sessions').get_by_text('DEMO · 2025-01-02',exact=False).wait_for()
+                p.get_by_role('region',name='Kept sessions').get_by_text('DEMO · '+('2025-01-02' if start==1735828200000 else '2025-01-01'),exact=False).wait_for()
                 calls.clear()
                 click('Reopen session')
             def zero():

@@ -114,11 +114,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.get_by_text('No verified candle revealed yet.').wait_for()
             click('Try $50 paper exercise');amounts('$50.00','0','$50.00')
             click('Start blind drill');p.get_by_text('No verified candle revealed yet.').wait_for()
-            click('Try $50 paper exercise');advance(1)
-            click('Review practice buy');click('Confirm practice buy')
+            assert wallet.count()==0 and not p.get_by_text('Try $50 paper exercise').count()
             assert 'Instrument and date hidden' in p.locator('body').inner_text()
-            assert 'TEST' not in wallet.inner_text() and '2025' not in wallet.inner_text()
-            assert all(method=='GET' and '/api/history-reference?' in u for method,u in reads)
+            assert all((method=='GET' and '/api/history-reference?' in u) or
+                       (method=='POST' and u==origin+'/api/history-blind') for method,u in reads)
             assert books()==state and account()==before
             print('PASS',width,'synthetic closes, fractional cost, oversell, cancel, gap, rewind, playback, reset, blind, no extra reads or database changes')
             context.close()

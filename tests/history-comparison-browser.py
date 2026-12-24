@@ -166,7 +166,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             click('Remove comparison run 1')
             assert table.get_by_role('row').count()==2 and first not in table.inner_text()
             # Blind run cannot be stored until identity is explicitly revealed.
-            p.evaluate('Math.random=()=>0');click('Start blind drill');p.get_by_text('Instrument and date hidden · USD',exact=True).wait_for()
+            click('Start blind drill');p.get_by_text('Instrument and date hidden · USD',exact=True).wait_for()
             p.get_by_text('No verified candle revealed yet.').wait_for()
             if genuine:
                 # A random genuine session can have opening gaps. Reveal until
@@ -185,7 +185,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert picker.count()==0 and '2025-02-07' not in drill.inner_text()
             assert drill.get_by_role('button',name='Keep run for comparison').is_disabled()
             click('Reveal instrument and date')
-            assert drill.get_by_role('button',name='Keep run for comparison').is_enabled()
+            drill.get_by_role('button',name='Keep run for comparison').click(trial=True)
             click('Keep run for comparison')
             assert 'Blind' in table.inner_text()
             click('Clear comparison runs');view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
@@ -222,8 +222,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 if os.getenv('CAPTURES'):
                     guided.screenshot(path=os.environ['CAPTURES']+f'/observation-{width}.png')
                 reads=requests[start_requests:]
-                assert len(reads)==3 and all(method=='GET' and u.endswith('&steps='+str(i)) for i,(method,u) in enumerate(reads,1))
-                assert len({u.split('&steps=')[0] for _,u in reads})==1
+                assert reads==[('POST',origin+'/api/history-blind')]*3
                 click('Back');expect(rows).to_have_count(3)
                 assert note.count()==0
                 click('Back');expect(rows).to_have_count(2)
@@ -237,7 +236,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     click('Reveal instrument and date')
                     click('Save observation')
                     drill.get_by_text('Saved to your practice notebook.',exact=True).wait_for()
-                    assert requests[prior:]==[('POST',origin+'/api/academy/notebook')]
+                    assert requests[prior:]==[('POST',origin+'/api/history-blind'),('POST',origin+'/api/academy/notebook')]
                 save()
                 click('Restart')
                 p.get_by_text('No verified candle revealed yet.').wait_for()

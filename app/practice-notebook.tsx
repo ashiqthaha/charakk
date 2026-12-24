@@ -8,7 +8,7 @@ export function usePracticeNotebook(){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[confirm,setConfirm]=useState('');
  const pending=useRef(false);
- async function request(action:string,body:Partial<Observation & Pick<KeptSession,'sha256'|'manifest'>>={}){
+ async function request(action:string,body:Partial<{token:string} & Observation & Pick<KeptSession,'sha256'|'manifest'>>={}){
   if(pending.current)return;
   pending.current=true;setBusy(true);setError('');setConfirm('');
   try{

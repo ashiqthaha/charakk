@@ -1,6 +1,6 @@
 import {kalariStore} from './dist/kalari.mjs';
 import {nativeAuth,googleAuth} from './dist/native.mjs';
-import {historyChart} from './history-chart.mjs';
+import {historyChart,blindPractice} from './history-chart.mjs';
 import {ownerAccess} from './dist/access.mjs';
 import {createServer} from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
@@ -92,6 +92,8 @@ if(config.CHARAKK_HISTORY_OWNER!==undefined){
 const history=ownerOnly||historyOwner?privateHistory():null;
 const historicalChart=historyChart(config);
 const archivePin=config.CHARAKK_HISTORICAL_MANIFEST_SHA256;
+const drills=historicalChart?blindPractice(historicalChart,archivePin):null;
+if(drills)setInterval(drills.sweep,60000).unref();
 function pinnedView(sha256,manifest,steps){
  if(!historicalChart||manifest!==archivePin||!/^[a-f0-9]{64}$/.test(sha256))throw Error();
  // Recheck the on-disk manifest on keep/reopen. Every step verifies the exact tape.
@@ -242,6 +244,18 @@ const server=createServer(async(req,res)=>{
    }
   }
   const canReadHistory=history&&session&&(ownerOnly||session.owner===historyOwner);
+  const drillScope=drills&&session?session.digest??dig(assertion):null;
+  if(pathname==='/api/history-blind'){
+   if(!session)return response(res,401,{error:'Sign in first.'});
+   if(!drills)return response(res,404,{error:'Historical reference is not enabled.'});
+   if(method!=='POST'||req.url!==pathname||!sameSite(req)||req.headers['x-practice-notebook']!==notebookScope(session)||
+      !req.headers['content-type']?.startsWith('application/json'))return response(res,403,{error:'Reopen practice.'});
+   try{
+    const input=JSON.parse(await body(req,512));
+    if(session.digest&&getSession(req)?.digest!==session.digest)throw Error();
+    return response(res,200,drills.act(drillScope,input));
+   }catch{return response(res,409,{error:'Drill unavailable. Start a new drill.'});}
+  }
   if(pathname==='/api/history-reference'){
    if(!session)return response(res,401,{error:'Sign in first.'});
    if(!historicalChart)return response(res,404,{error:'Historical reference is not enabled.'});
@@ -318,6 +332,7 @@ const server=createServer(async(req,res)=>{
   }
   if(method==='POST'&&!sameSite(req))return response(res,403,{error:'Same-origin requests only.'});
   if(method==='POST'&&pathname==='/logout'){
+   drills?.revoke(drillScope);
    google?.cancel(req);
    if(access&&!native)return move(res,'/cdn-cgi/access/logout',cookie('',0));
    if(session)db.prepare('DELETE FROM sessions WHERE digest=?').run(session.digest);
@@ -448,6 +463,7 @@ const server=createServer(async(req,res)=>{
      let verified;
      if(input.action==='keep-session'){
       try{
+       if(!drills.canKeep(drillScope,input.token,sha256,manifest))throw Error();
        const {sourceId,identity:{symbol,exchange,openMs,closeMs}}=pinnedView(sha256,manifest,0);
        verified={sha256,manifest,sourceId,symbol,exchange,openMs,closeMs};
       }catch{return response(res,409,{error:'Session unavailable. Reload historical practice.'});}

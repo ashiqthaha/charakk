@@ -52,7 +52,7 @@ python3 ../qa/history-wallet-browser.py
 
 ## Optional $50 historical exercise
 
-Open **Try $50 paper exercise** beneath the chart in a manual or blind replay.
+Open **Try $50 paper exercise** beneath the chart in a manual replay when separately enabled.
 Pause on the latest revealed observed interval. Choose Buy or Sell, enter shares
 in thousandths, review the cash change and confirm. The exercise starts with
 $50 of hypothetical cash, zero shares and no connections to account orders.
@@ -329,15 +329,25 @@ future windows are refused even if a response says it is historical. The account
 paper positions and archive are unchanged.
 
 ## Blind pattern drill
-Choose a random instrument and past session from the already available
-archive without showing its ticker or date on the practice screen. The same
-verified ten-minute replay, explicit gap handling and prediction scoring
-remain in force. Reveal the identity when ready; exporting a recap requires
-that explicit reveal. This is a UI learning aid, not concealment from browser
-developer tools, and does not hide the actual plotted prices. Starting a new
-drill or returning to manual selection clears the current score and note;
-download a recap before switching if desired. No new market source, account
-write, trade or order is added.
+Start a blind drill to have the server draw an available instrument and
+session. Before you reveal the identity, the drill sends only an opaque
+handle, feed category, duration and requested replay prefix with elapsed
+times. The chart starts empty. Each advance unlocks one more ten-minute
+interval and rewinding shows only the shorter prefix. Gaps stay visible.
+Source attribution remains visible. Prices can still be recognizable and
+the approved manual archive remains separately available.
+
+Reveal the identity to see the instrument and date, keep the session for
+identified repeat practice or download a recap. Restart draws the same
+session with a fresh handle. A new draw in another tab replaces the
+previous drill for that login. Save any notes you want before switching.
+The optional paper exercise stays unavailable during blind practice.
+
+The same-origin /api/history-blind POST endpoint accepts handles in JSON
+bodies only. Handles expire after 20 minutes, on logout or server restart.
+The server holds up to 512 active draws in memory, checks the approved
+manifest and verifies the selected tape on each view and reveal. A changed
+manifest invalidates active draws. There is no persistent drill identifier.
 
 ## Optional observed-volume view
 Show observed volume beneath the price chart and in the interval table to

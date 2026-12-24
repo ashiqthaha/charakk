@@ -67,14 +67,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert 'Synthetic archive & "demo"' in entry.inner_text() and 'simulated prices' in entry.inner_text()
             assert not history() and not p.get_by_role('region',name='Historical paper exercise').count()
             capture('landing')
-            p.evaluate('Math.random=()=>0')
             state=snapshot();stored=storage();calls.clear()
             click('Start guided drill')
             expect(p.get_by_label('Practice objective')).to_be_visible()
             p.get_by_text('No verified candle revealed yet.').wait_for()
-            base=origin+'/api/history-reference'
-            assert history()==[base,base+'?symbol=DEMO',base+'?sha='+sha(tape)+'&steps=0']
-            assert all(m=='GET' for m,u in calls) and snapshot()==state and storage()==stored
+            assert not history() and calls==[('POST',origin+'/api/history-blind')]*2
+            assert snapshot()==state and storage()==stored
             assert p.get_by_label('US instrument').count()==0 and p.get_by_label('Session date').count()==0
             assert p.get_by_role('group',name='Historical source and terms').is_visible()
             assert 'Instrument and date hidden' in p.locator('body').inner_text()
@@ -88,7 +86,6 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert snapshot()==state
             click('Reveal instrument and date');click('Save observation')
             p.get_by_text('Saved to your practice notebook.').wait_for()
-            p.evaluate('Math.random=()=>0.9')
             click('New blind drill')
             p.get_by_text('No verified candle revealed yet.').wait_for()
             p.get_by_label('Practice objective').select_option('volume')
@@ -117,6 +114,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             notes=book.get_by_role('article')
             expect(notes).to_have_count(2)
             original=notes.all_inner_texts()
+            original_dates=book.locator('time').all_inner_texts()
             assert len(set(book.locator('time').all_inner_texts()))==2
             calls.clear()
             obj=book.get_by_role('combobox',name='Objective',exact=True)
@@ -125,7 +123,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             obj.select_option('volume')
             expect(notes).to_have_count(1)
             click('Select observation 1')
-            date.select_option('2025-01-02')
+            date.select_option(original_dates[1])
             expect(notes).to_have_count(0)
             book.get_by_text('No observations match these filters.').wait_for()
             obj.select_option('')
@@ -166,7 +164,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert not notes.count() and snapshot()==state and not history()
             click('Close notebook');click('Start guided drill')
             p.get_by_text('No verified candle revealed yet.').wait_for()
-            assert len(history())==3 and history()[-1].endswith('&steps=0')
+            assert not history() and calls[-2:]==[('POST',origin+'/api/history-blind')]*2
             assert stored==storage() and snapshot()==state
             p.reload();p.locator('.terminal').wait_for()
             assert stored==storage()

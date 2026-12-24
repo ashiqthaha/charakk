@@ -3,9 +3,9 @@ import HistoryWallet from './history-wallet';
 import {currentClose} from '../lib/history-wallet.mjs';
 import {PracticeNotebook,SaveObservation,usePracticeNotebook} from './practice-notebook';
 import {objectives,observationPhase} from '../lib/history-objectives.mjs';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,confidenceRecap,confidenceLabel,validHistoricalResponse} from '../lib/history-practice.mjs';
-import {filterSessionDates,searchHistoricalSymbols,randomHistoricalSession,randomHistoricalInstrument,validBlindSessionList} from '../lib/history-selection.mjs';
+import {filterSessionDates,searchHistoricalSymbols,randomHistoricalSession} from '../lib/history-selection.mjs';
 import {historicalClock,historicalWindow} from '../lib/history-clock.mjs';
 import {revealedVolume,displayHistoricalVolume} from '../lib/history-volume.mjs';
 import {addHistoricalLevel,visibleHistoricalLevels,historicalLevel} from '../lib/history-levels.mjs';
@@ -22,12 +22,12 @@ declare const __HISTORICAL_EXERCISE__:boolean;
 type RunBoard={exercise:boolean;book:ReturnType<typeof usePracticeNotebook>;allocate:()=>number;save:(snapshot:PracticeRun)=>void;ids:number[];full:boolean;open:()=>void};
 function sourceForRecap(source:Source){return source.sourceLabel+(source.sourceId==='hf-iex-raw'?' | Data provided for free by IEX. Terms: https://www.iex.io/legal/hist-data-terms; HF Data Library: https://hfdatalibrary.com/pages/terms':'');}
 function saveText(text:string,filename:string){const href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=href;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);}
-type Catalog=Source&{symbols:{symbol:string;count:number}[];coverageStartMs:number;coverageEndMs:number};
+type Catalog=Source&{token?:string;durationMs?:number;symbols:{symbol:string;count:number}[];coverageStartMs:number;coverageEndMs:number};
 type Candle={open:number;high:number;low:number;close:number;volume:number};
 type Window={startMs:number;endMs:number;coverage:'traded'|'no-trades'|'unknown';candle:Candle|null};
 type View=Source&{identity:Session;steps:number;maxSteps:number;windows:Window[]};
 const date=(t:number)=>new Date(t).toISOString().slice(0,10);
-type ClockZone='ET'|'UTC';
+type ClockZone='ET'|'UTC'|'elapsed';
 type PriceField='open'|'high'|'low'|'close';
 type Mark={id:string;step:number;field:PriceField;endMs:number;price:number};
 const money=(n:number)=>n.toFixed(2);
@@ -41,7 +41,13 @@ function useRequest<T>(query:string|null,retry=0,manifest?:string){
    headers['X-Repeat-Manifest']=manifest;
    headers['X-Practice-Notebook']=document.getElementById('root')?.dataset.notebook??'';
   }
-  fetch('/api/history-reference'+query,{headers,signal:abort.signal,cache:'no-store'}).then(async r=>{
+  const opaque=query.startsWith('{');
+  if(opaque){
+   headers['Content-Type']='application/json';
+   headers['X-Practice-Notebook']=document.getElementById('root')?.dataset.notebook??'';
+  }
+  fetch(opaque?'/api/history-blind':'/api/history-reference'+query,{headers,signal:abort.signal,cache:'no-store',
+   ...(opaque?{method:'POST',body:query}:{})}).then(async r=>{
    const pin=r.headers.get('X-Charakk-Manifest')??'';
    if(!r.ok||(manifest&&pin!==manifest))throw Error();
    const value=await r.json();if(value.kind!=='historical-chart-only')throw Error();
@@ -145,16 +151,20 @@ function SpanComparison({windows,zone,a,b,setA,setB,open,setOpen,playing,info}:{
   </section>:<p className="quiet">{hidden?'A selected endpoint is not currently revealed. Reveal it again or choose another.':a>0&&b>0&&a>=b?'Choose A earlier than B.':'Choose two observed intervals to measure.'}</p>}
  </details>;
 }
-function Replay({session,source,zone,setZone,board,blind=false,repeat}:{repeat?:KeptSession;session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard;blind?:boolean}){
+function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat}:{resetBlind?:()=>void;repeat?:KeptSession;session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard;blind?:boolean}){
  const [objective,setObjective]=useState<keyof typeof objectives>('trend');
  const [mark,setMark]=useState<{step:number;choice:string}|null>(null);
  const focus=objectives[objective];
- const [identityRevealed,setIdentityRevealed]=useState(false),[showVolume,setShowVolume]=useState(false);
+ const [showVolume,setShowVolume]=useState(false);
+ const [revealing,askReveal]=useState(false);
+ const disclosure=useRequest<{identity:Session;manifest:string}>(blind&&revealing?JSON.stringify({action:'reveal',token:session.sha256}):null);
+ const identified=disclosure?.value?.identity;
+ const known=identified??session;
  const [anatomyStep,setAnatomyStep]=useState(0),[anatomyOpen,setAnatomyOpen]=useState(false);
  const [spanA,setSpanA]=useState(0),[spanB,setSpanB]=useState(0),[spanOpen,setSpanOpen]=useState(false);
  const [levels,setLevels]=useState<Mark[]>([]),[levelStep,setLevelStep]=useState(0),[levelField,setLevelField]=useState<PriceField>('close'),[levelPanelOpen,setLevelPanelOpen]=useState(false);
  const guided=blind||!!repeat;
- const concealed=blind&&!identityRevealed;
+ const concealed=blind&&!identified;
  const [steps,setSteps]=useState(0),[retry,setRetry]=useState(0);
  const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
  const [guess,setGuess]=useState<Direction|null>(null),[scores,setScores]=useState<Score[]>([]);
@@ -164,12 +174,12 @@ function Replay({session,source,zone,setZone,board,blind=false,repeat}:{repeat?:
  const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
  const [runId,setRunId]=useState(0),[saveNotice,setSaveNotice]=useState('');
  const [observationId,setObservationId]=useState(()=>crypto.randomUUID());
- function restart(){setObservationId(crypto.randomUUID());setMark(null);if(guided){setIdentityRevealed(false);setShowVolume(objective==='volume');}setRunId(0);setSaveNotice('');setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
+ function restart(){if(resetBlind){resetBlind();return;}setObservationId(crypto.randomUUID());setMark(null);if(guided){setShowVolume(objective==='volume');}setRunId(0);setSaveNotice('');setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
- const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps+(repeat?'&repeat=1':''),retry,repeat?.manifest);
+ const result=useRequest<View>(blind?JSON.stringify({action:'view',token:session.sha256,steps}):'?sha='+session.sha256+'&steps='+steps+(repeat?'&repeat=1':''),retry,repeat?.manifest);
  // Only the selected exact session and requested completed intervals may render.
  const max=Math.ceil((session.closeMs-session.openMs)/600000);
- const raw=result?.value;
+ const raw=useMemo(()=>blind&&result?.value?{...result.value,identity:session}:result?.value,[blind,result,session]);
  const v=raw&&validHistoricalResponse(raw,session,steps,max)?raw:undefined;
  const phase=guided&&v?observationPhase(v.windows,objective,mark,steps===max):'waiting';
  const reflect=steps>=furthest.current&&(phase==='review'||phase==='insufficient');
@@ -237,16 +247,16 @@ function Replay({session,source,zone,setZone,board,blind=false,repeat}:{repeat?:
  </div>;
  function downloadRecap(){
   if(concealed)return;
-  const text=predictionRecapText({symbol:session.symbol,date:date(session.openMs),source:sourceForRecap(source),scores,verifiedStep:verified.current,note:reflection});
+  const text=predictionRecapText({symbol:known.symbol,date:date(known.openMs),source:sourceForRecap(source),scores,verifiedStep:verified.current,note:reflection});
   if(!text)return;
-  saveText((blind?'Focus · '+focus.title+'\n'+firstLook+'\n':'')+text,'charakk-'+session.symbol+'-'+date(session.openMs)+'-recap.txt');
+  saveText((blind?'Focus · '+focus.title+'\n'+firstLook+'\n':'')+text,'charakk-'+known.symbol+'-'+date(known.openMs)+'-recap.txt');
  }
 
  const saved=board.ids.includes(runId);
  function saveRun(){
   if(concealed||playing||guess||!v||pending.current||(!saved&&board.full))return;
   const id=runId||board.allocate();
-  const snapshot=practiceSnapshot({id,symbol:session.symbol,date:date(session.openMs),source:sourceForRecap(source),scores,verifiedStep:verified.current,blind});
+  const snapshot=practiceSnapshot({id,symbol:known.symbol,date:date(known.openMs),source:sourceForRecap(source),scores,verifiedStep:verified.current,blind});
   if(!snapshot)return;
   setRunId(id);board.save(snapshot);setSaveNotice(saved?'Comparison run updated.':'Run added to practice comparison.');
  }
@@ -256,12 +266,13 @@ function Replay({session,source,zone,setZone,board,blind=false,repeat}:{repeat?:
   {repeat&&<strong>Repeat practice · Known session · {repeat.symbol}</strong>}
   {concealed?<div className="sourceBar" role="group" aria-label="Blind session identity">
    <p>Instrument and date hidden · USD</p>
-   <button type="button" onClick={()=>setIdentityRevealed(true)}>Reveal instrument and date</button>
-  </div>:<p>{blind?session.symbol+' · ':''}{date(session.openMs)} · {session.exchange} · USD</p>}
-  {blind&&identityRevealed&&v&&result?.manifest&&<div className="sourceBar">
-   {board.book.kept.some(k=>k.sha256===session.sha256&&k.manifest===result.manifest)?
+   <button type="button" disabled={!v||playing||revealing} onClick={()=>askReveal(true)}>Reveal instrument and date</button>
+   {disclosure?.error&&<span role="alert">Identity unavailable. Start a new blind drill.</span>}
+  </div>:<p>{blind?known.symbol+' · ':''}{date(known.openMs)} · {known.exchange} · USD</p>}
+  {blind&&identified&&v&&disclosure?.value?.manifest&&<div className="sourceBar">
+   {board.book.kept.some(k=>k.sha256===known.sha256&&k.manifest===disclosure.value.manifest)?
     <span role="status">Kept in your practice notebook.</span>:
-    <button type="button" disabled={playing||board.book.busy} onClick={()=>board.book.request('keep-session',{sha256:session.sha256,manifest:result.manifest})}>Keep session for repeat practice</button>}
+    <button type="button" disabled={playing||board.book.busy} onClick={()=>board.book.request('keep-session',{token:session.sha256,sha256:known.sha256,manifest:disclosure.value.manifest})}>Keep session for repeat practice</button>}
    {board.book.error&&!board.book.open&&<span role="alert">{board.book.error}</span>}
   </div>}
   {guided&&<div className="practiceFocus">
@@ -273,13 +284,13 @@ function Replay({session,source,zone,setZone,board,blind=false,repeat}:{repeat?:
    </label>:<strong>{focus.title}</strong>}
    <p>{focus.prompt}</p>
   </div>}
-  <div className="sourceBar" role="group" aria-label="Historical clock">
+  {blind?<p>Elapsed time from session open · 10-minute intervals</p>:<div className="sourceBar" role="group" aria-label="Historical clock">
    <label htmlFor="reference-time-zone">Chart clock</label>
    <select id="reference-time-zone" value={zone} onChange={event=>setZone(event.target.value as ClockZone)}>
     <option value="ET">New York (ET)</option><option value="UTC">UTC</option>
    </select>
    <span>Historical session: {historicalWindow(session.openMs,session.closeMs,zone)}</span>
-  </div>
+  </div>}
   <div className="sourceBar" role="group" aria-label="Replay controls">
    <button onClick={restart} disabled={steps===0&&!furthest.current}>Restart</button>
    <button onClick={back} disabled={playing||steps===0||(!v&&!failed)}>Back</button>
@@ -294,7 +305,7 @@ function Replay({session,source,zone,setZone,board,blind=false,repeat}:{repeat?:
   <p className="quiet">Playback reveals one completed interval at a time and pauses at the last interval. Pause to make a prediction.</p>
   <label><input type="checkbox" checked={showVolume} onChange={e=>setShowVolume(e.target.checked)}/> Show observed volume</label>
   {pricePlot}
-  {__HISTORICAL_EXERCISE__&&!repeat&&board.exercise&&(!result||result.exercise)&&<HistoryWallet key={observationId} quote={currentClose(v,furthest.current,playing)}
+  {__HISTORICAL_EXERCISE__&&!blind&&!repeat&&board.exercise&&(!result||result.exercise)&&<HistoryWallet key={observationId} quote={currentClose(v,furthest.current,playing)}
    reviewing={!v||steps<furthest.current} playing={playing} zone={zone}/>}
   <section className="predictionDrill" aria-label="Prediction drill">
    {guided&&v&&<section aria-label="Guided observation">
@@ -311,7 +322,7 @@ function Replay({session,source,zone,setZone,board,blind=false,repeat}:{repeat?:
      <p>{phase==='insufficient'?'Too few observations for this comparison. What remains uncertain?':mark?focus.review:'What changed between the first and last observations?'}</p>
      {reflectionField}
      {mark&&phase==='review'&&<SaveObservation book={board.book} concealed={concealed} paused={!playing}
-      entry={{id:observationId,date:date(session.openMs),objective,impression:mark.choice,reflection}}/>}
+      entry={{id:observationId,date:date(known.openMs),objective,impression:mark.choice,reflection}}/>}
     </>}
    </section>}
    <h3>Predict the next close</h3>
@@ -434,24 +445,11 @@ function Dates({symbol,zone,setZone,board}:{symbol:string;zone:ClockZone;setZone
  </div>
  <Replay key={session.sha256} session={session} source={r.value} zone={zone} setZone={setZone} board={board}/></>;
 }
-// A blind drill selects from metadata only. Identity is hidden in the interface,
-// not a claim of secrecy from browser developer tools. No tape interval is
-// prefetched; Replay remains the sole consumer of the verified step endpoint.
-function BlindDates({symbol,zone,setZone,board}:{symbol:string;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard}){
- const [selected,setSelected]=useState(''),[retry,setRetry]=useState(0);
- const r=useRequest<Source&{sessions:Session[]}>('?symbol='+encodeURIComponent(symbol),retry);
- const valid=r?.value&&validBlindSessionList(r.value.sessions,symbol);
- useEffect(()=>{
-  if(!selected&&valid&&r?.value?.sessions?.length){
-   const next=randomHistoricalSession(r.value.sessions,'');
-   if(next)setSelected(next);
-  }
- },[r,selected,valid]);
- if(r?.error||(r?.value&&!valid))return <div role="alert"><p>Could not load the blind session.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry blind session</button></div>;
- if(!r?.value||(!selected&&r.value.sessions.length))return <p role="status">Choosing a historical session…</p>;
- const session=r.value.sessions.find(row=>row.sha256===selected);
- if(!session)return <p>No sessions available. Start another blind drill.</p>;
- return <Replay key={session.sha256} session={session} source={r.value} zone={zone} setZone={setZone} board={board} blind/>;
+// Relative identity exists only to reuse the verified-prefix chart helpers.
+// The token is a per-draw handle, never a tape pin or a URL parameter.
+function BlindReplay({draw,board,reset}:{draw:Catalog;board:RunBoard;reset:()=>void}){
+ const session=useMemo(()=>({sha256:draw.token!,symbol:'',exchange:'',openMs:0,closeMs:draw.durationMs!}),[draw]);
+ return <Replay session={session} source={draw} zone="elapsed" setZone={()=>{}} board={board} blind resetBlind={reset}/>;
 }
 function Attribution({source}:{source:Source}){
  if(source.sourceId!=='hf-iex-raw')return <p className="quiet">{source.attribution}</p>;
@@ -469,50 +467,49 @@ function Attribution({source}:{source:Source}){
 export default function HistoricalReference({exercise=false,guided=false,initialRepeat=null}:{initialRepeat?:KeptSession|null;exercise?:boolean;guided?:boolean}){
  const [symbol,select]=useState(''),[search,setSearch]=useState(''),[zone,setZone]=useState<ClockZone>('ET'),[retry,setRetry]=useState(0);
  const [repeat,setRepeat]=useState(initialRepeat),[repeatRun,nextRepeat]=useState(0);
- const [drawing,setDrawing]=useState(guided);
- const [blind,setBlind]=useState<{symbol:string;run:number}|null>(null);
+ const [blind,setBlind]=useState<{run:number;reset?:string}|null>(guided?{run:1}:null);
+ const [boardOpen,setBoardOpen]=useState(false);
  const [runs,setRuns]=useState<PracticeRun[]>([]),nextRun=useRef(0),boardRef=useRef<HTMLDetailsElement>(null);
  const book=usePracticeNotebook();
- const r=useRequest<Catalog>('',retry);
+ const request=useRequest<Catalog>(blind?JSON.stringify(blind.reset?{action:'reset',token:blind.reset}:{action:'draw'}):'',blind?.run??retry);
+ const r=useMemo(()=>{
+  if(!blind||!request?.value)return request;
+  const {token,durationMs,sourceId}=request.value;
+  if(!token||!/^[-_a-zA-Z0-9]{43}$/.test(token)||!durationMs||!Number.isSafeInteger(durationMs)||durationMs<60000||durationMs>86400000)return {...request,error:true,value:undefined};
+  return {...request,value:{...request.value,symbols:[],sourceLabel:document.getElementById('root')?.dataset.historicalLabel??'Historical archive',
+   attribution:sourceId==='hf-iex-raw'?'':'Historical practice · Educational use only'}};
+ },[request,blind]);
  const board:RunBoard={exercise:exercise&&r?.exercise===true,book,allocate:()=>++nextRun.current,save:snapshot=>setRuns(prior=>savePracticeSnapshot(prior,snapshot)),ids:runs.map(r=>r.id),full:runs.length>=MAX_PRACTICE_RUNS,open:()=>{const node=boardRef.current;if(node){node.open=true;node.scrollIntoView({block:"start"});node.querySelector("summary")?.focus();}}};
- // Direct entry must not mount Dates first or disclose a default symbol.
- useEffect(()=>{
-  if(!drawing||!r?.value)return;
-  const chosen=randomHistoricalInstrument(r.value.symbols,null);
-  if(chosen)setBlind({symbol:chosen,run:1});
-  setDrawing(false);
- },[drawing,r]);
  const selected=r?.value?.symbols.find(s=>s.symbol===symbol)?.symbol??r?.value?.symbols[0]?.symbol;
  const filtered=searchHistoricalSymbols(r?.value?.symbols??[],search,selected);
  function startBlind(){
   book.close();setRepeat(null);
-  const chosen=randomHistoricalInstrument(r?.value?.symbols??[],blind?.symbol??selected);
-  if(chosen)setBlind({symbol:chosen,run:(blind?.run??0)+1});
+  setBlind({run:(blind?.run??0)+1});
  }
 
  return <section className="instrument historyView historicalReference" aria-label="Historical practice">
  <div className="line"><h2>Historical pattern practice</h2><span className="sourceTag">NOT LIVE</span></div>
  <p>Practice reading earlier market movements one interval at a time. Educational use only. No real money, investment advice or trading signals.</p>
- {r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value||drawing?<p role="status">Loading historical catalog…</p>:<>
+ {blind&&r?.error?<div role="alert"><p>Could not load the blind session.</p><button type="button" onClick={startBlind}>Retry blind session</button><button type="button" onClick={()=>setBlind(null)}>Choose instrument</button></div>:r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
   <p><strong>{r.value.sourceLabel}</strong> · Fixed historical archive, not a live feed</p>
   <Attribution source={r.value}/>
-  <p>{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>
+  {!blind&&<p>{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>}
   <PracticeNotebook book={book} reopen={item=>{setBlind(null);setRepeat(item);nextRepeat(n=>n+1);}}/>
   <div className="sourceBar" role="group" aria-label="Practice session selection">
    <button type="button" aria-pressed={!blind&&!repeat} onClick={()=>{setRepeat(null);setBlind(null);}}>Choose instrument</button>
-   <button type="button" aria-pressed={!!blind} onClick={startBlind} disabled={!r.value.symbols.length}>{blind?'New blind drill':'Start blind drill'}</button>
+   <button type="button" aria-pressed={!!blind} onClick={startBlind} disabled={!blind&&!r.value.symbols.length}>{blind?'New blind drill':'Start blind drill'}</button>
   </div>
   <p className="quiet">{repeat?'Revisit your observations with the instrument and date visible.':blind?'Choose a focus, reveal two observed intervals and record your first impression. Revisit it after another observation.':'Start a random session with the instrument and date hidden, or select a session below.'} Predictions are optional. A new drill clears your score and unsaved reflection.</p>
   {repeat?(r.manifest===repeat.manifest&&r.value.sourceId===repeat.sourceId?
    <Replay key={repeatRun} session={repeat} source={r.value} zone={zone} setZone={setZone} board={board} repeat={repeat}/>:
-   <p role="alert">Kept session unavailable in this archive. No other session was loaded.</p>):blind?<BlindDates key={blind.run} symbol={blind.symbol} zone={zone} setZone={setZone} board={board}/>:<>
+   <p role="alert">Kept session unavailable in this archive. No other session was loaded.</p>):blind?<BlindReplay key={blind.run} draw={r.value} board={board} reset={()=>setBlind({run:blind.run+1,reset:r.value?.token})}/>:<>
   <label htmlFor="historical-search">Find instrument</label><input id="historical-search" type="search" value={search} maxLength={32} placeholder="Search symbol, e.g. AAPL" onChange={e=>setSearch(e.target.value)}/>
   <p role="status">{filtered.count} matching instruments{search?' · Select an instrument to switch.':''}</p>
   {search&&<button type="button" onClick={()=>setSearch('')}>Clear instrument search</button>}
   <label htmlFor="historical-symbol">US instrument</label><select id="historical-symbol" value={selected??''} onChange={e=>select(e.target.value)}>{filtered.options.map(s=><option key={s.symbol}>{s.symbol}</option>)}</select>
   {selected&&<Dates key={selected} symbol={selected} zone={zone} setZone={setZone} board={board}/>}
   </>}
-  <details ref={boardRef} className="predictionReview">
+  <details ref={boardRef} className="predictionReview" open={boardOpen} onToggle={e=>setBoardOpen(e.currentTarget.open)}>
     <summary>Compare practice runs ({runs.length})</summary>
     <p className="quiet">Keep up to {MAX_PRACTICE_RUNS} run summaries across session changes. These counts stay only in this open Historical practice view, not in your account or browser storage. Download before leaving or refreshing.</p>
     <p className="quiet">Repeated sessions may be familiar. Compare your own observations, not trading results or independent forecasts. No prices or notes are kept here.</p>

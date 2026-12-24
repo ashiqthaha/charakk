@@ -2,7 +2,7 @@
 // No market orders, browser-supplied prices, remote calls, or database writes.
 import {openSync,readFileSync,fstatSync,closeSync,constants,lstatSync,realpathSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,randomBytes,randomInt} from 'node:crypto';
 import {admitHistoricalTape} from './delayed-session-tape.mjs';
 
 const MIN=60_000, DAY=86_400_000, STEP=10*MIN;
@@ -73,4 +73,58 @@ export function historyChart(config,clock=Date.now) {
    return {...attribution,identity:expected,steps,maxSteps:Math.ceil((expected.closeMs-expected.openMs)/STEP),windows:tape.view(cursor)};
   }
  });
+}
+
+// One opaque draw per authenticated session. The chart instance is bound to
+// one approved source and manifest. No owner IDs, prices or client picks stored.
+export function blindPractice(chart,manifest,clock=Date.now){
+ const active=new Map(),ttl=20*60_000,limit=512;
+ function sweep(){
+  const now=clock();
+  for(const [key,row] of active)if(row.until<=now)active.delete(key);
+ }
+ function current(scope,token){
+  const row=active.get(scope);
+  if(!row||row.token!==token||row.until<=clock())fail();
+  return row;
+ }
+ function checkArchive(){
+  try{chart.verifyManifest();}catch{active.clear();fail();}
+ }
+ function act(scope,{action,token,steps}){
+  if(!scope)fail();
+  if(action==='draw'||action==='reset'){
+   sweep();
+   const prior=action==='reset'?current(scope,token):active.get(scope);
+   if(!prior&&active.size>=limit)fail();
+   checkArchive();
+   const {symbols,sourceId,kind}=chart.symbols();
+   const choices=symbols.filter(s=>symbols.length===1||s.symbol!==prior?.session.symbol);
+   const group=chart.sessions(choices[randomInt(choices.length)].symbol).sessions;
+   const pool=action==='reset'?[prior.session]:group.filter(s=>group.length===1||s.sha256!==prior?.session.sha256);
+   const session=pool[randomInt(pool.length)];
+   const next=randomBytes(32).toString('base64url');
+   active.set(scope,{token:next,session,until:clock()+ttl,high:-1,revealed:false});
+   return {kind,token:next,durationMs:session.closeMs-session.openMs,
+    sourceId:sourceId==='hf-iex-raw'?sourceId:'fixture'};
+  }
+  const row=current(scope,token),s=row.session;
+  if(action==='reveal'&&row.high>=0){
+   checkArchive();
+   const {kind,identity}=chart.view(s.sha256,0);
+   row.revealed=true;
+   return {kind,identity,manifest};
+  }
+  if(action!=='view'||!Number.isSafeInteger(steps)||steps<0||steps>row.high+1)fail();
+  checkArchive();
+  const view=chart.view(s.sha256,steps);
+  row.high=Math.max(row.high,steps);
+  return {kind:view.kind,steps,maxSteps:view.maxSteps,windows:view.windows.map(w=>({
+   startMs:w.startMs-s.openMs,endMs:w.endMs-s.openMs,coverage:w.coverage,candle:w.candle
+  }))};
+ }
+ return {act,sweep,revoke:scope=>active.delete(scope),canKeep(scope,token,sha,pin){
+  const row=current(scope,token);
+  return row.revealed&&row.session.sha256===sha&&pin===manifest;
+ }};
 }
