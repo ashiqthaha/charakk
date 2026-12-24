@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,writeFileSync,rmSync,symlinkSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,rmSync,symlinkSync,renameSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -152,4 +152,81 @@ test('reveal, restart of known session, revoked login and changed archive invali
  writeFileSync(join(dir,'manifest.json'),'{}');
  assert.throws(()=>act('owner',{action:'resume',ticket}));
  assert.equal(offer('owner'),null);
+});
+
+function queued(t){
+ const {cfg,dir}=setup(t);
+ let time=now;
+ const drills=blindPractice(historyChart(cfg,()=>now),cfg.CHARAKK_HISTORICAL_MANIFEST_SHA256,()=>time);
+ t.after(()=>drills.close());
+ const send=(scope,input)=>drills.request(scope,input,()=>{});
+ return {drills,send,dir,expire:()=>{time+=20*M;}};
+}
+
+test('worker orders progress and rechecks resume, owner, expiry and logout at completion',async t=>{
+ const {drills,send,expire}=queued(t);
+ const draw=()=>send('a',{action:'draw'});
+ const {token}=await draw();
+ const view=steps=>send('a',{action:'view',steps,token});
+ const [zero,first]=await Promise.all([view(0),view(1)]);
+ assert.deepEqual(zero.windows,[]);
+ assert.equal(first.windows.length,1);
+ const ticket=drills.offer('a');
+ const back=view(0);
+ await assert.rejects(send('a',{action:'resume',ticket}));
+ assert.deepEqual(await back,zero);
+ const replacement=draw();
+ await assert.rejects(view(1));
+ const next=await replacement;
+ const denied=drills.request('a',{action:'view',steps:0,token:next.token},()=>{throw Error('session ended');});
+ await assert.rejects(denied,/session ended/);
+ assert.equal(drills.offer('a'),null);
+ const pending=send('a',{action:'view',steps:0,token:next.token});
+ expire();
+ await assert.rejects(pending);
+ const logout=draw();
+ drills.revoke('a');
+ await assert.rejects(logout);
+ assert.equal(drills.offer('a'),null);
+});
+
+test('bounded verification rejects excess without evicting or mixing valid callers',async t=>{
+ const {send}=queued(t);
+ const draw=scope=>send(scope,{action:'draw'});
+ const pending=Array.from({length:16},(_,i)=>draw(String(Math.floor(i/4))));
+ await Promise.all([assert.rejects(draw('extra')),assert.rejects(draw('0'))]);
+ const draws=await Promise.all(pending);
+ assert.equal(new Set(draws.map(x=>x.token)).size,16);
+ const busy=Array.from({length:4},()=>draw('busy'));
+ await assert.rejects(draw('busy'));
+ await Promise.all(busy);
+ assert.deepEqual((await send('0',{action:'view',token:draws[3].token,steps:0})).windows,[]);
+});
+
+test('in-flight atomic replacement, later same-length drift and symlinks retire all drills',async t=>{
+ const {send,dir,drills}=queued(t);
+ const file=join(dir,'manifest.json'),other=join(dir,'other');
+ const original=readFileSync(file);
+ const {token}=await send('a',{action:'draw'});
+ await send('a',{action:'view',token,steps:0});
+ const ticket=drills.offer('a');
+ // No yield before rename: the worker may finish, but the server cannot
+ // consume its result until after the path has changed. Bytes are identical.
+ writeFileSync(other,original);
+ const pending=[send('a',{action:'resume',ticket}),send('b',{action:'draw'})];
+ renameSync(other,file);
+ await Promise.all(pending.map(p=>assert.rejects(p)));
+ assert.equal(drills.offer('a'),null);
+ const next=await send('b',{action:'draw'});
+ writeFileSync(file,original.toString().replace('Synthetic','Different'));
+ await assert.rejects(send('a',{action:'draw'}));
+ writeFileSync(file,original);
+ await assert.rejects(send('b',{action:'view',token:next.token,steps:0}));
+ const restored=await send('a',{action:'draw'});
+ const inflight=send('a',{action:'view',token:restored.token,steps:0});
+ renameSync(file,other);symlinkSync(other,file);
+ await assert.rejects(inflight);
+ await assert.rejects(send('a',{action:'draw'}));
+ renameSync(other,file);
+ await assert.rejects(send('a',{action:'view',token:restored.token,steps:0}));
 });

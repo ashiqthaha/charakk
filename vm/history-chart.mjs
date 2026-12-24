@@ -1,6 +1,7 @@
 // Read-only replay of operator-pinned, licensed historical reference data.
 // No market orders, browser-supplied prices, remote calls, or database writes.
-import {openSync,readFileSync,fstatSync,closeSync,constants,lstatSync,realpathSync} from 'node:fs';
+import {Worker,parentPort,workerData} from 'node:worker_threads';
+import {readSync,openSync,readFileSync,fstatSync,closeSync,constants,lstatSync,realpathSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {createHash,randomBytes,randomInt} from 'node:crypto';
 import {admitHistoricalTape} from './delayed-session-tape.mjs';
@@ -17,6 +18,84 @@ function regular(path,max) {
   const b=readFileSync(fd);if(b.length!==stat.size||b.length>max)fail();return b;
  }finally{closeSync(fd);}
 }
+// One worker per active archive. The request thread compares the path and
+// descriptor identity before dispatch and after hashing, never a cached digest.
+function stamp(stat){
+ if(!stat.isFile()||stat.size<=0n||stat.size>12000000n)fail();
+ return [stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':');
+}
+function fingerprint(dir){
+ if(realpathSync(dir)!==dir)fail();
+ return stamp(lstatSync(join(dir,'manifest.json'),{bigint:true}));
+}
+if(workerData?.charakkManifest===true){
+ const {dir,pin}=workerData;
+ const buffer=Buffer.alloc(256*1024);
+ parentPort.on('message',expected=>{
+  let ok=false;
+  try{
+   if(fingerprint(dir)!==expected)fail();
+   const fd=openSync(join(dir,'manifest.json'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+   try{
+    const before=fstatSync(fd,{bigint:true});
+    if(stamp(before)!==expected)fail();
+    const digest=createHash('sha256');
+    let left=Number(before.size);
+    while(left){
+     const n=readSync(fd,buffer,0,Math.min(buffer.length,left),null);
+     if(!n)fail();
+     digest.update(buffer.subarray(0,n));left-=n;
+    }
+    ok=digest.digest('hex')===pin&&stamp(fstatSync(fd,{bigint:true}))===expected;
+   }finally{closeSync(fd);}
+  }catch{ok=false;}
+  parentPort.postMessage(ok);
+ });
+}
+
+function verifier(dir,pin,invalidate){
+ const worker=new Worker(new URL(import.meta.url),{workerData:{charakkManifest:true,dir,pin}});
+ const queue=[];
+ let stopped=false;
+ function invalidateAll(){
+  invalidate();
+  for(const job of queue)job.cancelled=true;
+ }
+ function stop(){
+  stopped=true;
+  invalidateAll();
+  for(const job of queue.splice(0))job.reject(Error('Verifier stopped'));
+ }
+ worker.on('error',stop).on('exit',stop);
+ worker.on('message',ok=>{
+  const job=queue.shift();
+  if(!job)return;
+  if(!queue.length)worker.unref();
+  try{
+   if(!ok||fingerprint(dir)!==job.expected)fail();
+  }catch{
+   invalidateAll();job.reject(Error('Archive changed'));return;
+  }
+  if(job.cancelled)job.reject(Error('Request retired'));
+  else job.resolve();
+ });
+ worker.unref();
+ return {
+  check(scope){
+   if(stopped||queue.length>=16||queue.filter(j=>j.scope===scope).length>=4)fail();
+   let expected;
+   try{expected=fingerprint(dir);}catch{invalidateAll();fail();}
+   return new Promise((resolve,reject)=>{
+    queue.push({scope,expected,resolve,reject});
+    worker.ref();
+    try{worker.postMessage(expected);}catch{stop();}
+   });
+  },
+  cancel(scope){for(const job of queue)if(job.scope===scope)job.cancelled=true;},
+  close(){stop();return worker.terminate();}
+ };
+}
+
 export function historyChart(config,clock=Date.now) {
  if(config.CHARAKK_HISTORICAL_CHART!=='on')return null;
  if(config.CHARAKK_HISTORICAL_DISPLAY_APPROVED!=='yes'||!pin(config.CHARAKK_HISTORICAL_MANIFEST_SHA256)||
@@ -62,6 +141,7 @@ export function historyChart(config,clock=Date.now) {
  return Object.freeze({
   // The admitted catalog remains immutable. Check bytes without rebuilding its indexes.
   verifyManifest(){checkedManifest();},
+  verifier:invalidate=>verifier(dir,manifestPin,invalidate),
   symbols(){return {...attribution,coverageStartMs,coverageEndMs,symbols:[...bySymbol.keys()].sort().map(symbol=>({symbol,count:bySymbol.get(symbol).length}))};},
   sessions(symbol){if(!bySymbol.has(symbol))fail();return {...attribution,sessions:bySymbol.get(symbol)};},
   view(sha,steps){
@@ -88,6 +168,7 @@ export function blindPractice(chart,manifest,clock=Date.now){
   if(!row||row.token!==token||row.until<=clock())fail();
   return row;
  }
+ let gate;
  function checkArchive(){
   try{chart.verifyManifest();}catch{active.clear();fail();}
  }
@@ -97,13 +178,12 @@ export function blindPractice(chart,manifest,clock=Date.now){
   if(!row||row.revealed||row.known||row.high<0||row.until<=clock())return null;
   return row.offer;
  }
- function act(scope,{action,token,steps,ticket}){
+ function apply(scope,{action,token,steps,ticket}){
   if(!scope)fail();
   if(action==='draw'||action==='reset'){
    sweep();
    const prior=action==='reset'?current(scope,token):active.get(scope);
    if(!prior&&active.size>=limit)fail();
-   checkArchive();
    const {symbols,sourceId,kind}=chart.symbols();
    const choices=symbols.filter(s=>symbols.length===1||s.symbol!==prior?.session.symbol);
    const group=chart.sessions(choices[randomInt(choices.length)].symbol).sessions;
@@ -120,20 +200,18 @@ export function blindPractice(chart,manifest,clock=Date.now){
    if(!ticket||ticket!==offer(scope)||steps!==undefined||token!==undefined)fail();
    const row=active.get(scope);
    // Recheck the exact manifest and tape via the normal prefix reader.
-   const prefix=act(scope,{action:'view',token:row.token,steps:row.cursor});
+   const prefix=apply(scope,{action:'view',token:row.token,steps:row.cursor});
    if(row.until<=clock())fail();
    return {kind:prefix.kind,sourceId:row.sourceId,token:row.token,
     durationMs:row.session.closeMs-row.session.openMs,prefix,high:row.high};
   }
   const row=current(scope,token),s=row.session;
   if(action==='reveal'&&row.high>=0){
-   checkArchive();
    const {kind,identity}=chart.view(s.sha256,0);
    row.revealed=true;
    return {kind,identity,manifest};
   }
   if(action!=='view'||!Number.isSafeInteger(steps)||steps<0||steps>row.high+1)fail();
-  checkArchive();
   const view=chart.view(s.sha256,steps);
   if(row.cursor!==steps)row.offer=randomBytes(32).toString('base64url');
   row.cursor=steps;
@@ -142,7 +220,22 @@ export function blindPractice(chart,manifest,clock=Date.now){
    startMs:w.startMs-s.openMs,endMs:w.endMs-s.openMs,coverage:w.coverage,candle:w.candle
   }))};
  }
- return {act,offer,sweep,revoke:scope=>active.delete(scope),canKeep(scope,token,sha,pin){
+ function verify(scope){
+  if(!scope)fail();
+  gate??=chart.verifier(()=>active.clear());
+  return gate.check(scope);
+ }
+ return {
+  // Synchronous reader for isolated, offline callers only.
+  act(scope,input){checkArchive();return apply(scope,input);},
+  async request(scope,input,validate){
+   await verify(scope);
+   validate();
+   return apply(scope,input);
+  },
+  verify,offer,sweep,close:()=>gate?.close(),
+  revoke(scope){gate?.cancel(scope);active.delete(scope);},
+  canKeep(scope,token,sha,pin){
   const row=current(scope,token);
   return row.revealed&&row.session.sha256===sha&&pin===manifest;
  }};

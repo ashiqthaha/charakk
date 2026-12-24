@@ -96,8 +96,7 @@ const drills=historicalChart?blindPractice(historicalChart,archivePin):null;
 if(drills)setInterval(drills.sweep,60000).unref();
 function pinnedView(sha256,manifest,steps){
  if(!historicalChart||manifest!==archivePin||!/^[a-f0-9]{64}$/.test(sha256))throw Error();
- // Recheck the on-disk manifest on keep/reopen. Every step verifies the exact tape.
- if(steps===0)historicalChart.verifyManifest();
+ // Callers verify the manifest before loading notebook state. Every step verifies the exact tape.
  return historicalChart.view(sha256,steps);
 }
 // Use the pinned catalog label only. No tape is opened on desk landing.
@@ -246,6 +245,11 @@ const server=createServer(async(req,res)=>{
   }
   const canReadHistory=history&&session&&(ownerOnly||session.owner===historyOwner);
   const drillScope=drills&&session?session.digest??dig(assertion):null;
+  function stillSignedIn(){
+   if(res.destroyed||!session||(session.digest&&getSession(req)?.digest!==session.digest))throw Error();
+   // Only inspect the assertion already authenticated above; it may expire while queued.
+   if(verified&&JSON.parse(Buffer.from(assertion.split('.')[1],'base64url')).exp<=Date.now()/1000)throw Error();
+  }
   if(pathname==='/api/history-blind'){
    if(!session)return response(res,401,{error:'Sign in first.'});
    if(!drills)return response(res,404,{error:'Historical reference is not enabled.'});
@@ -253,8 +257,8 @@ const server=createServer(async(req,res)=>{
       !req.headers['content-type']?.startsWith('application/json'))return response(res,403,{error:'Reopen practice.'});
    try{
     const input=JSON.parse(await body(req,512));
-    if(session.digest&&getSession(req)?.digest!==session.digest)throw Error();
-    return response(res,200,drills.act(drillScope,input));
+    stillSignedIn();
+    return response(res,200,await drills.request(drillScope,input,stillSignedIn));
    }catch{return response(res,409,{error:'Drill unavailable. Start a new drill.'});}
   }
   if(pathname==='/api/history-reference'){
@@ -278,6 +282,7 @@ const server=createServer(async(req,res)=>{
      if(keys.length!==3||query.get('repeat')!=='1'||!keys.includes('sha')||
         !/^(0|[1-9][0-9]{0,2})$/.test(query.get('steps')??'')||
         req.headers['x-practice-notebook']!==notebookScope(session))throw Error();
+     if(query.get('steps')==='0'){await drills.verify(drillScope);stillSignedIn();}
      const row=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(session.owner);
      const kept=row&&JSON.parse(row.saved).keptSessions?.find(s=>s.sha256===sha&&s.manifest===manifest);
      if(!kept||kept.sourceId!==config.CHARAKK_HISTORICAL_SOURCE)throw Error();
@@ -446,6 +451,14 @@ const server=createServer(async(req,res)=>{
    if(method==='POST'){
     if(!req.headers['content-type']?.startsWith('application/json'))return response(res,415,{error:'JSON required.'});
     try{input=JSON.parse(await body(req,notebook?7000:3000));if(!input||typeof input.action!=='string')throw Error();}catch{return response(res,400,{error:'Invalid Academy action.'});}
+   }
+   // Never hold a notebook snapshot or a transaction across verification.
+   if(notebook&&input.action==='keep-session'){
+    try{
+     if(!drills.canKeep(drillScope,input.token,input.sha256,input.manifest))throw Error();
+     await drills.verify(drillScope);
+     stillSignedIn();
+    }catch{return response(res,409,{error:'Session unavailable. Reload historical practice.'});}
    }
    // A logout can complete while this request body is still arriving.
    if(method==='POST'&&session.digest&&getSession(req)?.digest!==session.digest)
