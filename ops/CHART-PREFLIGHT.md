@@ -1,16 +1,18 @@
 # Read-only check before a chart-only archive copy
 
-Use only on a trusted, quiescent staging host under the intended archive reader UID. Follow STAGE-HF.md for Linux, Python, Node, filesystem and private custody requirements. No Git, downloads, installs, database access, service inspection or activation. Use trusted code, PATH and UTC clock. Supply absolute paths to the **default** Charakk-Blind-default.tar.gz, its assembled runtime directory, Charakk-Repeat-default.tar.gz and its separate assembled fallback runtime directory, an unpacked private source catalog and an unused destination under a separate 0700 parent. No links, existing destination, partial stage or group/world writable runtime entries. The runtime may be owned by a separate trusted release user. The tool checks both pinned kits and both exact 18-file trees before and after archive verification and runs the unchanged archive verifier without a destination. It never stages files.
+Use only on a trusted, quiescent staging host under the intended archive reader UID. Follow STAGE-HF.md for Linux, Python, Node, filesystem and private custody requirements. No Git, downloads, installs, database access, service inspection or activation. Use trusted code, PATH and UTC clock. Supply absolute paths to the **default** Charakk-Resume-default.tar.gz, its assembled runtime directory, Charakk-Blind-default.tar.gz and its separate assembled fallback runtime directory, an unpacked private source catalog and an unused destination under a separate 0700 parent. No links, existing destination, partial stage or group/world writable runtime entries. The runtime may be owned by a separate trusted release user. The tool checks both pinned kits and both exact 18-file trees before and after archive verification and runs the unchanged archive verifier without a destination. It never stages files.
 
-The runtime code is 457ac9a006af5eaf6f555d32bb24ff78c42c7ea0. The candidate kit SHA-256 is `92021337632f02d9db8a32d1f8432af95410f6a4838d05f05d680531c397de18`. The archive verifier uses the stage tool from a65c2773b5fdeee66f630f51df391d78ce0949e9 and the candidate chart reader. The older 3d5e6c1 kit is incompatible with this check. The sole fallback is 1f77266e517ee0cce35b27202cda0b2f8190ca1c. Its default kit SHA-256 is `213777b33e73116602988a5fda27baebe03c43dd546d418ed2bbf4f899336dfb`. It retains the separate exercise gate and IEX/HF notice. Exclude the full exercise bundle from both trees. The earlier 82a6a27 notebook rehearsal does not cover these controls. Keep both runtime trees separate from the archive destination.
+The runtime code is 6992ba0edfd0e19b21429731a270f3548c85b31f. The candidate kit SHA-256 is `20b173a8340808e6147f49b6acfe4a954a28225d27db9498db1a4fe6ab357fe7`. The archive verifier uses the stage tool from a65c2773b5fdeee66f630f51df391d78ce0949e9 and the candidate chart reader. The older 3d5e6c1 kit is incompatible with this check. The sole fallback is 457ac9a006af5eaf6f555d32bb24ff78c42c7ea0. Its default kit SHA-256 is `92021337632f02d9db8a32d1f8432af95410f6a4838d05f05d680531c397de18`. It retains the separate exercise gate and IEX/HF notice. Exclude the full exercise bundle from both trees. The earlier 82a6a27 notebook rehearsal does not cover these controls. Keep both runtime trees separate from the archive destination.
 
 Supply the archive manifest SHA-256 from independent custody. Discard earlier preflight plans and obtain independent recovery evidence bound to this exact pair.
 
 ## Rollback scope
 
-The fallback reads and preserves identified repeats. Its legacy blind UI can disclose the selection in browser requests and its keep handler predates token validation. **Require chart-off rollback** even though the synthetic compatibility test also exercises the fallback with charts enabled. A chart-on fallback cannot provide the new concealment guarantee.
+The pinned fallback 457ac9a preserves concealed drills and identified repeats but cannot resume. Treat every switch as a cold process start. Stop the old writer, preserve the current database and its newer writes, and refresh open pages. Never restore an older database over new writes. Leave exercise approval unset on both builds. Keep charts off if display approval, manifest, scope or verification is uncertain. An on-state fallback requires the same independently approved source, audience, manifest and chart-only settings as the candidate.
 
-Stop the writer before switching. Preserve the current database including newer writes. Leave exercise approval unset on both builds. For rollback set `CHARAKK_HISTORICAL_CHART=off` before starting the fallback and confirm signed-in historical reads return 404 and notebook writes return 403. Refresh open pages. Do not restore an earlier database over new writes. Resume charts only on the verified candidate with the approved manifest and tape after rechecking permissions. Confirm a retired drill returns 409 there and start a new drill. Known repeats must reopen with zero windows. The CLI checks attestations and files only. It cannot switch releases or inspect effective service settings.
+Verify on a disposable copy with two accounts before supplying evidence. With chart access on, old tokens and resume tickets must return 409 after switching either way and after restarting. A fresh blind drill must start empty with no identity, prices or dates. A known repeat opens at zero. On the candidate only, verify a fresh same-login resume restores the prior prefix without extension. In chart-off recovery verify signed-in historical requests return 404 and notebook writes return 403. The CLI only checks files and attestations. It cannot inspect service settings, restart processes or authorize activation.
+
+**Earlier emergency fallback** 1f77266e517ee0cce35b27202cda0b2f8190ca1c remains chart-off only. Its older UI exposes selection metadata and its keep handler predates token checks. It is deliberately refused by this pair's preflight. Retain the prior 587ccdd1cb86cfeb84890941c63abeae38cbab3d recovery procedure separately. Never reuse its receipts for this pair or jump directly to that older version based on this rehearsal.
 
 ## Evidence
 
@@ -20,8 +22,8 @@ The chart plan must contain exactly the following strings. Substitute the absolu
 
 ```json
 {
-  "revision": "457ac9a006af5eaf6f555d32bb24ff78c42c7ea0",
-  "runtimeManifestSha256": "89cd1184da668efd20dd9130bf311c8ba7634a420fffd11c9b4c6e676b2fe890",
+  "revision": "6992ba0edfd0e19b21429731a270f3548c85b31f",
+  "runtimeManifestSha256": "1b94b7fca8c0e4ed64ef7b935448d78425f147e6d0cb80a504697f1055bb8d42",
   "CHARAKK_HISTORICAL_CHART": "on",
   "CHARAKK_HISTORICAL_DISPLAY_APPROVED": "yes",
   "CHARAKK_HISTORICAL_SOURCE": "hf-iex-raw",
@@ -42,9 +44,10 @@ An independent operator must supply a receipt bound to this exact plan and its S
 | quickCheck | String `ok` after SQLite quick_check |
 | schemaMatch | Boolean true after comparison with the source schema |
 | recoveryVerified | Boolean true after independent restoration and compatibility rehearsal |
-| rollbackChart | String `off` after verifying the fallback with historical charts disabled |
-| rollbackRevision | `1f77266e517ee0cce35b27202cda0b2f8190ca1c` |
-| rollbackManifestSha256 | `be8b91edf4020f4c4cf25a2ff175c6ac20068425c88ba184300022a02fec923a` |
+| rollbackChart | String `off` or `on` for the independently rehearsed 457ac9a settings only |
+| volatileDrillsCleared | Boolean true after independently checking stale drill and resume rejection across restart and both switches |
+| rollbackRevision | `457ac9a006af5eaf6f555d32bb24ff78c42c7ea0` |
+| rollbackManifestSha256 | `89cd1184da668efd20dd9130bf311c8ba7634a420fffd11c9b4c6e676b2fe890` |
 
 This candidate adds a conservative **one-hour maximum** for backup age, checked before and after verification. The receipt records operator attestations. This command cannot establish actual backup health or fallback suitability. Do not use that fallback without proving compatibility with the installed state and preserving new writes.
 
@@ -64,4 +67,13 @@ Run the following with the two original default kits. The first test uses tempor
 python3 -IB tests/chart-preflight.test.py "$KIT" "$FALLBACK_KIT"
 python3 -IB tests/chart-rollback-browser.py "$KIT" "$FALLBACK_KIT"
 python3 -IB tests/repeat-roundtrip.py "$KIT" "$FALLBACK_KIT"
+```
+
+## Candidate package integrity
+
+The separate rehearsal kit includes an Ed25519 detached signature over the exact compressed resume archive. Verify the public PEM file against this independently retained source revision before checking the signature. This one-time artifact key is unrelated to the operator approval key. Never install it as an approver. No release tag or deployment approval is signed.
+
+```sh
+echo 'cfd16a1622f0f4f549ed9dd18685693e7e860a8fd4c43e7f5ab41821360113e6  artifact-public.pem' | sha256sum -c - &&
+openssl pkeyutl -verify -pubin -inkey artifact-public.pem -rawin -in Charakk-Resume-default.tar.gz -sigfile Charakk-Resume-default.tar.gz.sig
 ```

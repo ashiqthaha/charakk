@@ -461,7 +461,7 @@ database. It runs 82a6a27, 26e51de, the revised build, 82a6a27 and the revised
 build in sequence. The older guided runtime preserves unknown Academy fields
 during ordinary journal and lesson edits. The notebook is unavailable there.
 That earlier notebook test alone cannot qualify a chart-only fallback.
-For rollback, disable historical charts and use only the pinned 1f77266 fallback in ops/CHART-PREFLIGHT.md
+For rollback, use the pinned 457ac9a fallback (no resume) in ops/CHART-PREFLIGHT.md
 after independent recovery and approval checks. Avoid 26e51de as a fallback because it
 can write notes without advancing revisions. Stop the old writer before any
 switch. Keep the database and new writes in place. Verify a fresh backup and

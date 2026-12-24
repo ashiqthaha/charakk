@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 
 import runpy
 if not __debug__ or len(sys.argv)!=3:
-    raise SystemExit('Use python3 repeat-roundtrip.py BLIND_KIT REPEAT_KIT')
+    raise SystemExit('Use python3 repeat-roundtrip.py RESUME_KIT BLIND_KIT')
 def sha(b):return hashlib.sha256(b).hexdigest()
 reader=runpy.run_path(str(Path(__file__).resolve().parents[1]/'ops/chart-runtime.py'))
 def unpack(path,folder,rollback):
@@ -136,8 +136,8 @@ def profile():
 
 with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     root=Path(tmp);db=root/'fixture.sqlite';data=root/'history';data.mkdir()
-    new=unpack(sys.argv[1],root/'blind',False)
-    old=unpack(sys.argv[2],root/'repeat',True)
+    new=unpack(sys.argv[1],root/'resume',False)
+    old=unpack(sys.argv[2],root/'blind',True)
     rows=[]
     for i,symbol in enumerate(('DEMO','FAKE')):
         start=1735828200000+i*86400000
@@ -174,11 +174,14 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             notes[p]=book(p,entry(0,'Original '+str(i)))['observations']
             notes[p]=book(p,entry(1,'Draft '+str(i)))['observations']
             progress[p]=api(p,'/api/kalari')
+        previous={p:draw(p) for p in (a,b)}
         baseline=snapshot();profiles=profile()
-    print('PASS 1f77266 two owners with old notes, lessons, journal and distinct paper holdings')
+    print('PASS 457ac9a two owners with old notes, lessons, journal and distinct paper holdings')
     with serve(new) as origin:
         for p in (a,b,tab):visit(p)
         for i,p in enumerate((a,b)):
+            retired(p,previous[p],409)
+            assert not p.locator('#root').get_attribute('data-resume-drill')
             r=book(p,keep(p,refs[i]))
             assert r==dict(revision=3,observations=notes[p],keptSessions=[refs[i]])
             assert not repeat(p,refs[1-i]).ok
@@ -197,14 +200,28 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert expected[p]['keptSessions']==[refs[i]] and expected[p]['observations']==notes[p]
         stale=edit(a,'forget-session',refs[0])
         pending={p:draw(p) for p in (a,b)}
+        tickets={}
+        for p,other in ((a,b),(b,a)):
+            prefix=drill(p,'view',token=pending[p],steps=1)
+            visit(p)
+            ticket=p.locator('#root').get_attribute('data-resume-drill')
+            assert ticket and ticket!=pending[p]
+            tickets[p]=ticket
+            drill(other,'resume',409,ticket=ticket)
+            recovered=drill(p,'resume',ticket=ticket)
+            assert recovered==dict(kind='historical-chart-only',sourceId='hf-iex-raw',
+                durationMs=1800000,token=pending[p],prefix=prefix,high=1)
+            assert book(p)==expected[p]
         retired(b,pending[a],409)
         retired(a,pending[b],409)
         check_views();assert profile()==profiles
-    print('PASS 457ac9a exact metadata only, scoped reads, concurrent keep/remove and stale retries')
+    print('PASS 6992ba0 exact metadata only, scoped reads, concurrent keep/remove and stale retries')
     with serve(old) as origin:
         for i,p in enumerate((a,b)):
             visit(p)
-            retired(p,pending[p],404)
+            retired(p,pending[p],409)
+            drill(p,'resume',409,ticket=tickets[p])
+            assert not p.locator('#root').get_attribute('data-resume-drill')
             assert repeat(p,refs[i]).json()['windows']==[]
             state=book(p)
             assert state==expected[p]
@@ -222,12 +239,16 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert answer(p,1)['progress']['cash-flow']['tries']==2
             courses[p]=journal(p,'After '+str(i))
             assert courses[p]['mastered']==1 and [e['title'] for e in courses[p]['journal']]==['After '+str(i),'Before '+str(i)]
+        fallback_tokens={p:draw(p) for p in (a,b)}
         check_views();profiles=profile()
-    print('PASS 1f77266 preserved originals, revised drafts, appended journals, corrected lessons')
+    print('PASS 457ac9a preserved originals, revised drafts, appended journals, corrected lessons')
     with serve(new) as origin:
         for i,p in enumerate((a,b)):
             visit(p)
             retired(p,pending[p],409)
+            retired(p,fallback_tokens[p],409)
+            drill(p,'resume',409,ticket=tickets[p])
+            assert not p.locator('#root').get_attribute('data-resume-drill')
             fresh=draw(p)
             assert fresh!=pending[p]
             revealed=drill(p,'reveal',token=fresh)['identity']
@@ -245,15 +266,22 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         book(a,stale,409)
         assert book(a)==expected[a]
         check_views();assert profile()==profiles
-    print('PASS 457ac9a both notebooks, exact pins, zero-step UI, journals, sessions and holdings survived')
+        interrupted=draw(b)
+        visit(b)
+        restart_ticket=b.locator('#root').get_attribute('data-resume-drill')
+        assert restart_ticket
+    print('PASS 6992ba0 both notebooks, exact pins, zero-step UI, journals, sessions and holdings survived')
     with serve(new) as origin:
         visit(b)
         retired(b,fresh,409)
+        retired(b,interrupted,409)
+        drill(b,'resume',409,ticket=restart_ticket)
+        assert not b.locator('#root').get_attribute('data-resume-drill')
         book(b,deferred,409)
         assert book(b)==expected[b]
         assert draw(b)!=fresh
         check_views()
-    print('PASS rollback 404, forward and same-build restart 409, fresh drills, relative prefix only, no skipped quotes')
+    print('PASS old tokens and resume tickets rejected 409 on rollback, forward and same-build restart, fresh drills, relative prefix only, no skipped quotes')
     with serve(new,changed=True) as origin:
         for i,p in enumerate((a,b)):
             visit(p)
@@ -268,13 +296,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 assert not p.get_by_role('button',name='Practice notebook').count()
                 assert p.request.get(origin+'/assets/exercise-client.js').status==404
                 assert p.request.get(origin+'/api/history-reference',headers={'X-Charakk-History':'2'}).status==404
+                assert not p.locator('#root').get_attribute('data-resume-drill')
+                assert p.request.post(origin+'/api/history-blind',data=dict(action='resume',ticket=tickets[p]),
+                                      headers={'Origin':origin}).status==404
                 book(p,status=403)
             check_views()
     assert profile()==profiles
     print('PASS changed archive refused, both chart gates off, no exercise asset or unauthorized mutation')
 
-    # Operational rollback disables chart access because the older blind UI
-    # cannot enforce opaque selection. Exercise a queued write with its old scope.
+    # Also exercise emergency chart-off recovery with a queued write.
     with serve(new) as origin:
         visit(a)
         payload=keep(a,refs[1])

@@ -81,7 +81,7 @@ class Preflight(unittest.TestCase):
             CHARAKK_HISTORICAL_MANIFEST_SHA256=self.pin)
         # Disposable stand-in for the operator input contract. Never export this receipt.
         self.record = dict(evidenceScope='independent-host-recovery',backupUtc=int(time.time()),databaseBytes=20000,quickCheck='ok',
-            schemaMatch=True,recoveryVerified=True,rollbackChart="off",rollbackRevision=runtime['ROLLBACK_REVISION'],
+            schemaMatch=True,recoveryVerified=True,volatileDrillsCleared=True,rollbackChart="off",rollbackRevision=runtime['ROLLBACK_REVISION'],
             rollbackManifestSha256=runtime['ROLLBACK_MANIFEST'],
             backupSha256=hashlib.sha256(b'fixture').hexdigest())
         self.bind()
@@ -126,8 +126,14 @@ class Preflight(unittest.TestCase):
         self.bind()
         self.run_check()
 
-    def test_fallback_requires_disabled_chart(self):
+    def test_pinned_fallback_requires_explicit_chart_state(self):
         self.record['rollbackChart'] = 'on'
+        self.bind()
+        self.run_check(True)
+        with patch.dict(self.record,rollbackRevision='1f77266e517ee0cce35b27202cda0b2f8190ca1c'):
+            self.bind()
+            self.run_check()
+        self.record['rollbackChart'] = 'unknown'
         self.bind()
         self.run_check()
         del self.record['rollbackChart']
@@ -135,7 +141,9 @@ class Preflight(unittest.TestCase):
         self.run_check()
 
     def test_evidence(self):
-        for k,v in [('evidenceScope','synthetic'),('quickCheck','bad'),('schemaMatch',False),('recoveryVerified',False),
+        for k,v in [('volatileDrillsCleared',False),('volatileDrillsCleared',1),
+                    ('rollbackRevision','1f77266e517ee0cce35b27202cda0b2f8190ca1c'),
+                    ('evidenceScope','synthetic'),('quickCheck','bad'),('schemaMatch',False),('recoveryVerified',False),
                     ('backupUtc',int(time.time())-3601),('backupUtc',int(time.time())+300),
                     ('backupSha256',''),('rollbackRevision','82a6a27295e912eb80f5f0282321ea796779bafd'),
                     ('rollbackRevision','0d1aee48c547a9e4ee7a76cb506f1d63e5463bff'),

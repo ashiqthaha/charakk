@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                     p.get_by_label('What did you notice? (optional)').fill(f'Observation {width} round {i}')
                     click('Reveal instrument and date');click('Save observation')
                     p.get_by_text('Saved to your practice notebook.').wait_for()
-                    absent();credit(opaque=tree=='entry')
+                    absent();credit(opaque=True)
                     after=snapshot()
                     assert {k for k in after if after[k]!=saved.get(k)}=={'academy_account'} and saved.keys()<=after.keys()
                     saved=after
