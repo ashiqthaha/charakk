@@ -190,6 +190,67 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert table.count()==0
             click('Keep run for comparison');view.get_by_text('Compare practice runs (1)',exact=True).wait_for()
             assert p.evaluate('document.documentElement.scrollWidth')==width
+            if not genuine:
+                from playwright.sync_api import expect
+                click('New blind drill')
+                p.get_by_text('No verified candle revealed yet.').wait_for()
+                objective=view.get_by_label('Practice objective')
+                assert objective.input_value()=='trend'
+                start_requests=len(requests)
+                objective.select_option('volume')
+                assert view.get_by_label('Show observed volume').is_checked()
+                assert len(requests)==start_requests
+                rows=view.get_by_role('table',name='Revealed historical intervals').get_by_role('row')
+                note=drill.get_by_label('What did you notice? (optional)')
+                def advance(n):
+                    click('Reveal next 10 min')
+                    expect(rows).to_have_count(n+1)
+                advance(1)
+                assert objective.count()==0 and note.count()==0
+                advance(2)
+                click('Similar')
+                assert note.count()==0
+                advance(3)
+                note.fill('Private volume observation')
+                assert 'Interval 2 · Similar' in drill.inner_text()
+                assert drill.get_by_text('Practice recap',exact=True).count()==0
+                assert 'Instrument and date hidden' in view.inner_text()
+                assert p.evaluate('document.documentElement.scrollWidth')==width
+                guided=view.get_by_role('region',name='Guided observation')
+                if os.getenv('CAPTURES'):
+                    guided.screenshot(path=os.environ['CAPTURES']+f'/observation-{width}.png')
+                reads=requests[start_requests:]
+                assert len(reads)==3 and all(method=='GET' and u.endswith('&steps='+str(i)) for i,(method,u) in enumerate(reads,1))
+                assert len({u.split('&steps=')[0] for _,u in reads})==1
+                click('Back');expect(rows).to_have_count(3)
+                assert note.count()==0
+                click('Back');expect(rows).to_have_count(2)
+                assert 'Interval 2 · Similar' not in drill.inner_text()
+                advance(2);advance(3)
+                assert note.input_value()=='Private volume observation'
+                click('Reveal instrument and date')
+                click('Restart')
+                p.get_by_text('No verified candle revealed yet.').wait_for()
+                assert 'Instrument and date hidden' in view.inner_text() and note.count()==0
+                objective.select_option('volatility')
+                assert not view.get_by_label('Show observed volume').is_checked()
+                for n in (1,2,3):advance(n)
+                click('Wider')
+                for n in (4,5):
+                    advance(n)
+                    assert note.count()==0
+                advance(6)
+                assert note.input_value()==''
+                note.fill('Private volatility observation')
+                advance(7)
+                assert note.input_value()=='Private volatility observation'
+                click('New blind drill')
+                p.get_by_text('No verified candle revealed yet.').wait_for()
+                assert objective.input_value()=='trend' and note.count()==0
+                advance(1);advance(2);click('Ranging');advance(3)
+                assert note.input_value()=='' and 'Interval 2 · Ranging' in drill.inner_text()
+                assert not any('Private' in u for _,u in requests)
+                print('PASS',width,'three blind objectives, no prediction required, observed-only review, rewind, reset and new drill')
             assert p.request.get(origin+'/api/lab?mode=replay').json()['account']==before
             assert p.request.get(origin+'/api/kalari').json()==kalari
             click('Portfolio');p.get_by_role('heading',name='Kalari Thara portfolio').wait_for()

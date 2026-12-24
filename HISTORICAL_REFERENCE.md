@@ -296,3 +296,22 @@ records, stored predictions or tape IDs. The board lasts only in the mounted
 historical-practice view; leaving or refreshing clears it. Blind sessions
 must reveal their identity before keeping a run. Repeated practice on the
 same session is not an independent sample or measure of trading skill.
+
+## Guided blind observations
+
+Select Start blind drill, then choose Trend or range, Volume or Volatility
+before revealing the first interval. Volume opens the observed volume panel.
+Reveal at least two observations, pause on an observed interval and choose
+one unscored first impression. Look at another observed interval to revisit
+that impression in your own words. Missing or no-trade intervals do not
+advance the observation exercise. If the session ends early, the reflection
+prompt acknowledges insufficient evidence. You can also reach the final
+reflection without recording an impression or making a prediction.
+
+This uses the same in-memory reflection as Practice recap. A prediction
+recap download after identity reveal includes the objective, visible first
+impression and your note. Observation-only notes stay in the current run.
+Comparisons never include reflections. Restart clears your impression and
+reflection and hides the identity again on the same, potentially familiar
+session. New blind drill resets the focus and draws another session. Neither
+action changes the account, journal, trading state or source of prices.

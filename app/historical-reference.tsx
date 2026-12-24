@@ -1,3 +1,4 @@
+import {objectives,observationPhase} from '../lib/history-objectives.mjs';
 import {useEffect,useRef,useState} from 'react';
 import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,confidenceRecap,confidenceLabel,validHistoricalResponse} from '../lib/history-practice.mjs';
 import {filterSessionDates,searchHistoricalSymbols,randomHistoricalSession,randomHistoricalInstrument,validBlindSessionList} from '../lib/history-selection.mjs';
@@ -134,6 +135,9 @@ function SpanComparison({windows,zone,a,b,setA,setB,open,setOpen,playing,info}:{
  </details>;
 }
 function Replay({session,source,zone,setZone,board,blind=false}:{session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard;blind?:boolean}){
+ const [objective,setObjective]=useState<keyof typeof objectives>('trend');
+ const [mark,setMark]=useState<{step:number;choice:string}|null>(null);
+ const focus=objectives[objective];
  const [identityRevealed,setIdentityRevealed]=useState(false),[showVolume,setShowVolume]=useState(false);
  const [anatomyStep,setAnatomyStep]=useState(0),[anatomyOpen,setAnatomyOpen]=useState(false);
  const [spanA,setSpanA]=useState(0),[spanB,setSpanB]=useState(0),[spanOpen,setSpanOpen]=useState(false);
@@ -147,13 +151,16 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
  const [mistakesOnly,setMistakesOnly]=useState(false);
  const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
  const [runId,setRunId]=useState(0),[saveNotice,setSaveNotice]=useState('');
- function restart(){setRunId(0);setSaveNotice('');setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
+ function restart(){setMark(null);if(blind){setIdentityRevealed(false);setShowVolume(objective==='volume');}setRunId(0);setSaveNotice('');setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
  const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps,retry);
  // Only the selected exact session and requested completed intervals may render.
  const max=Math.ceil((session.closeMs-session.openMs)/600000);
  const raw=result?.value;
  const v=raw&&validHistoricalResponse(raw,session,steps,max)?raw:undefined;
+ const phase=blind&&v?observationPhase(v.windows,objective,mark,steps===max):'waiting';
+ const reflect=steps>=furthest.current&&(phase==='review'||phase==='insufficient');
+ const firstLook=v&&mark&&steps>=mark.step?'Interval '+mark.step+' · '+mark.choice:'';
  const failed=Boolean(result?.error||(raw&&!v));
  const observedSteps=(v?.windows??[]).flatMap((w,i)=>w.coverage==='traded'&&w.candle?[i+1]:[]);
  const selectedLevelStep=observedSteps.includes(levelStep)?levelStep:(observedSteps.at(-1)??0);
@@ -204,11 +211,22 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
  const reviewed=reviewPredictions(scores,verified.current,mistakesOnly) as Score[];
  const recap=predictionRecap(scores,verified.current);
  const confidenceSummary=confidenceRecap(scores,verified.current);
+ const pricePlot=v&&<Plot windows={v.windows} zone={zone} levels={visibleLevels} comparison={spanOpen?comparison:null}/>;
+ const volumePanel=showVolume&&v&&<section aria-label="Historical volume">
+    <h3>Observed volume</h3>
+    <p className="quiet">{source.sourceId==='hf-iex-raw'?'IEX-only split-adjusted archive; not consolidated market volume.':'Source-specific historical volume, not a live market feed.'} Only revealed intervals are shown. A shaded gap has no assumed volume.</p>
+    <VolumePlot windows={v.windows} zone={zone}/>
+   </section>;
+ const reflectionField=<div className="predictionReview">
+    <label htmlFor="practice-reflection">What did you notice? (optional)</label>
+    <textarea id="practice-reflection" maxLength={1000} rows={3} value={reflection} onChange={event=>setReflection(event.target.value)} placeholder={blind?"Describe what you saw in your own words.":"What pattern did you expect, and what surprised you?"}/>
+    <p className="quiet">Private to this run. Restarting or switching drills clears your note. Leave out personal details.</p>
+ </div>;
  function downloadRecap(){
   if(concealed)return;
   const text=predictionRecapText({symbol:session.symbol,date:date(session.openMs),source:sourceForRecap(source),scores,verifiedStep:verified.current,note:reflection});
   if(!text)return;
-  saveText(text,'charakk-'+session.symbol+'-'+date(session.openMs)+'-recap.txt');
+  saveText((blind?'Focus · '+focus.title+'\n'+firstLook+'\n':'')+text,'charakk-'+session.symbol+'-'+date(session.openMs)+'-recap.txt');
  }
 
  const saved=board.ids.includes(runId);
@@ -225,6 +243,15 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
    <p>Instrument and date hidden · USD</p>
    <button type="button" onClick={()=>setIdentityRevealed(true)}>Reveal instrument and date</button>
   </div>:<p>{blind?session.symbol+' · ':''}{date(session.openMs)} · {session.exchange} · USD</p>}
+  {blind&&<div className="practiceFocus">
+   {steps===0&&furthest.current===0&&!playing?<label>Practice objective
+    <select value={objective} onChange={event=>{
+     const key=event.target.value as keyof typeof objectives;
+     setObjective(key);setShowVolume(key==='volume');
+    }}>{Object.entries(objectives).map(([key,item])=><option key={key} value={key}>{item.title}</option>)}</select>
+   </label>:<strong>{focus.title}</strong>}
+   <p>{focus.prompt}</p>
+  </div>}
   <div className="sourceBar" role="group" aria-label="Historical clock">
    <label htmlFor="reference-time-zone">Chart clock</label>
    <select id="reference-time-zone" value={zone} onChange={event=>setZone(event.target.value as ClockZone)}>
@@ -233,7 +260,7 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
    <span>Historical session: {historicalWindow(session.openMs,session.closeMs,zone)}</span>
   </div>
   <div className="sourceBar" role="group" aria-label="Replay controls">
-   <button onClick={restart} disabled={steps===0}>Restart</button>
+   <button onClick={restart} disabled={steps===0&&(!blind||!furthest.current)}>Restart</button>
    <button onClick={back} disabled={playing||steps===0||(!v&&!failed)}>Back</button>
    <button onClick={reveal} disabled={playing||steps===max||!v}>Reveal next 10 min</button>
    <button type="button" onClick={()=>{if(playing)setPlaying(false);else if(v&&!guess&&steps<max){pending.current=null;setPlaying(true);}}} disabled={!playing&&(!v||!!guess||steps===max)}>{playing?'Pause playback':'Play intervals'}</button>
@@ -246,6 +273,22 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
   <p className="quiet">Playback reveals one completed interval at a time and pauses at the last interval. Pause to make a prediction.</p>
   <label><input type="checkbox" checked={showVolume} onChange={e=>setShowVolume(e.target.checked)}/> Show observed volume</label>
   <section className="predictionDrill" aria-label="Prediction drill">
+   {blind&&v&&<section aria-label="Guided observation">
+    {pricePlot}
+    {volumePanel}
+    {firstLook&&<p><strong>First impression</strong> · {firstLook}</p>}
+    {steps<furthest.current?<p>Reviewing earlier intervals. Return to the latest interval to continue.</p>:
+     phase==='observe'?<div className="sourceBar" role="group" aria-label="Record first impression">
+      <p>First impression · choose once, unscored</p>
+      {focus.choices.map(choice=><button key={choice} type="button" disabled={playing} onClick={()=>setMark({step:steps,choice})}>{choice}</button>)}
+     </div>:phase==='waiting'?<p>Reveal two observed intervals, then pause to record a first impression. Skip gaps.</p>:
+     phase==='later'?<p>Reveal another observed interval to reflect.</p>:null}
+    {reflect&&<>
+     <h3>Reflect on {focus.title.toLowerCase()}</h3>
+     <p>{phase==='insufficient'?'Too few observations for this comparison. What remains uncertain?':mark?focus.review:'What changed between the first and last observations?'}</p>
+     {reflectionField}
+    </>}
+   </section>}
    <h3>Predict the next close</h3>
    <p className="quiet">Optional pattern practice: compare the next observed close to the last one at the displayed cent precision. No money or trade is involved.</p>
    <div className="sourceBar" role="group" aria-label="Next interval prediction">
@@ -276,9 +319,7 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
       {confidenceSummary.breakdown.map(row=><tr key={row.label}><th scope="row">{row.label}</th><td>{row.correct}</td><td>{row.incorrect}</td><td>{row.unscored}</td></tr>)}
      </tbody></table></div>
     </>}
-    <label htmlFor="practice-reflection">What did you notice? (optional)</label>
-    <textarea id="practice-reflection" maxLength={1000} rows={3} value={reflection} onChange={event=>setReflection(event.target.value)} placeholder="What pattern did you expect, and what surprised you?"/>
-    <p className="quiet">This reflection stays in this run until you download it. Do not include personal or brokerage details. The download contains only counts and your note, not market prices.</p>
+    {!reflect&&(!blind||steps>=furthest.current)&&reflectionField}
     {concealed&&<p className="quiet">Reveal the instrument and date before exporting this recap.</p>}
     <button type="button" disabled={concealed||playing||!!guess||!v||!!pending.current} onClick={downloadRecap}>Download practice recap</button>
     <button type="button" disabled={concealed||playing||!!guess||!v||!!pending.current||(!saved&&board.full)} onClick={saveRun}>{saved?'Update comparison run':'Keep run for comparison'}</button>
@@ -301,7 +342,7 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
    </details>}
   </section>
   {failed?<div role="alert"><p>Historical interval unavailable. Retry the same interval or go back to an already verified interval. Prior scores are preserved.</p><button type="button" onClick={()=>{setPlaying(false);setFeedback('');setRetry(n=>n+1);}}>Retry this interval</button></div>:!v?<p role="status">Loading selected interval…</p>:<>
-   <Plot windows={v.windows} zone={zone} levels={visibleLevels} comparison={spanOpen?comparison:null}/>
+   {!blind&&pricePlot}
    <details className="predictionReview" open={levelPanelOpen} onToggle={event=>setLevelPanelOpen(event.currentTarget.open)}>
     <summary>Mark reference levels</summary>
     <p className="quiet">Optional visual practice: mark up to three prices from observed candles. Dashed lines are your own notes, not trading signals. Levels disappear when you rewind before their original interval.</p>
@@ -324,11 +365,7 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
    </details>
    <CandleAnatomy windows={v.windows} zone={zone} selected={anatomyStep} setSelected={setAnatomyStep} open={anatomyOpen} setOpen={setAnatomyOpen} playing={playing}/>
    <SpanComparison windows={v.windows} zone={zone} a={spanA} b={spanB} setA={setSpanA} setB={setSpanB} open={spanOpen} setOpen={setSpanOpen} info={comparison} playing={playing}/>
-   {showVolume&&<section aria-label="Historical volume">
-    <h3>Observed volume</h3>
-    <p className="quiet">{source.sourceId==='hf-iex-raw'?'IEX-only split-adjusted archive; not consolidated market volume.':'Source-specific historical volume, not a live market feed.'} Only revealed intervals are shown. A shaded gap has no assumed volume.</p>
-    <VolumePlot windows={v.windows} zone={zone}/>
-   </section>}
+   {!blind&&volumePanel}
    <p className="quiet">Unknown gaps (amber) and verified no-trade intervals (gray) have no fabricated candles.</p>
    <div className="tableWrap"><table aria-label="Revealed historical intervals"><thead><tr><th>End {zone}</th><th>Open</th><th>High</th><th>Low</th><th>Close</th>{showVolume&&<th>Volume</th>}<th>Coverage</th></tr></thead>
    <tbody>{v.windows.map(w=><tr key={w.endMs}><th scope="row">{historicalClock(w.endMs,zone)}</th>{(['open','high','low','close'] as const).map(k=><td key={k}>{w.candle?money(w.candle[k]):'—'}</td>)}{showVolume&&<td>{w.coverage==='traded'?displayHistoricalVolume(w.candle?.volume??null):'—'}</td>}<td>{w.coverage==='unknown'?'Unknown':w.coverage==='no-trades'?'No trades':'Observed'}</td></tr>)}</tbody>
@@ -422,7 +459,7 @@ export default function HistoricalReference(){
    <button type="button" aria-pressed={!blind} onClick={()=>setBlind(null)}>Choose instrument</button>
    <button type="button" aria-pressed={!!blind} onClick={startBlind} disabled={!r.value.symbols.length}>{blind?'New blind drill':'Start blind drill'}</button>
   </div>
-  <p className="quiet">Blind drill chooses a random US instrument and date. Focus on the price movement; reveal the identity when ready. Changing the drill starts a new score and clears its reflection.</p>
+  <p className="quiet">Start a random session with the instrument and date hidden. Choose a focus before revealing candles. Predictions are optional. A new drill clears your score and reflection.</p>
   {blind?<BlindDates key={blind.run} symbol={blind.symbol} zone={zone} setZone={setZone} board={board}/>:<>
   <label htmlFor="historical-search">Find instrument</label><input id="historical-search" type="search" value={search} maxLength={32} placeholder="Search symbol, e.g. AAPL" onChange={e=>setSearch(e.target.value)}/>
   <p role="status">{filtered.count} matching instruments{search?' · Select an instrument to switch.':''}</p>

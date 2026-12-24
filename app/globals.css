@@ -345,3 +345,7 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
 .sessionDates input{display:block;margin-top:.25rem;min-width:0;max-width:100%}
 .sessionDates .dateBounds{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9.5rem,100%),1fr));gap:.5rem}
 .sessionDates .dateBounds label{min-width:0}
+.practiceFocus{border-block:1px solid var(--line);padding:.7rem 0;margin:.6rem 0}
+.practiceFocus select{display:block;width:100%;max-width:24rem;margin-top:.3rem}
+.practiceFocus p{margin:.45rem 0 0}
+.predictionDrill [aria-label="Guided observation"]{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px}
