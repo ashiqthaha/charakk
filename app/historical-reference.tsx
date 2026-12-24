@@ -5,6 +5,7 @@ import {historicalClock,historicalWindow} from '../lib/history-clock.mjs';
 import {revealedVolume,displayHistoricalVolume} from '../lib/history-volume.mjs';
 import {addHistoricalLevel,visibleHistoricalLevels,historicalLevel} from '../lib/history-levels.mjs';
 import {historicalAnatomy} from '../lib/history-anatomy.mjs';
+import {historicalSpan} from '../lib/history-span.mjs';
 type Direction='up'|'down'|'flat';
 type Score={step:number;guess:Direction;actual?:Direction;outcome:'correct'|'incorrect'|'unscored'};
 type Source={sourceId:string;sourceLabel:string;attribution:string;kind:string};
@@ -32,7 +33,7 @@ function useRequest<T>(query:string|null,retry=0){
  },[query,retry]);
  return result?.key===query&&result.attempt===retry?result:undefined;
 }
-function Plot({windows,zone,levels}:{windows:Window[];zone:ClockZone;levels:Mark[]}){
+function Plot({windows,zone,levels,comparison}:{windows:Window[];zone:ClockZone;levels:Mark[];comparison:ReturnType<typeof historicalSpan>}){
  const candles=windows.flatMap(w=>w.candle?[w.candle]:[]);
  if(!candles.length)return <p>No verified candle revealed yet.</p>;
  const min=Math.min(...candles.map(c=>c.low)),max=Math.max(...candles.map(c=>c.high)),padding=Math.max(.01,(max-min)*.06);
@@ -45,6 +46,9 @@ function Plot({windows,zone,levels}:{windows:Window[];zone:ClockZone;levels:Mark
   {(i===0||i===windows.length-1||i%Math.max(1,Math.ceil(windows.length/6))===0)&&<text x={Math.max(20,Math.min(edge-20,x))} y="192" fontSize="14" textAnchor="middle">{historicalClock(w.endMs,zone)}</text>}
  </g>;})}
  {levels.map(level=><g key={level.id}><title>{level.field} reference at {money(level.price)}</title><line data-testid={'reference-line-'+level.id} x1="0" x2={edge} y1={y(level.price)} y2={y(level.price)} stroke="#7150a3" strokeWidth="1.6" strokeDasharray="6 4"/></g>)}
+ {comparison&&<g aria-label="Measured close endpoints">
+  {([['A',comparison.a],['B',comparison.b]] as const).map(([label,n])=>{const x=(n-.5)*step;return <g key={label}><line data-testid={'span-marker-'+label} x1={x} x2={x} y1="12" y2="172" stroke="#315e9a" strokeWidth="1.5" strokeDasharray="3 3"/><text x={x} y="10" textAnchor="middle" fontSize="11" fill="#315e9a">{label}</text></g>;})}
+ </g>}
  </svg>;
 }
 function VolumePlot({windows,zone}:{windows:Window[];zone:ClockZone}) {
@@ -92,9 +96,41 @@ function CandleAnatomy({windows,zone,selected,setSelected,open,setOpen,playing}:
   </section>:<p className="quiet">{hidden?'Selected candle is not currently revealed. Reveal it again to inspect, or choose a different candle.':'No observed candle to inspect yet.'}</p>}
  </details>;
 }
+function SpanComparison({windows,zone,a,b,setA,setB,open,setOpen,playing,info}:{windows:Window[];zone:ClockZone;a:number;b:number;setA:(n:number)=>void;setB:(n:number)=>void;open:boolean;setOpen:(v:boolean)=>void;playing:boolean;info:ReturnType<typeof historicalSpan>}){
+ const observed=windows.flatMap((w,i)=>historicalAnatomy(windows,i+1)?[i+1]:[]);
+ const hidden=(a>0&&!observed.includes(a))||(b>0&&!observed.includes(b));
+ const usd=(c:number)=>'$'+(c/100).toFixed(2),signed=(c:number)=> (c<0?'−':c>0?'+':'')+usd(Math.abs(c));
+ return <details className="predictionReview" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
+  <summary>Measure a revealed move</summary>
+  <p className="quiet">Choose two already observed closes, A before B. Compare the change and elapsed time, and the high/low of the observed candles between them. This is a descriptive measurement, not a trade or forecast.</p>
+  <div className="sourceBar" role="group" aria-label="Choose measurement endpoints">
+  {([{label:'Start (A)',id:'history-span-a',value:a,set:setA},{label:'End (B)',id:'history-span-b',value:b,set:setB}]).map(({label,id,value,set})=><div key={id}>
+   <label htmlFor={id}>{label}</label>
+   <select id={id} value={value} disabled={playing||(!observed.length&&!value)} onChange={e=>set(Number(e.target.value))}>
+    <option value={0}>Choose observed interval</option>
+    {value>0&&!observed.includes(value)&&<option value={value}>Interval {value} (not currently revealed)</option>}
+    {observed.map(n=><option key={n} value={n}>{n} · {historicalClock(windows[n-1].endMs,zone)}</option>)}
+   </select></div>)}
+   <button type="button" disabled={playing||(!a&&!b)} onClick={()=>{setA(0);setB(0);}}>Clear measurement</button>
+  </div>
+  {info?<section aria-label="Revealed move measurement">
+   <p>A · interval {info.a} · {historicalClock(info.aEnd,zone)} · close {usd(info.aClose)}</p>
+   <p>B · interval {info.b} · {historicalClock(info.bEnd,zone)} · close {usd(info.bClose)}</p>
+   <dl>
+    <dt>Close-to-close change</dt><dd data-testid="span-change">{signed(info.change)} {info.changeShare===null?'(percentage undefined)':'('+((info.changeShare>0?'+':'')+(info.changeShare*100).toFixed(2))+'%)'}</dd>
+    <dt>Elapsed between closes</dt><dd data-testid="span-elapsed">{Number(info.elapsedMinutes.toFixed(2))} min</dd>
+    <dt>Observed candle high / low (A through B)</dt><dd>{usd(info.high)} / {usd(info.low)}</dd>
+    <dt>Observed range</dt><dd data-testid="span-range">{usd(info.range)}</dd>
+    <dt>Coverage</dt><dd data-testid="span-coverage">{info.observed} observed · {info.unknown} unknown · {info.noTrades} no trades</dd>
+   </dl>
+   {(info.unknown>0||info.noTrades>0)&&<p className="quiet">Missing or no-trade windows are not estimated. The observed range is not a complete account of price movement.</p>}
+  </section>:<p className="quiet">{hidden?'A selected endpoint is not currently revealed. Reveal it again or choose another.':a>0&&b>0&&a>=b?'Choose A earlier than B.':'Choose two observed intervals to measure.'}</p>}
+ </details>;
+}
 function Replay({session,source,zone,setZone,blind=false}:{session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;blind?:boolean}){
  const [identityRevealed,setIdentityRevealed]=useState(false),[showVolume,setShowVolume]=useState(false);
  const [anatomyStep,setAnatomyStep]=useState(0),[anatomyOpen,setAnatomyOpen]=useState(false);
+ const [spanA,setSpanA]=useState(0),[spanB,setSpanB]=useState(0),[spanOpen,setSpanOpen]=useState(false);
  const [levels,setLevels]=useState<Mark[]>([]),[levelStep,setLevelStep]=useState(0),[levelField,setLevelField]=useState<PriceField>('close'),[levelPanelOpen,setLevelPanelOpen]=useState(false);
  const concealed=blind&&!identityRevealed;
  const [steps,setSteps]=useState(0),[retry,setRetry]=useState(0);
@@ -103,7 +139,7 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
  const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(0),verified=useRef(0);
  const [mistakesOnly,setMistakesOnly]=useState(false);
  const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
- function restart(){setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setScores([]);setReflection('');setFeedback('');setSteps(0);}
+ function restart(){setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
  const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps,retry);
  // Only the selected exact session and requested completed intervals may render.
@@ -115,6 +151,7 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
  const selectedLevelStep=observedSteps.includes(levelStep)?levelStep:(observedSteps.at(-1)??0);
  const candidateLevel=historicalLevel(v?.windows??[],selectedLevelStep,levelField) as Mark|null;
  const visibleLevels=visibleHistoricalLevels(levels,v?.windows??[]) as Mark[];
+ const comparison=historicalSpan(v?.windows??[],spanA,spanB);
  const eligible=Boolean(!playing&&v&&steps===v.steps&&steps>=furthest.current&&forecastNext(v,'up'));
  const directionLabel=(direction:Direction)=>direction==='up'?'Up':direction==='down'?'Down':'Unchanged';
  const graded=scores.filter(s=>s.outcome!=='unscored'),correct=graded.filter(s=>s.outcome==='correct').length;
@@ -229,7 +266,7 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
    </details>}
   </section>
   {failed?<div role="alert"><p>Historical interval unavailable. Retry the same interval or go back to an already verified interval. Prior scores are preserved.</p><button type="button" onClick={()=>{setPlaying(false);setFeedback('');setRetry(n=>n+1);}}>Retry this interval</button></div>:!v?<p role="status">Loading selected interval…</p>:<>
-   <Plot windows={v.windows} zone={zone} levels={visibleLevels}/>
+   <Plot windows={v.windows} zone={zone} levels={visibleLevels} comparison={spanOpen?comparison:null}/>
    <details className="predictionReview" open={levelPanelOpen} onToggle={event=>setLevelPanelOpen(event.currentTarget.open)}>
     <summary>Mark reference levels</summary>
     <p className="quiet">Optional visual practice: mark up to three prices from observed candles. Dashed lines are your own notes, not trading signals. Levels disappear when you rewind before their original interval.</p>
@@ -251,6 +288,7 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
     <button type="button" disabled={!levels.length} onClick={()=>setLevels([])}>Clear all reference levels</button>
    </details>
    <CandleAnatomy windows={v.windows} zone={zone} selected={anatomyStep} setSelected={setAnatomyStep} open={anatomyOpen} setOpen={setAnatomyOpen} playing={playing}/>
+   <SpanComparison windows={v.windows} zone={zone} a={spanA} b={spanB} setA={setSpanA} setB={setSpanB} open={spanOpen} setOpen={setSpanOpen} info={comparison} playing={playing}/>
    {showVolume&&<section aria-label="Historical volume">
     <h3>Observed volume</h3>
     <p className="quiet">{source.sourceId==='hf-iex-raw'?'IEX-only split-adjusted archive; not consolidated market volume.':'Source-specific historical volume, not a live market feed.'} Only revealed intervals are shown. A shaded gap has no assumed volume.</p>
