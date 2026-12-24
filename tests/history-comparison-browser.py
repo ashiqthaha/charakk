@@ -1,0 +1,137 @@
+"""Comparison workflow through actual isolated signed-in VM; optional genuine private archive, never exported."""
+import os, secrets, subprocess, tempfile, json, hashlib, datetime, sqlite3
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
+    path=Path(tmp); data=path/'reference'; data.mkdir()
+    now=int(datetime.datetime.now(datetime.timezone.utc).timestamp()*1000)
+    start=int(datetime.datetime(2026,12,1,14,30,tzinfo=datetime.timezone.utc).timestamp()*1000)
+    minute=60000; close=start+70*minute; day=86400000
+    def packed(obj):return json.dumps(obj,separators=(',',':')).encode()
+    def sha(b):return hashlib.sha256(b).hexdigest()
+    entries=[]
+    for symbol,num,offset in [('DEMO',100,0),('TEST',10,0),('TEST',50,day)]:
+        op=start+offset;cl=close+offset
+        meta=dict(issuerId='fictional.'+symbol,symbol=symbol,exchange='XTEST',currency='USD',openMs=op,closeMs=cl,availableMs=cl+day)
+        tape=packed(dict(version=1,sourceId='test.synthetic',**meta,bars=[dict(startMs=op+i*minute,open=num+i,high=num+i+1,low=num+i-1,close=num+i+.5,volume=2) for i in [*range(30),*range(50,70)]],verifiedEmptyMinutes=[op+i*minute for i in range(30,40)]))
+        h=sha(tape);(data/(h+'.json')).write_bytes(tape);entries.append(dict(**meta,sha256=h))
+    manifest=packed(dict(version=1,sourceId='test.synthetic',sourceLabel='Synthetic fixture only',attribution='No genuine market data in this test',minDelayMs=day,sessions=entries))
+    (data/'manifest.json').write_bytes(manifest)
+    genuine=bool(os.environ.get('HISTORY_TEST_DIR'))
+    source='test.synthetic'
+    if genuine:
+        data=Path(os.environ['HISTORY_TEST_DIR']).resolve();manifest=(data/'manifest.json').read_bytes()
+        entries=json.loads(manifest)['sessions'];source='hf-iex-raw'
+    first='AAPL' if genuine else 'DEMO'
+    second='MSFT' if genuine else 'TEST'
+    db=tmp+'/fixture.sqlite'
+    env=dict(PATH=os.environ['PATH'],PORT='0',CHARAKK_DB=db,CHARAKK_SIGNUPS='open',CHARAKK_MARKET_ENABLED='false',CHARAKK_SYNTHETIC_ARENA='paper',CHARAKK_KALARI_V2='on', CHARAKK_HISTORICAL_CHART='on', CHARAKK_HISTORICAL_DISPLAY_APPROVED='yes', CHARAKK_HISTORICAL_SOURCE=source, CHARAKK_HISTORICAL_MANIFEST_SHA256=sha(manifest),CHARAKK_HISTORICAL_DIR=str(data))
+    proc=subprocess.Popen(['node','vm/server.mjs'],env=env,stdout=subprocess.PIPE)
+    try:
+        origin='http://127.0.0.1:'+proc.stdout.readline().decode().split()[-1]
+        browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM','/tmp/chromium'),args=['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader'])
+        for width in (360,1366):
+            p=browser.new_page(viewport={'width':width,'height':844},has_touch=width<500,is_mobile=width<500,accept_downloads=True)
+            p.set_default_timeout(10000)
+            errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
+            url=origin+'/api/history-reference'
+            assert p.request.get(url).status==401
+            p.goto(origin+'/')
+            p.get_by_role('link',name='Create account').click()
+            p.locator('#username').fill('history'+str(width));p.locator('#password').fill(secrets.token_urlsafe());p.locator('form button').click()
+            p.locator('.kalari .plot').wait_for()
+            before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
+            kalari=p.request.get(origin+'/api/kalari').json()
+            p.get_by_role('button',name='Historical practice').click()
+
+            p.get_by_text('No verified candle revealed yet.').wait_for()
+            requests=[]
+            p.on('request',lambda req:requests.append((req.method,req.url)) if '/api/' in req.url else None)
+            def click(title):p.get_by_role('button',name=title,exact=True).click()
+            view=p.get_by_role('region',name='Historical practice')
+            drill=p.get_by_role('region',name='Prediction drill')
+            def predict():
+                click('Reveal next 10 min')
+                drill.get_by_role('button',name='Up',exact=True).wait_for()
+                from playwright.sync_api import expect
+                expect(drill.get_by_role('button',name='Up',exact=True)).to_be_enabled()
+                drill.get_by_role('button',name='Up',exact=True).click()
+                drill.get_by_label('Confidence before reveal (optional)').select_option('high')
+                click('Reveal next 10 min')
+                drill.get_by_text('out of 1 scored',exact=False).wait_for()
+                drill.get_by_text('Practice recap',exact=True).click()
+            assert p.get_by_label('US instrument').input_value()==first
+            predict()
+            drill.get_by_label('What did you notice? (optional)').fill('PRIVATE PERSONAL REFLECTION')
+            before_save=list(requests)
+            click('Keep run for comparison')
+            click('View comparison')
+            assert p.evaluate('document.activeElement?.textContent')=='Compare practice runs (1)'
+            table=view.get_by_role('table',name='Practice run comparison')
+            assert table.get_by_role('row').count()==2
+            assert first in table.inner_text() and 'Manual' in table.inner_text()
+            assert 'PRIVATE PERSONAL REFLECTION' not in table.inner_text()
+            click('Update comparison run')
+            assert table.get_by_role('row').count()==2
+            assert requests==before_save,requests[len(before_save):]
+            # Update first run after another admitted attempt without creating another snapshot.
+            drill.get_by_role('button',name='Down',exact=True).click()
+            click('Reveal next 10 min');drill.get_by_text('out of 2 scored',exact=False).wait_for()
+            click('Update comparison run')
+            assert table.get_by_role('row').count()==2 and '/ 2' in table.inner_text()
+            # Restart; previous explicitly kept run survives with no score in new run.
+            click('Restart');p.get_by_text('No verified candle revealed yet.').wait_for()
+            assert table.get_by_role('row').count()==2
+            p.get_by_label('US instrument').select_option(second)
+            p.get_by_text('No verified candle revealed yet.').wait_for()
+            predict();click('Keep run for comparison')
+            view.get_by_text('Compare practice runs (2)',exact=True).wait_for()
+            assert table.get_by_role('row').count()==3
+            assert first in table.inner_text() and second in table.inner_text()
+            before_export=list(requests)
+            with p.expect_download() as dl:click('Download comparison')
+            content=Path(dl.value.path()).read_text()
+            assert dl.value.suggested_filename=='charakk-practice-comparison.txt'
+            assert 'Run 1: '+first in content and 'Run 2: '+second in content
+            assert 'Confidence before reveal' in content and 'PRIVATE PERSONAL REFLECTION' not in content
+            assert 'priorClose' not in content and 'sessionSha' not in content
+            if genuine:assert 'Data provided for free by IEX' in content and 'https://www.iex.io/legal/hist-data-terms' in content
+            assert requests==before_export,requests[len(before_export):]
+            # Removing a row does not change actual current scores or accounts.
+            click('Remove comparison run 1')
+            assert table.get_by_role('row').count()==2 and first not in table.inner_text()
+            # Blind run cannot be stored until identity is explicitly revealed.
+            p.evaluate('Math.random=()=>0');click('Start blind drill');p.get_by_text('Instrument and date hidden · USD',exact=True).wait_for()
+            p.get_by_text('No verified candle revealed yet.').wait_for()
+            if genuine:
+                # A random genuine session can have opening gaps. Reveal until
+                # two observed consecutive intervals are completed or skip to another draw.
+                for attempt in range(12):
+                    click('Reveal next 10 min')
+                    p.wait_for_timeout(150)
+                    if drill.get_by_role('button',name='Up',exact=True).is_enabled():
+                        drill.get_by_role('button',name='Up',exact=True).click()
+                        click('Reveal next 10 min');p.wait_for_timeout(250)
+                        if drill.get_by_text('Practice recap',exact=True).count():break
+                drill.get_by_text('Practice recap',exact=True).click()
+            else:predict()
+            assert drill.get_by_role('button',name='Keep run for comparison').is_disabled()
+            click('Reveal instrument and date')
+            assert drill.get_by_role('button',name='Keep run for comparison').is_enabled()
+            click('Keep run for comparison')
+            assert 'Blind' in table.inner_text()
+            click('Clear comparison runs');view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
+            assert table.count()==0
+            click('Keep run for comparison');view.get_by_text('Compare practice runs (1)',exact=True).wait_for()
+            assert p.evaluate('document.documentElement.scrollWidth')==width
+            assert p.request.get(origin+'/api/lab?mode=replay').json()['account']==before
+            assert p.request.get(origin+'/api/kalari').json()==kalari
+            click('Portfolio');p.get_by_role('heading',name='Kalari Thara portfolio').wait_for()
+            click('Markets');view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
+            p.reload();p.locator('.kalari .plot').wait_for()
+            click('Historical practice');view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
+            assert not errors,errors
+            p.close();print('PASS',width,'genuine' if genuine else 'synthetic','distinct runs, update without duplicate, restart and session switch, explicit blind reveal, comparison export no extra reads or prices/notes, removal/clear/reload, account unchanged')
+        browser.close()
+    finally:proc.terminate();proc.wait()

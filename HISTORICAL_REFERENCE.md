@@ -280,3 +280,15 @@ Choose two currently observed candle closes, A before B, and see the signed clos
 
 ## Optional confidence before revealing
 Choose low, medium, or high confidence after selecting a direction and before revealing the next interval. The choice is frozen with that first prediction and clears for the next guess. The recap groups counts by confidence (including untagged attempts), distinguishes unscored gaps, and the review shows the original label. The private text recap includes confidence counts only when used. Rewind/review cannot regrade or update confidence; restart/session changes reset it. Failed reads are not scored. Self-rated confidence is not a market signal or investment recommendation, and no prices or account records are included in the recap.
+
+## Compare practice runs
+Explicitly keep a completed prediction recap for comparison with another run,
+including a different historical session or a restarted drill. Save again
+to update that run rather than duplicate it. Up to twelve summaries, with
+remove/clear controls and an optional text comparison download. Snapshots
+contain only revealed instrument/date/source label, manual or blind mode,
+direction and optional confidence counts; no raw prices, notes, account
+records, stored predictions or tape IDs. The board lasts only in the mounted
+historical-practice view; leaving or refreshing clears it. Blind sessions
+must reveal their identity before keeping a run. Repeated practice on the
+same session is not an independent sample or measure of trading skill.

@@ -6,11 +6,16 @@ import {revealedVolume,displayHistoricalVolume} from '../lib/history-volume.mjs'
 import {addHistoricalLevel,visibleHistoricalLevels,historicalLevel} from '../lib/history-levels.mjs';
 import {historicalAnatomy} from '../lib/history-anatomy.mjs';
 import {historicalSpan} from '../lib/history-span.mjs';
+import {practiceSnapshot,savePracticeSnapshot,comparisonText,MAX_PRACTICE_RUNS} from '../lib/history-comparison.mjs';
 type Direction='up'|'down'|'flat';
 type Confidence='low'|'medium'|'high';
 type Score={step:number;guess:Direction;confidence?:Confidence;actual?:Direction;outcome:'correct'|'incorrect'|'unscored'};
 type Source={sourceId:string;sourceLabel:string;attribution:string;kind:string};
 type Session={sha256:string;symbol:string;exchange:string;openMs:number;closeMs:number};
+type PracticeRun=NonNullable<ReturnType<typeof practiceSnapshot>>;
+type RunBoard={allocate:()=>number;save:(snapshot:PracticeRun)=>void;ids:number[];full:boolean;open:()=>void};
+function sourceForRecap(source:Source){return source.sourceLabel+(source.sourceId==='hf-iex-raw'?' | Data provided for free by IEX. Terms: https://www.iex.io/legal/hist-data-terms; HF Data Library: https://hfdatalibrary.com/pages/terms':'');}
+function saveText(text:string,filename:string){const href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=href;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);}
 type Catalog=Source&{symbols:{symbol:string;count:number}[];coverageStartMs:number;coverageEndMs:number};
 type Candle={open:number;high:number;low:number;close:number;volume:number};
 type Window={startMs:number;endMs:number;coverage:'traded'|'no-trades'|'unknown';candle:Candle|null};
@@ -128,7 +133,7 @@ function SpanComparison({windows,zone,a,b,setA,setB,open,setOpen,playing,info}:{
   </section>:<p className="quiet">{hidden?'A selected endpoint is not currently revealed. Reveal it again or choose another.':a>0&&b>0&&a>=b?'Choose A earlier than B.':'Choose two observed intervals to measure.'}</p>}
  </details>;
 }
-function Replay({session,source,zone,setZone,blind=false}:{session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;blind?:boolean}){
+function Replay({session,source,zone,setZone,board,blind=false}:{session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard;blind?:boolean}){
  const [identityRevealed,setIdentityRevealed]=useState(false),[showVolume,setShowVolume]=useState(false);
  const [anatomyStep,setAnatomyStep]=useState(0),[anatomyOpen,setAnatomyOpen]=useState(false);
  const [spanA,setSpanA]=useState(0),[spanB,setSpanB]=useState(0),[spanOpen,setSpanOpen]=useState(false);
@@ -141,7 +146,8 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
  const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(0),verified=useRef(0);
  const [mistakesOnly,setMistakesOnly]=useState(false);
  const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
- function restart(){setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
+ const [runId,setRunId]=useState(0),[saveNotice,setSaveNotice]=useState('');
+ function restart(){setRunId(0);setSaveNotice('');setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
  const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps,retry);
  // Only the selected exact session and requested completed intervals may render.
@@ -200,11 +206,18 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
  const confidenceSummary=confidenceRecap(scores,verified.current);
  function downloadRecap(){
   if(concealed)return;
-  const text=predictionRecapText({symbol:session.symbol,date:date(session.openMs),source:source.sourceLabel+(source.sourceId==='hf-iex-raw'?' | Data provided for free by IEX. Terms: https://www.iex.io/legal/hist-data-terms; HF Data Library: https://hfdatalibrary.com/pages/terms':''),scores,verifiedStep:verified.current,note:reflection});
+  const text=predictionRecapText({symbol:session.symbol,date:date(session.openMs),source:sourceForRecap(source),scores,verifiedStep:verified.current,note:reflection});
   if(!text)return;
-  const href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');
-  a.href=href;a.download='charakk-'+session.symbol+'-'+date(session.openMs)+'-recap.txt';a.click();
-  setTimeout(()=>URL.revokeObjectURL(href),1000);
+  saveText(text,'charakk-'+session.symbol+'-'+date(session.openMs)+'-recap.txt');
+ }
+
+ const saved=board.ids.includes(runId);
+ function saveRun(){
+  if(concealed||playing||guess||!v||pending.current||(!saved&&board.full))return;
+  const id=runId||board.allocate();
+  const snapshot=practiceSnapshot({id,symbol:session.symbol,date:date(session.openMs),source:sourceForRecap(source),scores,verifiedStep:verified.current,blind});
+  if(!snapshot)return;
+  setRunId(id);board.save(snapshot);setSaveNotice(saved?'Comparison run updated.':'Run added to practice comparison.');
  }
 
  return <>
@@ -268,6 +281,10 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
     <p className="quiet">This reflection stays in this run until you download it. Do not include personal or brokerage details. The download contains only counts and your note, not market prices.</p>
     {concealed&&<p className="quiet">Reveal the instrument and date before exporting this recap.</p>}
     <button type="button" disabled={concealed||playing||!!guess||!v||!!pending.current} onClick={downloadRecap}>Download practice recap</button>
+    <button type="button" disabled={concealed||playing||!!guess||!v||!!pending.current||(!saved&&board.full)} onClick={saveRun}>{saved?'Update comparison run':'Keep run for comparison'}</button>
+    {board.full&&!saved&&<p className="quiet">Comparison is full. Remove a saved run before adding another.</p>}
+    {saveNotice&&saved&&!concealed&&<p role="status">{saveNotice}</p>}
+    {!!board.ids.length&&<button type="button" onClick={board.open}>View comparison</button>}
    </details>}
    {scores.length>0&&<details className="predictionReview">
     <summary>Review predictions ({scores.length})</summary>
@@ -319,7 +336,7 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
   </>}
  </>;
 }
-function Dates({symbol,zone,setZone}:{symbol:string;zone:ClockZone;setZone:(zone:ClockZone)=>void}){
+function Dates({symbol,zone,setZone,board}:{symbol:string;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard}){
  const [selected,setSelected]=useState(''),[retry,setRetry]=useState(0);
  const r=useRequest<Source&{sessions:Session[]}>('?symbol='+encodeURIComponent(symbol),retry);
  if(r?.error)return <div role="alert"><p>Could not load sessions for this symbol.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry dates</button></div>;
@@ -330,12 +347,12 @@ function Dates({symbol,zone,setZone}:{symbol:string;zone:ClockZone;setZone:(zone
  <select id="historical-date" value={session.sha256} onChange={e=>setSelected(e.target.value)}>{sessions.map(s=><option key={s.sha256} value={s.sha256}>{date(s.openMs)} · {s.exchange}</option>)}</select>
  <button type="button" disabled={sessions.length<2} onClick={()=>{const next=randomHistoricalSession(sessions,session.sha256);if(next)setSelected(next);}}>Choose random session</button>
  <p className="quiet">Random session starts a fresh drill; your account and prior paper positions are unchanged.</p>
- <Replay key={session.sha256} session={session} source={r.value} zone={zone} setZone={setZone}/></>;
+ <Replay key={session.sha256} session={session} source={r.value} zone={zone} setZone={setZone} board={board}/></>;
 }
 // A blind drill selects from metadata only. Identity is hidden in the interface,
 // not a claim of secrecy from browser developer tools. No tape interval is
 // prefetched; Replay remains the sole consumer of the verified step endpoint.
-function BlindDates({symbol,zone,setZone}:{symbol:string;zone:ClockZone;setZone:(zone:ClockZone)=>void}){
+function BlindDates({symbol,zone,setZone,board}:{symbol:string;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard}){
  const [selected,setSelected]=useState(''),[retry,setRetry]=useState(0);
  const r=useRequest<Source&{sessions:Session[]}>('?symbol='+encodeURIComponent(symbol),retry);
  const valid=r?.value&&validBlindSessionList(r.value.sessions,symbol);
@@ -349,7 +366,7 @@ function BlindDates({symbol,zone,setZone}:{symbol:string;zone:ClockZone;setZone:
  if(!r?.value||(!selected&&r.value.sessions.length))return <p role="status">Choosing a historical session…</p>;
  const session=r.value.sessions.find(row=>row.sha256===selected);
  if(!session)return <p>No sessions available. Start another blind drill.</p>;
- return <Replay key={session.sha256} session={session} source={r.value} zone={zone} setZone={setZone} blind/>;
+ return <Replay key={session.sha256} session={session} source={r.value} zone={zone} setZone={setZone} board={board} blind/>;
 }
 function Attribution({source}:{source:Source}){
  const label='IEX Historical Data Terms of Use',url='https://www.iex.io/legal/hist-data-terms';
@@ -361,6 +378,8 @@ function Attribution({source}:{source:Source}){
 export default function HistoricalReference(){
  const [symbol,select]=useState(''),[search,setSearch]=useState(''),[zone,setZone]=useState<ClockZone>('ET'),[retry,setRetry]=useState(0);
  const [blind,setBlind]=useState<{symbol:string;run:number}|null>(null);
+ const [runs,setRuns]=useState<PracticeRun[]>([]),nextRun=useRef(0),boardRef=useRef<HTMLDetailsElement>(null);
+ const board:RunBoard={allocate:()=>++nextRun.current,save:snapshot=>setRuns(prior=>savePracticeSnapshot(prior,snapshot)),ids:runs.map(r=>r.id),full:runs.length>=MAX_PRACTICE_RUNS,open:()=>{const node=boardRef.current;if(node){node.open=true;node.scrollIntoView({block:"start"});node.querySelector("summary")?.focus();}}};
  const r=useRequest<Catalog>('',retry);
  const selected=r?.value?.symbols.find(s=>s.symbol===symbol)?.symbol??r?.value?.symbols[0]?.symbol;
  const filtered=searchHistoricalSymbols(r?.value?.symbols??[],search,selected);
@@ -380,13 +399,24 @@ export default function HistoricalReference(){
    <button type="button" aria-pressed={!!blind} onClick={startBlind} disabled={!r.value.symbols.length}>{blind?'New blind drill':'Start blind drill'}</button>
   </div>
   <p className="quiet">Blind drill chooses a random US instrument and date. Focus on the price movement; reveal the identity when ready. Changing the drill starts a new score and clears its reflection.</p>
-  {blind?<BlindDates key={blind.run} symbol={blind.symbol} zone={zone} setZone={setZone}/>:<>
+  {blind?<BlindDates key={blind.run} symbol={blind.symbol} zone={zone} setZone={setZone} board={board}/>:<>
   <label htmlFor="historical-search">Find instrument</label><input id="historical-search" type="search" value={search} maxLength={32} placeholder="Search symbol, e.g. AAPL" onChange={e=>setSearch(e.target.value)}/>
   <p role="status">{filtered.count} matching instruments{search?' · Select an instrument to switch.':''}</p>
   {search&&<button type="button" onClick={()=>setSearch('')}>Clear instrument search</button>}
   <label htmlFor="historical-symbol">US instrument</label><select id="historical-symbol" value={selected??''} onChange={e=>select(e.target.value)}>{filtered.options.map(s=><option key={s.symbol}>{s.symbol}</option>)}</select>
-  {selected&&<Dates key={selected} symbol={selected} zone={zone} setZone={setZone}/>}
+  {selected&&<Dates key={selected} symbol={selected} zone={zone} setZone={setZone} board={board}/>}
   </>}
+  <details ref={boardRef} className="predictionReview">
+    <summary>Compare practice runs ({runs.length})</summary>
+    <p className="quiet">Keep up to {MAX_PRACTICE_RUNS} run summaries across session changes. These counts stay only in this open Historical practice view, not in your account or browser storage. Download before leaving or refreshing.</p>
+    <p className="quiet">Repeated sessions may be familiar. Compare your own observations, not trading results or independent forecasts. No prices or notes are kept here.</p>
+    {runs.length?<><div className="tableWrap"><table aria-label="Practice run comparison"><thead><tr><th>Run</th><th>Instrument · date (UTC)</th><th>Mode</th><th>Correct / scored</th><th>Unscored</th><th>Remove</th></tr></thead><tbody>
+     {runs.map((run,index)=><tr key={run.id}><th scope="row">{index+1}</th><td>{run.symbol} · {run.date}</td><td>{run.blind?'Blind':'Manual'}</td><td>{run.correct} / {run.scored}</td><td>{run.attempts-run.scored}</td><td><button type="button" aria-label={'Remove comparison run '+(index+1)} onClick={()=>setRuns(prior=>prior.filter(r=>r.id!==run.id))}>Remove</button></td></tr>)}
+    </tbody></table></div>
+     <button type="button" onClick={()=>{const text=comparisonText(runs);if(text)saveText(text,'charakk-practice-comparison.txt');}}>Download comparison</button>
+     <button type="button" onClick={()=>setRuns([])}>Clear comparison runs</button>
+    </>:<p>No runs kept for comparison yet. Open Practice recap after a prediction to keep a run.</p>}
+  </details>
   <Attribution source={r.value}/>
   {r.value.sourceId==='hf-iex-raw'&&<p className="quiet">Review the <a href="https://hfdatalibrary.com/pages/terms" target="_blank" rel="noopener noreferrer">HF Data Library Terms of Use</a>. This is IEX-only split-adjusted data for educational reference, never real-world trading.</p>}
 
