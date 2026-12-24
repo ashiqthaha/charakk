@@ -13,7 +13,7 @@ digest = runtime['digest']
 pin = archive['PIN'].fullmatch
 RECEIPT_KEYS = {'evidenceScope', 'planSha256', 'backupSha256', 'databaseBytes', 'backupUtc',
                 'quickCheck', 'schemaMatch', 'recoveryVerified', 'rollbackRevision', 'rollbackManifestSha256',
-                'rollbackChart', 'volatileDrillsCleared'}
+                'rollbackChart', 'volatileDrillsCleared', 'workerRetirementVerified'}
 
 
 def require(condition):
@@ -38,6 +38,7 @@ def evidence(plan, receipt, now):
             and 0 <= now - receipt['backupUtc'] <= 3600
             and receipt['quickCheck'] == 'ok' and receipt['schemaMatch'] is True
             and receipt['recoveryVerified'] is True and receipt['volatileDrillsCleared'] is True
+            and receipt['workerRetirementVerified'] is True
             and receipt['rollbackChart'] in ('off', 'on')
             and receipt['rollbackRevision'] == runtime['ROLLBACK_REVISION']
             and receipt['rollbackManifestSha256'] == runtime['ROLLBACK_MANIFEST'])

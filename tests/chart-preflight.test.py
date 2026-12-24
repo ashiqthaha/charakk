@@ -44,11 +44,11 @@ class Preflight(unittest.TestCase):
         else:
             # Only in the test process. Never inject test pins into the CLI.
             self.kit = self.root / 'kit'
-            files = {'vm/dist/'+str(i): bytes([i]) for i in range(17)}
+            files = {k: bytes([i]) for i,k in enumerate(sorted(runtime['INVENTORY']))}
             files['vm/server.mjs'] = b'fixture'
             manifest = json.dumps({k: runtime['digest'](v) for k,v in files.items()}).encode()
             with tarfile.open(self.kit, 'w:gz') as tar:
-                for folder in ['./runtime', './runtime/vm', './runtime/vm/dist']:
+                for folder in ['./runtime', './runtime/lib', './runtime/vm', './runtime/vm/dist']:
                     entry = tarfile.TarInfo(folder)
                     entry.type = tarfile.DIRTYPE
                     tar.addfile(entry)
@@ -81,7 +81,7 @@ class Preflight(unittest.TestCase):
             CHARAKK_HISTORICAL_MANIFEST_SHA256=self.pin)
         # Disposable stand-in for the operator input contract. Never export this receipt.
         self.record = dict(evidenceScope='independent-host-recovery',backupUtc=int(time.time()),databaseBytes=20000,quickCheck='ok',
-            schemaMatch=True,recoveryVerified=True,volatileDrillsCleared=True,rollbackChart="off",rollbackRevision=runtime['ROLLBACK_REVISION'],
+            schemaMatch=True,recoveryVerified=True,volatileDrillsCleared=True,workerRetirementVerified=True,rollbackChart="off",rollbackRevision=runtime['ROLLBACK_REVISION'],
             rollbackManifestSha256=runtime['ROLLBACK_MANIFEST'],
             backupSha256=hashlib.sha256(b'fixture').hexdigest())
         self.bind()
@@ -141,7 +141,9 @@ class Preflight(unittest.TestCase):
         self.run_check()
 
     def test_evidence(self):
-        for k,v in [('volatileDrillsCleared',False),('volatileDrillsCleared',1),
+        for k,v in [('workerRetirementVerified',False),('workerRetirementVerified',1),
+                    ('rollbackRevision','457ac9a006af5eaf6f555d32bb24ff78c42c7ea0'),
+                    ('volatileDrillsCleared',False),('volatileDrillsCleared',1),
                     ('rollbackRevision','1f77266e517ee0cce35b27202cda0b2f8190ca1c'),
                     ('evidenceScope','synthetic'),('quickCheck','bad'),('schemaMatch',False),('recoveryVerified',False),
                     ('backupUtc',int(time.time())-3601),('backupUtc',int(time.time())+300),
@@ -176,6 +178,15 @@ class Preflight(unittest.TestCase):
         self.run_check()
         server.unlink()
         self.run_check()
+
+    def test_exact_worker_inventory(self):
+        # Same file count, wrong module path on either side must fail.
+        for tree in (self.tree,self.fallback):
+            module = tree / 'vm/history-chart.mjs'
+            renamed = module.with_name('worker.mjs')
+            module.rename(renamed)
+            self.run_check()
+            renamed.rename(module)
 
     def test_extra_asset_and_drift(self):
         asset = self.tree / 'vm/dist/exercise-client.js'

@@ -1,5 +1,5 @@
 """Read-only checks from 1477207012a627af97255f3db543b54ecb3b96f1 ops/stage-runtime.py.
-Pinned to the chart-only resume candidate, with no staging or activation code.
+Pinned to the chart-only worker candidate, with no staging or activation code.
 """
 import hashlib
 import io
@@ -9,13 +9,35 @@ from pathlib import Path
 import stat
 import tarfile
 
-REVISION = '6992ba0edfd0e19b21429731a270f3548c85b31f'
-KIT = '20b173a8340808e6147f49b6acfe4a954a28225d27db9498db1a4fe6ab357fe7'
-MANIFEST = '1b94b7fca8c0e4ed64ef7b935448d78425f147e6d0cb80a504697f1055bb8d42'
+REVISION = '62c433c999939e3a6377ef9a920d60010275c192'
+KIT = 'd78c7ecb73a01b61281b96f2d41d8288c648e70e0aa8521b2a266ae25ce0fd80'
+MANIFEST = '1e10e6f2bf2efc65a23c6bfdbf21884448ca3875352447d05c5b164083afc8d2'
 
-ROLLBACK_REVISION = '457ac9a006af5eaf6f555d32bb24ff78c42c7ea0'
-ROLLBACK_KIT = '92021337632f02d9db8a32d1f8432af95410f6a4838d05f05d680531c397de18'
-ROLLBACK_MANIFEST = '89cd1184da668efd20dd9130bf311c8ba7634a420fffd11c9b4c6e676b2fe890'
+ROLLBACK_REVISION = '6992ba0edfd0e19b21429731a270f3548c85b31f'
+ROLLBACK_KIT = '20b173a8340808e6147f49b6acfe4a954a28225d27db9498db1a4fe6ab357fe7'
+ROLLBACK_MANIFEST = '1b94b7fca8c0e4ed64ef7b935448d78425f147e6d0cb80a504697f1055bb8d42'
+
+
+INVENTORY = frozenset("""
+lib/academy.ts
+lib/lab.ts
+lib/market.ts
+lib/mission.ts
+lib/profile.ts
+package.json
+vm/delayed-session-tape.mjs
+vm/dist/access.mjs
+vm/dist/after-hours.jpg
+vm/dist/client.js
+vm/dist/favicon.svg
+vm/dist/kalari.mjs
+vm/dist/native.mjs
+vm/dist/signin.js
+vm/dist/style.css
+vm/history-chart.mjs
+vm/intraday-market.mjs
+vm/server.mjs
+""".split())
 
 
 def require(ok, message):
@@ -51,7 +73,7 @@ def directories(files):
 
 def load_kit(path, *, rollback=False):
     # Authenticate the entire snapshot before parsing any archive member.
-    data = read_file(checked_path(path), 615114 if rollback else 617550)
+    data = read_file(checked_path(path), 617550 if rollback else 621552)
     require(digest(data) == (ROLLBACK_KIT if rollback else KIT), 'kit SHA-256 mismatch')
     with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as archive:
         return runtime_members(archive, ROLLBACK_MANIFEST if rollback else MANIFEST)
@@ -68,7 +90,7 @@ def runtime_members(archive, manifest_pin):
     raw = archive.extractfile(entries[name]).read()
     require(digest(raw) == manifest_pin, 'manifest SHA-256 mismatch')
     expected = json.loads(raw)
-    require(len(expected) == 18 and 'vm/dist/exercise-client.js' not in expected, 'expected 18 files')
+    require(isinstance(expected, dict) and expected.keys() == INVENTORY, 'unexpected chart runtime inventory')
     root = './runtime/'
     names = {n[len(root):] for n in entries if n.startswith(root)}
     require(names == set(expected) | directories(expected), 'runtime inventory mismatch')

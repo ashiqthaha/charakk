@@ -4,9 +4,9 @@ from contextlib import contextmanager, closing
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-import runpy
+import runpy, time, signal
 if not __debug__ or len(sys.argv)!=3:
-    raise SystemExit('Use python3 repeat-roundtrip.py RESUME_KIT BLIND_KIT')
+    raise SystemExit('Use python3 repeat-roundtrip.py ASYNC_KIT RESUME_KIT')
 def sha(b):return hashlib.sha256(b).hexdigest()
 reader=runpy.run_path(str(Path(__file__).resolve().parents[1]/'ops/chart-runtime.py'))
 def unpack(path,folder,rollback):
@@ -30,21 +30,67 @@ def snapshot():
                 for name in names if name not in ('academy_account','player_profile')}
 
 @contextmanager
-def serve(tree,chart='on',changed=False):
+def serve(tree,chart='on',changed=False,probe=False):
+    global child,barrier
     current=manifest+b' ' if changed else manifest
     (data/'manifest.json').write_bytes(current)
     env=dict(PATH=os.environ['PATH'],PORT='0',CHARAKK_DB=str(db),CHARAKK_SIGNUPS='open',
         CHARAKK_MARKET_ENABLED='false',CHARAKK_HISTORICAL_CHART=chart,
         CHARAKK_HISTORICAL_DISPLAY_APPROVED='yes',CHARAKK_HISTORICAL_SOURCE='hf-iex-raw',
         CHARAKK_HISTORICAL_MANIFEST_SHA256=sha(current),CHARAKK_HISTORICAL_DIR=str(data))
-    with subprocess.Popen(['node','vm/server.mjs'],cwd=tree,env=env,stdout=subprocess.PIPE) as proc:
+    command=['node']
+    if probe:
+        barrier=Path(tempfile.mkdtemp(dir=root))
+        env['CHARAKK_TEST_BARRIER']=str(barrier)
+        command+=['--import',Path(__file__).resolve().with_name('worker-retirement-probe.mjs').as_uri()]
+    with subprocess.Popen(command+['vm/server.mjs'],cwd=tree,env=env,stdout=subprocess.PIPE) as proc:
+        child=proc
         try:
             port=int(proc.stdout.readline().split()[-1])
             yield 'http://127.0.0.1:'+str(port)
         finally:
-            proc.terminate()
+            if proc.poll() is None:proc.terminate()
             try:proc.wait(timeout=3)
             except subprocess.TimeoutExpired:proc.kill();proc.wait()
+
+def wait_marker(name,count=1,page=None):
+    end=time.monotonic()+8
+    while time.monotonic()<end:
+        path=barrier/name
+        if path.exists() and path.stat().st_size>=count:return
+        if page:page.wait_for_timeout(10)
+        else:time.sleep(.01)
+    raise AssertionError('missing barrier '+name)
+
+def queue(page,items):
+    (barrier/'hold').touch()
+    page.evaluate("""items=>{
+      window.work=Promise.all(items.map(async body=>{
+        const url=body.action==='keep-session'?'/api/academy/notebook':'/api/history-blind';
+        try {
+          const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',
+            'X-Practice-Notebook':document.getElementById('root').dataset.notebook},body:JSON.stringify(body)});
+          return [response.status,await response.json()];
+        } catch {return [0,null];}
+      }));
+    }""",items)
+    wait_marker('reading',page=page)
+    wait_marker('submitted',len(items),page)
+    assert child.poll() is None and Path('/proc',str(child.pid),'task').is_dir()
+
+def denied(page,count,status):
+    results=page.evaluate('window.work')
+    assert len(results)==count
+    for code,value in results:
+        assert code==status
+        if status:
+            assert value in [dict(error='Drill unavailable. Start a new drill.'),
+                             dict(error='Session unavailable. Reload historical practice.')]
+        else:assert value is None
+
+def stopped(code):
+    assert child.wait(timeout=8)==code
+    assert not Path('/proc',str(child.pid),'task').exists()
 
 def visit(page):
     page.goto(origin+'/')
@@ -136,8 +182,8 @@ def profile():
 
 with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     root=Path(tmp);db=root/'fixture.sqlite';data=root/'history';data.mkdir()
-    new=unpack(sys.argv[1],root/'resume',False)
-    old=unpack(sys.argv[2],root/'blind',True)
+    new=unpack(sys.argv[1],root/'async',False)
+    old=unpack(sys.argv[2],root/'resume',True)
     rows=[]
     for i,symbol in enumerate(('DEMO','FAKE')):
         start=1735828200000+i*86400000
@@ -176,7 +222,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             progress[p]=api(p,'/api/kalari')
         previous={p:draw(p) for p in (a,b)}
         baseline=snapshot();profiles=profile()
-    print('PASS 457ac9a two owners with old notes, lessons, journal and distinct paper holdings')
+    print('PASS 6992ba0 two owners with old notes, lessons, journal and distinct paper holdings')
     with serve(new) as origin:
         for p in (a,b,tab):visit(p)
         for i,p in enumerate((a,b)):
@@ -215,7 +261,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         retired(b,pending[a],409)
         retired(a,pending[b],409)
         check_views();assert profile()==profiles
-    print('PASS 6992ba0 exact metadata only, scoped reads, concurrent keep/remove and stale retries')
+    print('PASS 62c433c exact metadata only, scoped reads, concurrent keep/remove and stale retries')
     with serve(old) as origin:
         for i,p in enumerate((a,b)):
             visit(p)
@@ -241,7 +287,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert courses[p]['mastered']==1 and [e['title'] for e in courses[p]['journal']]==['After '+str(i),'Before '+str(i)]
         fallback_tokens={p:draw(p) for p in (a,b)}
         check_views();profiles=profile()
-    print('PASS 457ac9a preserved originals, revised drafts, appended journals, corrected lessons')
+    print('PASS 6992ba0 preserved originals, revised drafts, appended journals, corrected lessons')
     with serve(new) as origin:
         for i,p in enumerate((a,b)):
             visit(p)
@@ -270,7 +316,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         visit(b)
         restart_ticket=b.locator('#root').get_attribute('data-resume-drill')
         assert restart_ticket
-    print('PASS 6992ba0 both notebooks, exact pins, zero-step UI, journals, sessions and holdings survived')
+    print('PASS 62c433c both notebooks, exact pins, zero-step UI, journals, sessions and holdings survived')
     with serve(new) as origin:
         visit(b)
         retired(b,fresh,409)
@@ -323,19 +369,90 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         check_views()
     print('PASS chart-off rollback refuses queued keep and reveal, restart refuses stale keep, pins preserved')
 
+    # Hold an actual manifest read while more jobs enter the same worker.
+    with serve(new,probe=True) as origin:
+        visit(a);visit(b)
+        write=keep(a,refs[1])
+        token=draw(b)
+        visit(b)
+        ticket=b.locator('#root').get_attribute('data-resume-drill')
+        assert ticket
+        queue(a,[write,dict(action='draw')])
+        child.kill()
+        stopped(-signal.SIGKILL)
+        denied(a,2,0)
+    with serve(old) as origin:
+        for p in (a,b):
+            visit(p)
+            assert not p.locator('#root').get_attribute('data-resume-drill')
+            assert book(p)==expected[p]
+        book(a,write,409)
+        retired(b,token,409)
+        drill(b,'resume',409,ticket=ticket)
+        fallback=draw(a)
+        visit(a)
+        fallback_ticket=a.locator('#root').get_attribute('data-resume-drill')
+        assert fallback_ticket and drill(a,'resume',ticket=fallback_ticket)['prefix']['windows']==[]
+        check_views()
+    print('PASS interrupted worker and queued request disconnected, process tasks gone, no deferred write on fallback')
+    with serve(new,probe=True) as origin:
+        visit(a);visit(b)
+        retired(a,fallback,409)
+        drill(a,'resume',409,ticket=fallback_ticket)
+        book(a,write,409)
+        token=draw(a)
+        visit(a)
+        ticket=a.locator('#root').get_attribute('data-resume-drill')
+        assert ticket
+        queue(a,[dict(action='resume',ticket=ticket),dict(action='reveal',token=token),
+                 dict(action='view',token=token,steps=1)])
+        child.terminate()
+        wait_marker('term')
+        # SIGTERM drains admitted work. Change the path during the read.
+        (data/'manifest.json').write_bytes(manifest+b' ')
+        (barrier/'hold').unlink()
+        denied(a,3,409)
+        stopped(0)
+    with serve(new,probe=True) as origin:
+        for p in (a,b):
+            visit(p)
+            assert book(p)==expected[p]
+        retired(a,token,409)
+        drill(a,'resume',409,ticket=ticket)
+        token=draw(a)
+        other=draw(b)
+        queue(a,[dict(action='reveal',token=token),dict(action='view',token=token,steps=1)])
+        (data/'manifest.json').write_bytes(manifest.replace(b'Synthetic',b'Different'))
+        (barrier/'hold').unlink()
+        denied(a,2,409)
+        (data/'manifest.json').write_bytes(manifest)
+        retired(a,token,409)
+        retired(b,other,409)
+        check_views();assert profile()==profiles
+    print('PASS SIGTERM drained tampered requests as 409, process tasks gone, restart and same-size drift retired tokens')
+
     # Session churn here is deliberate, after proving the unchanged round-trip.
-    with serve(new) as origin:
+    with serve(new,probe=True) as origin:
         visit(a);visit(tab)
+        write=keep(tab,refs[1])
+        queue(tab,[write,dict(action='reveal',token=write['token'])])
         a.locator('form[action="/logout"]').evaluate('form=>form.requestSubmit()')
         a.wait_for_url(origin+'/login')
         book(tab,status=401)
         a.locator('#username').fill('learner1');a.locator('#password').fill(passwords[1])
         a.locator('form button').click();a.locator('.kalari .plot').wait_for()
+        (barrier/'hold').unlink()
+        denied(tab,2,409)
         assert book(a)==expected[b]
         book(tab,status=403)
         book(tab,dict(stale,revision=expected[b]['revision']),403)
         assert not repeat(tab,refs[1]).ok
         assert book(a)==expected[b] and api(a,'/api/lab')['account']==accounts[b]
+        a.locator('form[action="/logout"]').evaluate('form=>form.requestSubmit()')
+        a.wait_for_url(origin+'/login')
+        a.locator('#username').fill('learner0');a.locator('#password').fill(passwords[0])
+        a.locator('form button').click();a.locator('.kalari .plot').wait_for()
+        assert book(a)==expected[a] and api(a,'/api/lab')['account']==accounts[a]
     browser.close()
     print('PASS logged-out and switched-owner stale tab cannot read, reopen or edit the new owner notebook')
     for tree in (old,new):
