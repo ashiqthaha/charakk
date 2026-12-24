@@ -4,6 +4,7 @@ import {searchHistoricalSymbols,randomHistoricalSession,randomHistoricalInstrume
 import {historicalClock,historicalWindow} from '../lib/history-clock.mjs';
 import {revealedVolume,displayHistoricalVolume} from '../lib/history-volume.mjs';
 import {addHistoricalLevel,visibleHistoricalLevels,historicalLevel} from '../lib/history-levels.mjs';
+import {historicalAnatomy} from '../lib/history-anatomy.mjs';
 type Direction='up'|'down'|'flat';
 type Score={step:number;guess:Direction;actual?:Direction;outcome:'correct'|'incorrect'|'unscored'};
 type Source={sourceId:string;sourceLabel:string;attribution:string;kind:string};
@@ -64,8 +65,36 @@ function VolumePlot({windows,zone}:{windows:Window[];zone:ClockZone}) {
   })}
  </svg>;
 }
+function CandleAnatomy({windows,zone,selected,setSelected,open,setOpen,playing}:{windows:Window[];zone:ClockZone;selected:number;setSelected:(step:number)=>void;open:boolean;setOpen:(value:boolean)=>void;playing:boolean}){
+ const observed=windows.flatMap((w,i)=>historicalAnatomy(windows,i+1)?[i+1]:[]);
+ const step=selected||observed.at(-1)||0,info=historicalAnatomy(windows,step),hidden=selected>0&&!observed.includes(selected);
+ const usd=(cent:number)=>'$'+(cent/100).toFixed(2),pct=(fraction:number|null)=>fraction===null?'—':(fraction*100).toFixed(1)+'%';
+ return <details className="predictionReview" open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
+  <summary>Inspect candle anatomy</summary>
+  <p className="quiet">See the body and upper/lower wicks of a revealed observed candle, at the same cent precision as the table. This describes its shape, not what the next candle will do.</p>
+  <label htmlFor="history-anatomy-step">Candle to inspect</label>
+  <select id="history-anatomy-step" value={selected} disabled={playing||(!observed.length&&!selected)} onChange={e=>setSelected(Number(e.target.value))}>
+    <option value={0}>Latest observed candle</option>
+    {hidden&&<option value={selected}>Interval {selected} (not currently revealed)</option>}
+    {observed.map(n=><option key={n} value={n}>{n} · {historicalClock(windows[n-1].endMs,zone)}</option>)}
+  </select>
+  {info?<section aria-label="Selected candle anatomy">
+   <p><strong>Interval {info.step} · {historicalClock(info.endMs,zone)} · {info.direction==='up'?'Up candle':info.direction==='down'?'Down candle':'Unchanged open and close'}</strong></p>
+   <p>Open {usd(info.open)} · Close {usd(info.close)} · High {usd(info.high)} · Low {usd(info.low)}</p>
+   <div className="tableWrap"><table aria-label="Candle measurements"><thead><tr><th>Component</th><th>Size</th><th>Share of range</th></tr></thead><tbody>
+    <tr><th scope="row">Full range</th><td>{usd(info.range)}</td><td>{info.range?'100%':'—'}</td></tr>
+    <tr><th scope="row">Upper wick</th><td>{usd(info.upper)}</td><td>{pct(info.upperShare)}</td></tr>
+    <tr><th scope="row">Body</th><td>{usd(info.body)}</td><td>{pct(info.bodyShare)}</td></tr>
+    <tr><th scope="row">Lower wick</th><td>{usd(info.lower)}</td><td>{pct(info.lowerShare)}</td></tr>
+   </tbody></table></div>
+   <p>Open-to-close change: {info.change<0?'−':info.change>0?'+':''}{usd(Math.abs(info.change))}.</p>
+   {info.range===0&&<p className="quiet">No displayed price range; percentages are not defined.</p>}
+  </section>:<p className="quiet">{hidden?'Selected candle is not currently revealed. Reveal it again to inspect, or choose a different candle.':'No observed candle to inspect yet.'}</p>}
+ </details>;
+}
 function Replay({session,source,zone,setZone,blind=false}:{session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;blind?:boolean}){
  const [identityRevealed,setIdentityRevealed]=useState(false),[showVolume,setShowVolume]=useState(false);
+ const [anatomyStep,setAnatomyStep]=useState(0),[anatomyOpen,setAnatomyOpen]=useState(false);
  const [levels,setLevels]=useState<Mark[]>([]),[levelStep,setLevelStep]=useState(0),[levelField,setLevelField]=useState<PriceField>('close'),[levelPanelOpen,setLevelPanelOpen]=useState(false);
  const concealed=blind&&!identityRevealed;
  const [steps,setSteps]=useState(0),[retry,setRetry]=useState(0);
@@ -74,7 +103,7 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
  const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(0),verified=useRef(0);
  const [mistakesOnly,setMistakesOnly]=useState(false);
  const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
- function restart(){setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setScores([]);setReflection('');setFeedback('');setSteps(0);}
+ function restart(){setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
  const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps,retry);
  // Only the selected exact session and requested completed intervals may render.
@@ -221,6 +250,7 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
     </ul>:<p className="quiet">No reference levels visible yet.</p>}
     <button type="button" disabled={!levels.length} onClick={()=>setLevels([])}>Clear all reference levels</button>
    </details>
+   <CandleAnatomy windows={v.windows} zone={zone} selected={anatomyStep} setSelected={setAnatomyStep} open={anatomyOpen} setOpen={setAnatomyOpen} playing={playing}/>
    {showVolume&&<section aria-label="Historical volume">
     <h3>Observed volume</h3>
     <p className="quiet">{source.sourceId==='hf-iex-raw'?'IEX-only split-adjusted archive; not consolidated market volume.':'Source-specific historical volume, not a live market feed.'} Only revealed intervals are shown. A shaded gap has no assumed volume.</p>
