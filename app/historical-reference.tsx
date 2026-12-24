@@ -17,7 +17,8 @@ type Score={step:number;guess:Direction;confidence?:Confidence;actual?:Direction
 type Source={sourceId:string;sourceLabel:string;attribution:string;kind:string};
 type Session={sha256:string;symbol:string;exchange:string;openMs:number;closeMs:number};
 type PracticeRun=NonNullable<ReturnType<typeof practiceSnapshot>>;
-type RunBoard={book:ReturnType<typeof usePracticeNotebook>;allocate:()=>number;save:(snapshot:PracticeRun)=>void;ids:number[];full:boolean;open:()=>void};
+declare const __HISTORICAL_EXERCISE__:boolean;
+type RunBoard={exercise:boolean;book:ReturnType<typeof usePracticeNotebook>;allocate:()=>number;save:(snapshot:PracticeRun)=>void;ids:number[];full:boolean;open:()=>void};
 function sourceForRecap(source:Source){return source.sourceLabel+(source.sourceId==='hf-iex-raw'?' | Data provided for free by IEX. Terms: https://www.iex.io/legal/hist-data-terms; HF Data Library: https://hfdatalibrary.com/pages/terms':'');}
 function saveText(text:string,filename:string){const href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=href;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);}
 type Catalog=Source&{symbols:{symbol:string;count:number}[];coverageStartMs:number;coverageEndMs:number};
@@ -30,14 +31,14 @@ type PriceField='open'|'high'|'low'|'close';
 type Mark={id:string;step:number;field:PriceField;endMs:number;price:number};
 const money=(n:number)=>n.toFixed(2);
 function useRequest<T>(query:string|null,retry=0){
- const [result,set]=useState<{key:string;attempt:number;value?:T;error?:boolean}>();
+ const [result,set]=useState<{key:string;attempt:number;exercise?:boolean;value?:T;error?:boolean}>();
  useEffect(()=>{
   if(query===null)return;
   const abort=new AbortController();
-  fetch('/api/history-reference'+query,{signal:abort.signal,cache:'no-store'}).then(async r=>{
+  fetch('/api/history-reference'+query,{headers:{'X-Charakk-History':'2'},signal:abort.signal,cache:'no-store'}).then(async r=>{
    if(!r.ok)throw Error();
    const value=await r.json();if(value.kind!=='historical-chart-only')throw Error();
-   if(!abort.signal.aborted)set({key:query,attempt:retry,value});
+   if(!abort.signal.aborted)set({key:query,attempt:retry,value,exercise:r.headers.get('X-Charakk-Exercise')==='1'});
   }).catch(()=>{if(!abort.signal.aborted)set({key:query,attempt:retry,error:true});});
   return ()=>abort.abort();
  },[query,retry]);
@@ -277,8 +278,8 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
   <p className="quiet">Playback reveals one completed interval at a time and pauses at the last interval. Pause to make a prediction.</p>
   <label><input type="checkbox" checked={showVolume} onChange={e=>setShowVolume(e.target.checked)}/> Show observed volume</label>
   {pricePlot}
-  <HistoryWallet key={observationId} quote={currentClose(v,furthest.current,playing)}
-   reviewing={!v||steps<furthest.current} playing={playing} zone={zone}/>
+  {__HISTORICAL_EXERCISE__&&board.exercise&&(!result||result.exercise)&&<HistoryWallet key={observationId} quote={currentClose(v,furthest.current,playing)}
+   reviewing={!v||steps<furthest.current} playing={playing} zone={zone}/>}
   <section className="predictionDrill" aria-label="Prediction drill">
    {blind&&v&&<section aria-label="Guided observation">
     {volumePanel}
@@ -437,19 +438,25 @@ function BlindDates({symbol,zone,setZone,board}:{symbol:string;zone:ClockZone;se
  return <Replay key={session.sha256} session={session} source={r.value} zone={zone} setZone={setZone} board={board} blind/>;
 }
 function Attribution({source}:{source:Source}){
- const label='IEX Historical Data Terms of Use',url='https://www.iex.io/legal/hist-data-terms';
- const at=source.attribution.indexOf(label);
- if(source.sourceId!=='hf-iex-raw'||at<0)return <p className="quiet">{source.attribution}</p>;
- const before=source.attribution.slice(0,at),after=source.attribution.slice(at+label.length).replace(' ('+url+')','');
- return <p className="quiet">{before}<a href={url} target="_blank" rel="noopener noreferrer">{label}</a>{after}</p>;
+ if(source.sourceId!=='hf-iex-raw')return <p className="quiet">{source.attribution}</p>;
+ const citation='Elkassabgi, A. (2026), HF Data Library, DOI: 10.5281/zenodo.19501604';
+ const credit='Data provided for free by IEX. By accessing or using IEX Historical Data, you agree to the ';
+ const terms='IEX Historical Data Terms of Use',url='https://www.iex.io/legal/hist-data-terms';
+ const more=source.attribution.replace(citation+'. ','').replace(credit+terms+' ('+url+'). ','');
+ return <div className="quiet" role="group" aria-label="Historical source and terms">
+  <p>{credit}<a href={url} target="_blank" rel="noopener noreferrer">{terms}</a>.</p>
+  <p><a href="https://doi.org/10.5281/zenodo.19501604" target="_blank" rel="noopener noreferrer">{citation}</a>.{' '}
+   <a href="https://hfdatalibrary.com/pages/terms" target="_blank" rel="noopener noreferrer">HF Data Library Terms of Use</a></p>
+  <p>IEX only · Single exchange · Split-adjusted historical data. {more}</p>
+ </div>;
 }
-export default function HistoricalReference(){
+export default function HistoricalReference({exercise=false}:{exercise?:boolean}){
  const [symbol,select]=useState(''),[search,setSearch]=useState(''),[zone,setZone]=useState<ClockZone>('ET'),[retry,setRetry]=useState(0);
  const [blind,setBlind]=useState<{symbol:string;run:number}|null>(null);
  const [runs,setRuns]=useState<PracticeRun[]>([]),nextRun=useRef(0),boardRef=useRef<HTMLDetailsElement>(null);
  const book=usePracticeNotebook();
- const board:RunBoard={book,allocate:()=>++nextRun.current,save:snapshot=>setRuns(prior=>savePracticeSnapshot(prior,snapshot)),ids:runs.map(r=>r.id),full:runs.length>=MAX_PRACTICE_RUNS,open:()=>{const node=boardRef.current;if(node){node.open=true;node.scrollIntoView({block:"start"});node.querySelector("summary")?.focus();}}};
  const r=useRequest<Catalog>('',retry);
+ const board:RunBoard={exercise:exercise&&r?.exercise===true,book,allocate:()=>++nextRun.current,save:snapshot=>setRuns(prior=>savePracticeSnapshot(prior,snapshot)),ids:runs.map(r=>r.id),full:runs.length>=MAX_PRACTICE_RUNS,open:()=>{const node=boardRef.current;if(node){node.open=true;node.scrollIntoView({block:"start"});node.querySelector("summary")?.focus();}}};
  const selected=r?.value?.symbols.find(s=>s.symbol===symbol)?.symbol??r?.value?.symbols[0]?.symbol;
  const filtered=searchHistoricalSymbols(r?.value?.symbols??[],search,selected);
  function startBlind(){
@@ -460,9 +467,10 @@ export default function HistoricalReference(){
 
  return <section className="instrument historyView historicalReference" aria-label="Historical practice">
  <div className="line"><h2>Historical pattern practice</h2><span className="sourceTag">NOT LIVE</span></div>
- <p>Practice reading earlier market movements one interval at a time. The optional $50 paper exercise stays separate from all account balances and scores.</p>
+ <p>Practice reading earlier market movements one interval at a time. Educational use only. No real money, investment advice or trading signals.</p>
  {r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
   <p><strong>{r.value.sourceLabel}</strong> · Fixed historical archive, not a live feed</p>
+  <Attribution source={r.value}/>
   <p>{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>
   <PracticeNotebook book={book}/>
   <div className="sourceBar" role="group" aria-label="Practice session selection">
@@ -488,9 +496,6 @@ export default function HistoricalReference(){
      <button type="button" onClick={()=>setRuns([])}>Clear comparison runs</button>
     </>:<p>No runs kept for comparison yet. Open Practice recap after a prediction to keep a run.</p>}
   </details>
-  <Attribution source={r.value}/>
-  {r.value.sourceId==='hf-iex-raw'&&<p className="quiet">Review the <a href="https://hfdatalibrary.com/pages/terms" target="_blank" rel="noopener noreferrer">HF Data Library Terms of Use</a>. This is IEX-only split-adjusted data for educational reference, never real-world trading.</p>}
-
  </>}
  </section>;
 }

@@ -39,7 +39,7 @@ const lessons=[
  ['03','See what borrowing costs','The virtual bank charges 0.2% of the remaining loan each replay session, rounded up to a cent. Debt lowers your equity even if positions rise. No borrowing in Daily closes.'],
  ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
 ];
-export default function Lab({signed,signIn,local=false,iex=false,history=false,historicalChart=false}:{historicalChart?:boolean;history?:boolean;iex?:boolean;signed:boolean;signIn:string;local?:boolean}){
+export default function Lab({signed,signIn,local=false,iex=false,history=false,historicalChart=false,historicalExercise=false}:{historicalExercise?:boolean;historicalChart?:boolean;history?:boolean;iex?:boolean;signed:boolean;signIn:string;local?:boolean}){
  const [mode,setMode]=useState<Mode>(()=>stored(quoteModeKey)==='daily'?'daily':'replay');
  const [trading,setTrading]=useState<TradingDesk>(()=>startingDesk(local));
  const [marketTab,setMarketTab]=useState<MarketTab>(()=>startingDesk(local));
@@ -110,7 +110,7 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false,h
    {local&&(tab==='kalari'||kalariPortfolio)&&<Kalari portfolio={kalariPortfolio}/>}
    {tab==='import'&&<Imported/>}
    {history&&tab==='us'&&<HistoryChart/>}
-   {historicalChart&&tab==='reference'&&<HistoricalReference/>}
+   {historicalChart&&tab==='reference'&&<HistoricalReference exercise={historicalExercise}/>}
    {iex&&tab==='live'&&<Live/>}
    {(tab==='desk'||tab==='history'&&!kalariPortfolio)&&<>
     {error&&<p className={error?'alert error':'alert'} role={error?'alert':'status'}>{error||notice}</p>}

@@ -2,6 +2,46 @@
 
 Historical practice uses a signed-in read-only chart with an optional private Academy notebook. It selects a U.S. symbol and an exact historical session, then reveals completed ten-minute intervals. The optional paper exercise uses local arithmetic only. It cannot place account orders, update persistent balances or populate the Arena price source. Keep existing Kalari/Arena and holdings intact. All test prices are fictional fixtures, not actual market data.
 
+## Independent exercise permission
+
+The normal 18-file chart runtime excludes the exercise implementation.
+Keep CHARAKK_HISTORICAL_EXERCISE_APPROVED unset. An approved pinned historical
+chart and private notebook work independently. Existing chart approval,
+provenance, custody and display restrictions still apply. This change grants
+no rights and records no agreement on behalf of a user or operator.
+
+Only after independent permission for the intended exercise and audience,
+a separate full 19-file runtime can include vm/dist/exercise-client.js.
+Only the exact server setting `CHARAKK_HISTORICAL_EXERCISE_APPROVED=yes`
+together with the existing chart gates selects that asset and the signed-in
+page flag. All other values leave the exercise off. Setting yes with the
+optional file absent and the chart enabled fails startup. Do not set it on
+the chart-only package. Keep assets behind the VM handler, outside any
+public static directory. No CDN caching of private pages or assets.
+
+The signed-in client sends `X-Charakk-History: 2` for the read-only history
+protocol. Use that version header for catalog and session QA. It confers no
+permission. The exercise additionally requires the server page flag and
+confirmation from historical responses. There is no order endpoint. Old
+clients must reload. After disabling, the next successful history response,
+navigation back to the historical view or document reload removes the
+exercise. A previously loaded offline document can still calculate locally
+until it contacts the server or is closed. No server can recall those bytes.
+
+Keep the old immutable da18c99 package only for compatibility testing. It
+enabled the exercise with chart approval alone. Never use it for chart-only
+rollback. Preserve the approved reader, database backup and independent
+staging gates. Do not repurpose the earlier pinned staging script.
+
+Test the full runtime from its extracted runtime directory with Python
+Playwright, Chromium and Node 24. Pass the original extracted da18c99 kit root
+to also rehearse retirement of an already open previous browser.
+
+```sh
+python3 ../qa/history-exercise-gate.py "$PRIOR_KIT"
+python3 ../qa/history-wallet-browser.py
+```
+
 ## Optional $50 historical exercise
 
 Open **Try $50 paper exercise** beneath the chart in a manual or blind replay.

@@ -91,6 +91,9 @@ if(config.CHARAKK_HISTORY_OWNER!==undefined){
 }
 const history=ownerOnly||historyOwner?privateHistory():null;
 const historicalChart=historyChart(config);
+// Display rights alone never enable the hypothetical exercise.
+const exerciseClient=historicalChart&&config.CHARAKK_HISTORICAL_EXERCISE_APPROVED==='yes'
+ ?readFileSync(new URL('./dist/exercise-client.js',import.meta.url)):null;
 const allow=config.CHARAKK_SIGNUPS==='open';
 const countLoginViews=allow&&!native&&!access&&config.CHARAKK_RYBBIT==='login';
 const enrollment=secure&&config.CHARAKK_SIGNUPS==='closed';
@@ -141,7 +144,7 @@ function notebookAttributes(session){
  const row=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(session.owner);
  const revision=row?JSON.parse(row.saved).notebookRevision??0:0;
  if(!Number.isSafeInteger(revision)||revision<0)throw Error('Invalid notebook revision.');
- return ' data-historical-chart="1" data-notebook="'+notebookScope(session)+'" data-notebook-revision="'+revision+'"';
+ return (exerciseClient?' data-historical-exercise="1"':'')+' data-historical-chart="1" data-notebook="'+notebookScope(session)+'" data-notebook-revision="'+revision+'"';
 }
 function getSession(req){
  const token=(req.headers.cookie??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
@@ -234,7 +237,14 @@ const server=createServer(async(req,res)=>{
    if(!historicalChart)return response(res,404,{error:'Historical reference is not enabled.'});
    if(method!=='GET')return response(res,405,{error:'Read only.'});
    if(req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')return response(res,403,{error:'Same-origin requests only.'});
+   // Retire pre-gate browser clients on navigation. This is a protocol
+   // version check only. It never grants permission to exercise.
+   // Require a current client for catalog/session navigation even on older
+   // browsers without Fetch Metadata. Preserve direct pinned step QA reads.
    const query=new URL(req.url,origin).searchParams;
+   if((!query.has('sha')||req.headers['sec-fetch-site']==='same-origin')&&req.headers['x-charakk-history']!=='2')
+    return response(res,409,{error:'Reload historical practice.'});
+   if(exerciseClient)res.setHeader('X-Charakk-Exercise','1');
    try{
     const keys=[...query.keys()];
     if(!keys.length)return response(res,200,historicalChart.symbols());
@@ -257,12 +267,16 @@ const server=createServer(async(req,res)=>{
   }
   if(method==='GET'&&pathname==='/assets/login-view.js'&&countLoginViews&&!session)
    return response(res,200,viewScript,'text/javascript; charset=utf-8');
+  if(pathname==='/assets/exercise-client.js'){
+   if(!session||!exerciseClient||method!=='GET')return response(res,404,{error:'Not found.'});
+   return response(res,200,exerciseClient,'text/javascript; charset=utf-8');
+  }
   const asset=assets.get(pathname);
   if(method==='GET'&&asset)return response(res,200,asset[1],asset[0]);
 
   if(method==='GET'&&pathname==='/'){
    if(!session)return move(res,'/login');
-   return html(res,'<div id="root" data-signed="1"'+(canReadHistory?' data-history="1"':'')+notebookAttributes(session)+(iex?' data-iex="1"':'')+'></div><script defer src="/assets/client.js"></script>');
+   return html(res,'<div id="root" data-signed="1"'+(canReadHistory?' data-history="1"':'')+notebookAttributes(session)+(iex?' data-iex="1"':'')+'></div><script defer src="/assets/'+(exerciseClient?'exercise-client':'client')+'.js"></script>');
   }
   if(method==='GET'&&pathname==='/leaderboard'){
    return html(res,'<div id="root" data-view="leaderboard"></div><script defer src="/assets/client.js"></script>');
