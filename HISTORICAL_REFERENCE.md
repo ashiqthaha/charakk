@@ -4,6 +4,8 @@ Historical practice uses a signed-in read-only chart with an optional private Ac
 
 With display approval enabled, the signed-in Kalari and simulator desks offer Start guided drill and Practice notebook. Opening the desk reads no session prices. A guided start draws one hidden session at step zero without loading the default instrument first. Opening the notebook reads saved observations in place. Neither shortcut changes the remembered desk, writes a practice result or enables the optional exercise.
 
+In the private notebook, filter by objective, UTC session date or a case-insensitive keyword. Select two observations across filters and choose Review pair to read first impressions alongside reflections. These controls work only on loaded notes. Closing the notebook or hiding the tab clears the review and filters. Reopening checks the signed-in session. No review data is exported or added to prediction scores.
+
 ## Independent exercise permission
 
 The normal 18-file chart runtime excludes the exercise implementation.

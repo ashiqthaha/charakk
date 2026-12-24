@@ -14,8 +14,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     tape=packed(dict(version=1,sourceId='hf-iex-raw',**meta,verifiedEmptyMinutes=[],
         bars=[dict(startMs=start+i*60000,open=5,high=6,low=4,close=5,volume=1) for i in range(30)]))
     (directory/(sha(tape)+'.json')).write_bytes(tape)
+    older=json.loads(tape)
+    for key in ('openMs','closeMs','availableMs'):older[key]-=86400000
+    for bar in older['bars']:bar['startMs']-=86400000
+    prior=packed(older)
+    (directory/(sha(prior)+'.json')).write_bytes(prior)
     manifest=packed(dict(version=1,sourceId='hf-iex-raw',sourceLabel='Synthetic archive & "demo"',
-        attribution='Fictional data for testing only.',minDelayMs=86400000,sessions=[dict(**meta,sha256=sha(tape))]))
+        attribution='Fictional data for testing only.',minDelayMs=86400000,sessions=[dict(**meta,sha256=sha(tape)),dict({k:older[k] for k in meta},sha256=sha(prior))]))
     (directory/'manifest.json').write_bytes(manifest)
     port='0'
     @contextmanager
@@ -47,7 +52,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         if os.getenv('CAPTURES'):p.screenshot(path=os.environ['CAPTURES']+f'/{label}-{width}.png')
     def history():return [u for m,u in calls if '/api/history-reference' in u]
     for width in (360,1366):
-        p=browser.new_page(viewport={'width':width,'height':844},is_mobile=width==360,has_touch=width==360)
+        context=browser.new_context(viewport={'width':width,'height':844},is_mobile=width==360,has_touch=width==360)
+        p=context.new_page()
         p.set_default_timeout(10000)
         calls=[]
         p.on('request',lambda r:calls.append((r.method,r.url)) if '/api/' in r.url else None)
@@ -61,6 +67,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert 'Synthetic archive & "demo"' in entry.inner_text() and 'simulated prices' in entry.inner_text()
             assert not history() and not p.get_by_role('region',name='Historical paper exercise').count()
             capture('landing')
+            p.evaluate('Math.random=()=>0')
             state=snapshot();stored=storage();calls.clear()
             click('Start guided drill')
             expect(p.get_by_label('Practice objective')).to_be_visible()
@@ -81,6 +88,17 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert snapshot()==state
             click('Reveal instrument and date');click('Save observation')
             p.get_by_text('Saved to your practice notebook.').wait_for()
+            p.evaluate('Math.random=()=>0.9')
+            click('New blind drill')
+            p.get_by_text('No verified candle revealed yet.').wait_for()
+            p.get_by_label('Practice objective').select_option('volume')
+            for step in range(1,4):
+                click('Reveal next 10 min')
+                expect(p.get_by_role('table',name='Revealed historical intervals').get_by_role('row')).to_have_count(step+1)
+                if step==2:click('Similar')
+            p.get_by_label('What did you notice? (optional)').fill('Volume stayed steady.')
+            click('Reveal instrument and date');click('Save observation')
+            p.get_by_text('Saved to your practice notebook.').wait_for()
             click('Portfolio');p.get_by_role('heading',name='Kalari Thara portfolio').wait_for()
             click('Markets');click('Simulator');p.locator('.terminal').wait_for()
             assert p.evaluate("localStorage.getItem('charakk.trading-desk.v1')")=='desk'
@@ -95,7 +113,57 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             click('Practice notebook')
             entry.get_by_text('The candles overlapped.').wait_for()
             assert calls==[('POST',origin+'/api/academy/notebook')] and snapshot()==state
+            book=entry.get_by_role('region',name='Private practice notebook')
+            notes=book.get_by_role('article')
+            expect(notes).to_have_count(2)
+            original=notes.all_inner_texts()
+            assert len(set(book.locator('time').all_inner_texts()))==2
+            calls.clear()
+            obj=book.get_by_role('combobox',name='Objective',exact=True)
+            date=book.get_by_role('combobox',name='Session date',exact=True)
+            query=book.get_by_label('Keyword')
+            obj.select_option('volume')
+            expect(notes).to_have_count(1)
+            click('Select observation 1')
+            date.select_option('2025-01-02')
+            expect(notes).to_have_count(0)
+            book.get_by_text('No observations match these filters.').wait_for()
+            obj.select_option('')
+            query.fill('  rANGing ')
+            expect(notes).to_have_count(1)
+            query.fill('OVERLAPPED')
+            expect(notes).to_have_count(1)
+            click('Select observation 1')
+            click('Review pair')
+            pair=book.get_by_role('region',name='Selected observations')
+            expect(pair.get_by_role('article')).to_have_count(2)
+            assert 'Similar' in pair.inner_text() and 'Ranging' in pair.inner_text()
+            assert 'Volume stayed steady.' in pair.inner_text() and 'The candles overlapped.' in pair.inner_text()
+            assert not pair.get_by_role('link').count() and not pair.get_by_text('Remove').count()
+            a,b=[card.bounding_box() for card in notes.all()]
+            assert (a['y']==b['y'])==(width>500)
+            assert p.evaluate('document.documentElement.scrollWidth')==width
+            if os.getenv('CAPTURES'):pair.screenshot(path=os.environ['CAPTURES']+f'/pair-{width}.png')
+            click('Back to notes')
+            assert query.input_value()=='OVERLAPPED'
+            click('Clear filters');click('Clear selection')
+            assert notes.all_inner_texts()==original
+            assert not calls and snapshot()==state and stored==storage()
             capture('returning')
+            click('Close notebook');click('Practice notebook')
+            expect(notes).to_have_count(2)
+            assert query.input_value()=='' and notes.all_inner_texts()==original
+            # Simulate an independent tab making an intentional, revision-checked edit.
+            other=p.context.new_page()
+            other.goto(origin+'/');other.locator('.terminal').wait_for()
+            for label in ['Practice notebook','Remove observation 1','Confirm removal']:
+                other.get_by_role('button',name=label,exact=True).click()
+            expect(other.locator('.practiceBook article')).to_have_count(1)
+            other.close()
+            state=snapshot()
+            click('Remove observation 2');click('Confirm removal')
+            book.get_by_text('Notebook changed.',exact=False).wait_for()
+            assert not notes.count() and snapshot()==state and not history()
             click('Close notebook');click('Start guided drill')
             p.get_by_text('No verified candle revealed yet.').wait_for()
             assert len(history())==3 and history()[-1].endswith('&steps=0')
@@ -111,6 +179,6 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert not p.locator('[data-historical-label]').count()
             click('Kalari');p.locator('.kalari .plot').wait_for()
             assert not entry.count() and not history()
-            p.close()
-        print('PASS',width,'new Kalari, single blind draw, explicit save, returning simulator, inline notebook, unchanged storage and DB, chart off')
+            context.close()
+        print('PASS',width,'new Kalari, two dates, pair review, local filters, stale removal, returning simulator, inline notebook, unchanged storage and DB, chart off')
     browser.close()

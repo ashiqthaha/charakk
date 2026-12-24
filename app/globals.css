@@ -376,3 +376,24 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
  .historicalEntry>div{grid-column:1}
  .historicalEntry button{padding-inline:16px}
 }
+
+.practiceBook .noteReview{min-width:0;container-type:inline-size}
+.noteReview .noteFilters,.noteReview .notePair{display:grid;gap:12px;margin:12px 0;grid-template-columns:repeat(2,minmax(0,1fr))}
+.noteReview .noteFilters label{display:grid;gap:4px;font-size:13px;min-width:0}
+.noteReview .noteFilters label:last-child{grid-column:1/-1}
+.noteReview .noteFilters :is(input,select){min-width:0;width:100%;min-height:44px;font-size:16px;padding:6px}
+.noteReview .noteActions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.noteReview .noteActions span{font-size:14px;margin-right:auto}
+.noteReview button{min-height:44px}
+.noteReview button[aria-pressed=true]{background:#245b96;color:white}
+.noteReview .notePair article{min-width:0}
+.noteReview .notePair h4{margin:16px 0 4px;font-size:14px;color:var(--muted)}
+.noteReview .notePair p{margin:0;font-size:16px;line-height:1.5;color:inherit}
+@container (width < 540px){
+ .noteReview .notePair{grid-template-columns:1fr}
+ .noteReview .noteActions span{width:100%}
+}
+@container (width >= 660px){
+ .noteReview .noteFilters{grid-template-columns:1fr 1fr 2fr}
+ .noteReview .noteFilters label:last-child{grid-column:auto}
+}

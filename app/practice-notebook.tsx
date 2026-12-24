@@ -1,4 +1,4 @@
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import type {Observation} from '../lib/academy';
 import {objectives} from '../lib/history-objectives.mjs';
 
@@ -27,6 +27,17 @@ export function usePracticeNotebook(){
   }finally{pending.current=false;setBusy(false);}
  }
  function close(){setOpen(false);setConfirm('');setError('');}
+ // A returning tab must reopen through the session-bound notebook request.
+ useEffect(()=>{
+  if(!open)return;
+  function hide(){if(document.hidden)close();}
+  document.addEventListener('visibilitychange',hide);
+  window.addEventListener('pagehide',close);
+  return ()=>{
+   document.removeEventListener('visibilitychange',hide);
+   window.removeEventListener('pagehide',close);
+  };
+ },[open]);
  function show(){setOpen(true);void request('notebook-list');}
  return {entries,busy,open,error,confirm,setConfirm,close,show,request};
 }
@@ -40,17 +51,79 @@ export function PracticeNotebook({book}:{book:Book}){
    <p className="quiet">Private to your account · {book.entries.length} / 100 observations · Session dates in UTC</p>
    {book.busy?<p role="status">Loading notebook…</p>:book.error?<p role="alert">{book.error}</p>:
     book.entries.length===0?<p>No saved observations yet. Record a first impression in a blind drill, then revisit it after another observation.</p>:
-    book.entries.map((entry,i)=><article key={entry.id}>
-     <h3>{objectives[entry.objective as keyof typeof objectives].title} · {entry.impression}</h3>
-     <time dateTime={entry.date}>{entry.date}</time>
-     <p>{entry.reflection}</p>
-     {book.confirm===entry.id?<div className="sourceBar">
-      <button type="button" onClick={()=>book.setConfirm('')}>Cancel</button>
-      <button type="button" onClick={()=>book.request('notebook-remove',{id:entry.id})}>Confirm removal</button>
-     </div>:<button type="button" aria-label={'Remove observation '+(i+1)} onClick={()=>book.setConfirm(entry.id)}>Remove</button>}
-    </article>)}
+    <ObservationReview book={book}/>}
   </>}
  </section>;
+}
+
+function title(entry:Observation){
+ return objectives[entry.objective as keyof typeof objectives].title;
+}
+
+// Mounted only for an open, successfully loaded notebook. No storage or fetch.
+function ObservationReview({book}:{book:Book}){
+ const [objective,setObjective]=useState(''),[date,setDate]=useState(''),[query,setQuery]=useState('');
+ const [picked,setPicked]=useState<string[]>([]),[review,setReview]=useState(false);
+ const needle=query.trim().toLowerCase();
+ const dates=[...new Set(book.entries.map(e=>e.date))].sort().reverse();
+ const matches=book.entries.filter(e=>(!objective||objective===e.objective)&&(!date||date===e.date)
+  &&[title(e),e.date,e.impression,e.reflection].some(text=>text.toLowerCase().includes(needle)));
+ function clear(){setObjective('');setDate('');setQuery('');book.setConfirm('');}
+ function toggle(id:string){
+  book.setConfirm('');
+  setPicked(picked.includes(id)?picked.filter(key=>key!==id):[...picked,id].slice(0,2));
+ }
+ if(review)return <section className="noteReview" aria-label="Selected observations">
+  <button autoFocus type="button" onClick={()=>setReview(false)}>Back to notes</button>
+  <h3>What changed between your first impression and your reflection?</h3>
+  <div className="notePair">{picked.map(id=>{
+   const entry=book.entries.find(e=>e.id===id)!;
+   return <article key={id}>
+    <time dateTime={entry.date}>{entry.date}</time>
+    <h3>{title(entry)}</h3>
+    <h4>First impression</h4><p>{entry.impression}</p>
+    <h4>Reflection</h4><p>{entry.reflection}</p>
+   </article>;
+  })}</div>
+ </section>;
+ return <div className="noteReview">
+  <p>Filter on this page and select two notes to read together. Your saved notes stay unchanged.</p>
+  <div className="noteFilters" onChange={()=>book.setConfirm('')}>
+   <label>Objective<select value={objective} onChange={e=>setObjective(e.target.value)}>
+    <option value="">All objectives</option>
+    {Object.entries(objectives).map(([key,item])=><option key={key} value={key}>{item.title}</option>)}
+   </select></label>
+   <label>Session date<select value={date} onChange={e=>setDate(e.target.value)}>
+    <option value="">All dates</option>
+    {dates.map(day=><option key={day}>{day}</option>)}
+   </select></label>
+   <label>Keyword<input type="search" autoComplete="off" spellCheck={false} value={query}
+    placeholder="Impression or reflection" onChange={e=>setQuery(e.target.value)}/></label>
+  </div>
+  <div className="noteActions">
+   <span role="status">{matches.length} of {book.entries.length} shown · {picked.length} selected</span>
+   {(objective||date||query)&&<button type="button" onClick={clear}>Clear filters</button>}
+   {picked.length>0&&<button type="button" onClick={()=>{setPicked([]);book.setConfirm('');}}>Clear selection</button>}
+   <button type="button" className="primary" disabled={picked.length!==2}
+    onClick={()=>{book.setConfirm('');setReview(true);}}>Review pair</button>
+  </div>
+  {!matches.length&&<p>No observations match these filters.</p>}
+  {matches.map((entry,i)=>{
+   const selected=picked.includes(entry.id);
+   return <article key={entry.id}>
+    <h3>{title(entry)} · {entry.impression}</h3>
+    <time dateTime={entry.date}>{entry.date}</time>
+    <p>{entry.reflection}</p>
+    <div className="noteActions">
+     <button type="button" aria-pressed={selected} aria-label={'Select observation '+(i+1)}
+      disabled={!selected&&picked.length===2} onClick={()=>toggle(entry.id)}>{selected?'Selected':'Select'}</button>
+     {book.confirm===entry.id?<><button type="button" onClick={()=>book.setConfirm('')}>Cancel</button>
+      <button type="button" onClick={()=>book.request('notebook-remove',{id:entry.id})}>Confirm removal</button>
+     </>:<button type="button" aria-label={'Remove observation '+(i+1)} onClick={()=>book.setConfirm(entry.id)}>Remove</button>}
+    </div>
+   </article>;
+  })}
+ </div>;
 }
 
 export function SaveObservation({book,entry,concealed,paused}:{book:Book;entry:Observation;concealed:boolean;paused:boolean}){
