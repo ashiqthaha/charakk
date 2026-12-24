@@ -11,7 +11,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     def packed(obj):return json.dumps(obj,separators=(',',':')).encode()
     def sha(b):return hashlib.sha256(b).hexdigest()
     entries=[]
-    for symbol,num,offset in [('DEMO',100,0),('TEST',10,0),('TEST',50,day)]:
+    # One full synthetic calendar year of weekdays. No exchange calendar assumptions.
+    weekdays=[i for i in range(365) if (datetime.date(2025,1,1)+datetime.timedelta(days=i)).weekday()<5]
+    year_start=int(datetime.datetime(2025,1,1,14,30,tzinfo=datetime.timezone.utc).timestamp()*1000)
+    rows=[('DEMO',100,year_start+i*day-start) for i in weekdays]+[('TEST',10,0),('TEST',50,day)]
+    for symbol,num,offset in rows:
         op=start+offset;cl=close+offset
         meta=dict(issuerId='fictional.'+symbol,symbol=symbol,exchange='XTEST',currency='USD',openMs=op,closeMs=cl,availableMs=cl+day)
         tape=packed(dict(version=1,sourceId='test.synthetic',**meta,bars=[dict(startMs=op+i*minute,open=num+i,high=num+i+1,low=num+i-1,close=num+i+.5,volume=2) for i in [*range(30),*range(50,70)]],verifiedEmptyMinutes=[op+i*minute for i in range(30,40)]))
@@ -64,6 +68,42 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert p.get_by_label('US instrument').input_value()==first
             predict()
             drill.get_by_label('What did you notice? (optional)').fill('PRIVATE PERSONAL REFLECTION')
+            if not genuine:
+                dates=p.get_by_label('Session date',exact=True)
+                active=dates.input_value()
+                picker=p.get_by_role('group',name='Find sessions by UTC date')
+                query=picker.get_by_role('searchbox')
+                random=picker.get_by_role('button',name='Choose random session')
+                before_filter=list(requests)
+                def options():return dates.locator('option').all_text_contents()
+                def capture(label):
+                    assert p.evaluate('document.documentElement.scrollWidth')==width
+                    if os.getenv('CAPTURES'):
+                        picker.screenshot(path=os.environ['CAPTURES']+f'/{label}-{width}.png')
+                assert len(options())==261 and '2025-12-31' in options()[0]
+                query.fill('2025-02')
+                assert len(options())==21 and 'Outside filter' in options()[0]
+                query.fill('2025-02-29')
+                assert random.is_disabled() and 'Enter a year' in picker.inner_text()
+                query.fill('2025-02-09')
+                assert random.is_disabled() and 'No matching sessions' in picker.inner_text()
+                query.fill('2025-02-10')
+                assert len(options())==2 and '2025-02-10' in options()[1]
+                assert picker.get_by_role('button',name='Open 2025-02-10').is_enabled()
+                capture('exact')
+                click('Date range')
+                start_day=picker.get_by_label('From (UTC)')
+                end_day=picker.get_by_label('Through (UTC)')
+                start_day.fill('2025-02-07');end_day.fill('2025-02-06')
+                assert random.is_disabled() and 'on or before' in picker.inner_text()
+                end_day.fill('2025-02-10')
+                assert [x[:10] for x in options()]==['2025-12-31','2025-02-10','2025-02-07']
+                capture('range')
+                click('Clear dates')
+                assert len(options())==261 and dates.input_value()==active
+                assert drill.get_by_label('What did you notice? (optional)').input_value()=='PRIVATE PERSONAL REFLECTION'
+                assert drill.get_by_text('out of 1 scored',exact=False).count()
+                assert requests==before_filter
             before_save=list(requests)
             click('Keep run for comparison')
             click('View comparison')
@@ -83,6 +123,28 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             # Restart; previous explicitly kept run survives with no score in new run.
             click('Restart');p.get_by_text('No verified candle revealed yet.').wait_for()
             assert table.get_by_role('row').count()==2
+            if not genuine:
+                start_day.fill('2025-02-07');end_day.fill('2025-02-10')
+                prior=len(requests)
+                dates.select_option(index=1)
+                p.get_by_text('No verified candle revealed yet.').wait_for()
+                assert requests[prior:]==[('GET',url+'?sha='+dates.input_value()+'&steps=0')]
+                assert '2025-02-10' in dates.locator('option:checked').inner_text()
+                prior=len(requests)
+                click('Choose random session')
+                p.get_by_text('No verified candle revealed yet.').wait_for()
+                assert '2025-02-07' in dates.locator('option:checked').inner_text()
+                assert requests[prior:]==[('GET',url+'?sha='+dates.input_value()+'&steps=0')]
+                end_day.fill('2025-02-07')
+                assert random.is_disabled() and table.get_by_role('row').count()==2
+                click('Find date')
+                query.fill('2025-03-03')
+                prior=len(requests)
+                click('Open 2025-03-03')
+                p.get_by_text('No verified candle revealed yet.').wait_for()
+                assert requests[prior:]==[('GET',url+'?sha='+dates.input_value()+'&steps=0')]
+                assert '2025-03-03' in dates.locator('option:checked').inner_text()
+                print('PASS',width,'261 synthetic sessions, exact/month/range, no filter reads, explicit step zero only, preserved score, note and comparison')
             p.get_by_label('US instrument').select_option(second)
             p.get_by_text('No verified candle revealed yet.').wait_for()
             predict();click('Keep run for comparison')
@@ -115,7 +177,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                         click('Reveal next 10 min');p.wait_for_timeout(250)
                         if drill.get_by_text('Practice recap',exact=True).count():break
                 drill.get_by_text('Practice recap',exact=True).click()
-            else:predict()
+            else:
+                assert picker.count()==0 and dates.count()==0
+                predict()
+                assert picker.count()==0 and '2025-02-07' not in drill.inner_text()
             assert drill.get_by_role('button',name='Keep run for comparison').is_disabled()
             click('Reveal instrument and date')
             assert drill.get_by_role('button',name='Keep run for comparison').is_enabled()

@@ -2,6 +2,10 @@
 
 This adds a signed-in read-only Historical practice market tab. It selects a U.S. symbol and an exact historical session, then reveals completed ten-minute intervals. The training chart cannot execute orders, update paper balances, or populate the Arena's price source. Keep existing Kalari/Arena and holdings intact. All test prices are fictional fixtures, not actual market data.
 
+## Find a practice session
+
+In manual practice, select an instrument and enter a UTC opening year, month or day (`YYYY`, `YYYY-MM` or `YYYY-MM-DD`). Date range includes both endpoints and allows either end to stay blank. Clear dates restores the full list. Filtering uses the existing session list and keeps your current drill even when the date falls outside the filter. Choose a different session, open a single match or pick a random alternative within the matches to start at step zero. Blind practice hides the date controls.
+
 ## Source contract and release gate
 
 Ash accepts U.S.-only historical data, targeted at 150 liquid names and up to 365 days of history, not real-time trading. Prefer genuinely historical, attributed exchange observations; do not silently label one exchange as the consolidated U.S. market. The HF Data Library's compilation is CC BY 4.0 subject to IEX's terms and the academic/educational research purpose. The official [IEX Historical Data Terms of Use](https://www.iex.io/legal/hist-data-terms) were directly reviewed December 23, 2026: downstream sharing must carry IEX attribution; IEX retains proprietary rights, disclaims accuracy and imposes indemnity, and the observations do not represent other venues. The [HF Data Library terms](https://hfdatalibrary.com/pages/terms), effective October 10, 2026, cover educational research, attribution, account accuracy/security, downstream notice, and indemnity. The importer and downloader do not accept or waive terms for the operator and do not auto-activate. On December 23, 2026 the operator expressly approved the educational terms and obtained genuine raw files separately. The repository and this source archive include no downloaded market-data files.

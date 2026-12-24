@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,confidenceRecap,confidenceLabel,validHistoricalResponse} from '../lib/history-practice.mjs';
-import {searchHistoricalSymbols,randomHistoricalSession,randomHistoricalInstrument,validBlindSessionList} from '../lib/history-selection.mjs';
+import {filterSessionDates,searchHistoricalSymbols,randomHistoricalSession,randomHistoricalInstrument,validBlindSessionList} from '../lib/history-selection.mjs';
 import {historicalClock,historicalWindow} from '../lib/history-clock.mjs';
 import {revealedVolume,displayHistoricalVolume} from '../lib/history-volume.mjs';
 import {addHistoricalLevel,visibleHistoricalLevels,historicalLevel} from '../lib/history-levels.mjs';
@@ -338,15 +338,39 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
 }
 function Dates({symbol,zone,setZone,board}:{symbol:string;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard}){
  const [selected,setSelected]=useState(''),[retry,setRetry]=useState(0);
+ const [range,setRange]=useState(false),[query,setQuery]=useState('');
+ const [from,setFrom]=useState(''),[through,setThrough]=useState('');
+ function clear(){setQuery('');setFrom('');setThrough('');}
  const r=useRequest<Source&{sessions:Session[]}>('?symbol='+encodeURIComponent(symbol),retry);
  if(r?.error)return <div role="alert"><p>Could not load sessions for this symbol.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry dates</button></div>;
  if(!r?.value)return <p role="status">Loading historical dates…</p>;
  const sessions=r.value.sessions,session=sessions.find(s=>s.sha256===selected)??sessions[0];
  if(!session)return <p>No sessions available.</p>;
- return <><label htmlFor="historical-date">Session date</label>
- <select id="historical-date" value={session.sha256} onChange={e=>setSelected(e.target.value)}>{sessions.map(s=><option key={s.sha256} value={s.sha256}>{date(s.openMs)} · {s.exchange}</option>)}</select>
- <button type="button" disabled={sessions.length<2} onClick={()=>{const next=randomHistoricalSession(sessions,session.sha256);if(next)setSelected(next);}}>Choose random session</button>
- <p className="quiet">Random session starts a fresh drill; your account and prior paper positions are unchanged.</p>
+ const {matches,error}=filterSessionDates(sessions,{query,from,through});
+ const outside=!matches.includes(session);
+ return <><div className="sessionDates" role="group" aria-label="Find sessions by UTC date">
+  <div className="line">
+   <div className="sourceBar">
+    <button type="button" aria-pressed={!range} onClick={()=>{if(range){clear();setRange(false);}}}>Find date</button>
+    <button type="button" aria-pressed={range} onClick={()=>{if(!range){clear();setRange(true);}}}>Date range</button>
+   </div>
+   <button type="button" disabled={!query&&!from&&!through} onClick={clear}>Clear dates</button>
+  </div>
+  {range?<div className="dateBounds">
+   <label>From (UTC)<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
+   <label>Through (UTC)<input type="date" value={through} onChange={e=>setThrough(e.target.value)}/></label>
+  </div>:<label>Year, month or day (UTC)<input type="search" placeholder="YYYY, YYYY-MM or YYYY-MM-DD" value={query} onChange={e=>setQuery(e.target.value)}/></label>}
+  <p className="quiet" role="status">{error||(!matches.length?'No matching sessions.':matches.length+' of '+sessions.length+' sessions match.')}
+   {outside&&' Current session kept.'}</p>
+  <label htmlFor="historical-date">Session date</label>
+  <select id="historical-date" value={session.sha256} onChange={e=>setSelected(e.target.value)}>
+   {outside&&<option value={session.sha256}>{date(session.openMs)} · Current · Outside filter</option>}
+   {matches.map(s=><option key={s.sha256} value={s.sha256}>{date(s.openMs)} · {s.exchange}</option>)}
+  </select>
+  {outside&&matches.length===1?<button type="button" onClick={()=>setSelected(matches[0].sha256)}>Open {date(matches[0].openMs)}</button>:
+  <button type="button" disabled={!matches.some(s=>s!==session)} onClick={()=>{const next=randomHistoricalSession(matches,session.sha256);if(next)setSelected(next);}}>Choose random session</button>}
+  <p className="quiet">Selecting another date or a random match starts a fresh drill. Filtering keeps this run.</p>
+ </div>
  <Replay key={session.sha256} session={session} source={r.value} zone={zone} setZone={setZone} board={board}/></>;
 }
 // A blind drill selects from metadata only. Identity is hidden in the interface,

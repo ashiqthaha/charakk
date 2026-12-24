@@ -338,3 +338,10 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
 .predictionReview{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.predictionReview summary{cursor:pointer;font-weight:650;padding:8px 0}.predictionReview label{display:flex;gap:8px;align-items:center;margin:8px 0}.predictionReview th button{min-height:40px;text-align:left;white-space:nowrap}.predictionReview .tableWrap{max-width:100%;overflow-x:auto}
 .predictionReview textarea{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;resize:vertical;border:1px solid var(--line);border-radius:.5rem;padding:.55rem .65rem;font:inherit;color:var(--fg);background:#fff;margin:.4rem 0}
 .predictionReview textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sessionDates{margin:1rem 0;border-block:1px solid var(--line);padding:.5rem 0}
+.sessionDates .sourceBar{gap:1rem}
+.sessionDates .line{flex-wrap:wrap}
+.sessionDates select{width:100%;margin-bottom:.5rem}
+.sessionDates input{display:block;margin-top:.25rem;min-width:0;max-width:100%}
+.sessionDates .dateBounds{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9.5rem,100%),1fr));gap:.5rem}
+.sessionDates .dateBounds label{min-width:0}
