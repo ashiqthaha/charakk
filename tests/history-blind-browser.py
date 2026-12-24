@@ -34,7 +34,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             CHARAKK_MARKET_ENABLED='false',CHARAKK_HISTORICAL_CHART=chart,
             CHARAKK_HISTORICAL_DISPLAY_APPROVED='yes',CHARAKK_HISTORICAL_SOURCE='hf-iex-raw',
             CHARAKK_HISTORICAL_MANIFEST_SHA256=sha(manifest),CHARAKK_HISTORICAL_DIR=str(directory))
-        proc=subprocess.Popen(['node','vm/server.mjs'],env=env,stdout=subprocess.PIPE)
+        command=['node']
+        if not os.getenv('HISTORY_TEST_DIR'):
+            # Disposable process only. No runtime flag, route or client clock controls.
+            offset=root/'offset'
+            offset.write_text('0')
+            preload=root/'clock.mjs'
+            preload.write_text("import {readFileSync} from 'node:fs';const now=Date.now;Date.now=()=>now()+Number(readFileSync(new URL('./offset', import.meta.url),'utf8'));")
+            command+=['--import',preload.as_uri()]
+        proc=subprocess.Popen(command+['vm/server.mjs'],env=env,stdout=subprocess.PIPE)
         try:
             port=proc.stdout.readline().decode().split()[-1]
             yield 'http://127.0.0.1:'+port
@@ -82,6 +90,71 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 click(label)
                 expect(p.get_by_role('table',name='Revealed historical intervals').get_by_role('row')).to_have_count(n+1)
                 assert '+'+str(n*10)+'m' in p.locator('body').inner_text()
+            def landing(expected):
+                requests.clear();responses.clear()
+                page=p.reload()
+                p.locator('.kalari .plot').wait_for()
+                assert page.headers['cache-control']=='no-store'
+                assert not any('/api/history-' in req.url for req in requests)
+                assert p.url==origin+'/' and p.evaluate('document.documentElement.scrollWidth')==width
+                ticket=p.locator('#root').get_attribute('data-resume-drill')
+                assert bool(ticket)==expected and bool(p.get_by_role('button',name='Resume blind drill').count())==expected
+                return ticket
+            click('Start guided drill');zero()
+            original=responses[0].json()['token']
+            step('Reveal next 10 min',1);step('Reveal next 10 min',2);step('Back',1)
+            before=responses[-1].json()
+            ticket=landing(True)
+            assert ticket!=original and len(ticket)==43
+            def resume(page,key):
+                return page.request.post(url,data=dict(action='resume',ticket=key),headers={
+                    'Origin':origin,'X-Practice-Notebook':page.locator('#root').get_attribute('data-notebook')})
+            assert resume(q,ticket).status==409
+            if os.getenv('CAPTURES') and not os.getenv('HISTORY_TEST_DIR'):
+                p.screenshot(path=os.environ['CAPTURES']+f'/resume-{width}.png')
+            click('Resume blind drill')
+            table=p.get_by_role('table',name='Revealed historical intervals')
+            expect(table.get_by_role('row')).to_have_count(2)
+            p.get_by_text('Instrument and date hidden · USD',exact=True).wait_for()
+            history=[r for r in responses if '/api/history-' in r.url]
+            assert len(history)==1 and history[0].url==url
+            assert history[0].request.post_data_json==dict(action='resume',ticket=ticket)
+            recovered=history[0].json()
+            assert set(recovered)=={'kind','token','prefix','durationMs','sourceId','high'}
+            assert recovered['prefix']==before and recovered['token']==original and recovered['high']==2
+            assert not p.get_by_text('Keep session for repeat practice').count()
+            storage=p.evaluate('JSON.stringify([localStorage,sessionStorage,location.href])')
+            assert ticket not in storage and original not in storage
+            step('Reveal next 10 min',2)
+            assert resume(p,ticket).status==409
+            ticket=landing(True)
+            other=p.context.new_page()
+            other.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') else r.abort())
+            other.goto(origin+'/')
+            other.get_by_role('button',name='Start guided drill').click()
+            other.get_by_text('No verified candle revealed yet.').wait_for()
+            click('Resume blind drill')
+            p.get_by_text('This paused drill is unavailable',exact=False).wait_for()
+            assert not table.count() and resume(p,ticket).status==409
+            ticket=landing(True)
+            other.get_by_role('button',name='Reveal instrument and date').click()
+            other.get_by_text('Keep session for repeat practice').wait_for()
+            assert resume(p,ticket).status==409
+            other.close()
+            landing(False)
+            if not os.getenv('HISTORY_TEST_DIR'):
+                click('Start guided drill');zero()
+                ticket=landing(True)
+                (root/'offset').write_text('1200000')
+                click('Resume blind drill')
+                p.get_by_text('This paused drill is unavailable',exact=False).wait_for()
+                assert resume(p,ticket).status==409
+                landing(False)
+                (root/'offset').write_text('0')
+                print('PASS',width,'expired ticket refused after 20 minutes on isolated server clock')
+            assert snapshot()==state
+            print('PASS',width,'explicit resume, exact rewind prefix, no automatic reads, cross-account, stale tabs, reveal and replacement')
+            requests.clear();responses.clear()
             click('Start guided drill');zero()
             assert len(requests)==len(responses)==2
             token=responses[0].json()['token']
@@ -137,10 +210,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 assert not post(p,'reveal',last).ok
             click('New blind drill');zero()
             last=responses[-2].json()['token']
+            retired=landing(True)
             p.locator('form[action="/logout"]').evaluate('form=>form.requestSubmit()')
             p.wait_for_url(origin+'/login')
             assert p.request.post(url,data=dict(action='reveal',token=last),headers={'Origin':origin}).status==401
             assert not post(q,'reveal',last).ok
+            assert p.request.post(url,data=dict(action='resume',ticket=retired),headers={'Origin':origin}).status==401
         with serve('off'):
             assert post(q,'draw',None).status==404
             q.reload();q.locator('.kalari .plot').wait_for()

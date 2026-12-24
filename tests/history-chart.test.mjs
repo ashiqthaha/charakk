@@ -98,3 +98,58 @@ test('blind draw capacity refuses overflow without evicting another login and re
  time+=20*M;
  assert.ok(draw('extra').token);
 });
+test('resume restores the last served cursor without extending the deadline or reading on landing',t=>{
+ const {cfg}=setup(t);
+ let time=now,reads=0;
+ const chart=historyChart(cfg,()=>now);
+ const {act,offer}=blindPractice({...chart,view(...args){reads++;return chart.view(...args);}},
+  cfg.CHARAKK_HISTORICAL_MANIFEST_SHA256,()=>time);
+ const {token}=act('login',{action:'draw'});
+ const view=steps=>act('login',{action:'view',token,steps});
+ assert.equal(offer('login'),null);
+ const zero=view(0);
+ assert.deepEqual(act('login',{action:'resume',ticket:offer('login')}).prefix,zero);
+ view(1);view(2);
+ const old=offer('login'),prefix=view(1),ticket=offer('login');
+ const count=reads;
+ assert.equal(offer('login'),ticket);
+ assert.equal(offer('other'),null);
+ for(const request of [{ticket:old},{ticket,steps:2},{ticket,token},{}])
+  assert.throws(()=>act('login',{action:'resume',...request}));
+ assert.throws(()=>act('other',{action:'resume',ticket}));
+ assert.equal(reads,count);
+ time+=20*M-1;
+ const result=act('login',{action:'resume',ticket});
+ assert.deepEqual(result.prefix,prefix);
+ assert.equal(result.high,2);
+ assert.equal(result.token,token);
+ assert.equal(reads,count+1);
+ time++;
+ assert.equal(offer('login'),null);
+ assert.throws(()=>act('login',{action:'resume',ticket}));
+ assert.equal(reads,count+1);
+});
+test('reveal, restart of known session, revoked login and changed archive invalidate recovery',t=>{
+ const {cfg,dir}=setup(t);
+ const {act,offer,revoke}=blindPractice(historyChart(cfg,()=>now),cfg.CHARAKK_HISTORICAL_MANIFEST_SHA256,()=>now);
+ function start(action='draw',prior){
+  const {token}=act('owner',{action,token:prior});
+  act('owner',{action:'view',token,steps:0});
+  return token;
+ }
+ const token=start(),resume={action:'resume',ticket:offer('owner')};
+ act('owner',{action:'reveal',token});
+ assert.throws(()=>act('owner',resume));
+ start('reset',token);
+ assert.equal(offer('owner'),null);
+ start();
+ const stale=offer('owner');
+ revoke('owner');
+ start();
+ assert.throws(()=>act('owner',{action:'resume',ticket:stale}));
+ const ticket=offer('owner');
+ assert.ok(ticket);
+ writeFileSync(join(dir,'manifest.json'),'{}');
+ assert.throws(()=>act('owner',{action:'resume',ticket}));
+ assert.equal(offer('owner'),null);
+});

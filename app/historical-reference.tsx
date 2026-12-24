@@ -22,7 +22,7 @@ declare const __HISTORICAL_EXERCISE__:boolean;
 type RunBoard={exercise:boolean;book:ReturnType<typeof usePracticeNotebook>;allocate:()=>number;save:(snapshot:PracticeRun)=>void;ids:number[];full:boolean;open:()=>void};
 function sourceForRecap(source:Source){return source.sourceLabel+(source.sourceId==='hf-iex-raw'?' | Data provided for free by IEX. Terms: https://www.iex.io/legal/hist-data-terms; HF Data Library: https://hfdatalibrary.com/pages/terms':'');}
 function saveText(text:string,filename:string){const href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=href;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);}
-type Catalog=Source&{token?:string;durationMs?:number;symbols:{symbol:string;count:number}[];coverageStartMs:number;coverageEndMs:number};
+type Catalog=Source&{prefix?:View;high?:number;token?:string;durationMs?:number;symbols:{symbol:string;count:number}[];coverageStartMs:number;coverageEndMs:number};
 type Candle={open:number;high:number;low:number;close:number;volume:number};
 type Window={startMs:number;endMs:number;coverage:'traded'|'no-trades'|'unknown';candle:Candle|null};
 type View=Source&{identity:Session;steps:number;maxSteps:number;windows:Window[]};
@@ -151,7 +151,7 @@ function SpanComparison({windows,zone,a,b,setA,setB,open,setOpen,playing,info}:{
   </section>:<p className="quiet">{hidden?'A selected endpoint is not currently revealed. Reveal it again or choose another.':a>0&&b>0&&a>=b?'Choose A earlier than B.':'Choose two observed intervals to measure.'}</p>}
  </details>;
 }
-function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat}:{resetBlind?:()=>void;repeat?:KeptSession;session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard;blind?:boolean}){
+function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat,resumed}:{resumed?:Catalog;resetBlind?:()=>void;repeat?:KeptSession;session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard;blind?:boolean}){
  const [objective,setObjective]=useState<keyof typeof objectives>('trend');
  const [mark,setMark]=useState<{step:number;choice:string}|null>(null);
  const focus=objectives[objective];
@@ -165,18 +165,21 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
  const [levels,setLevels]=useState<Mark[]>([]),[levelStep,setLevelStep]=useState(0),[levelField,setLevelField]=useState<PriceField>('close'),[levelPanelOpen,setLevelPanelOpen]=useState(false);
  const guided=blind||!!repeat;
  const concealed=blind&&!identified;
- const [steps,setSteps]=useState(0),[retry,setRetry]=useState(0);
+ const [prefix,setPrefix]=useState(resumed?.prefix);
+ const [steps,move]=useState(prefix?.steps??0),[retry,setRetry]=useState(0);
+ function setSteps(next:number|((step:number)=>number)){setPrefix(undefined);move(next);}
  const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
  const [guess,setGuess]=useState<Direction|null>(null),[scores,setScores]=useState<Score[]>([]);
  const [confidence,setConfidence]=useState<Confidence|undefined>(undefined);
- const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(0),verified=useRef(0);
+ const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(resumed?.high??0),verified=useRef(resumed?.high??0);
  const [mistakesOnly,setMistakesOnly]=useState(false);
  const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
  const [runId,setRunId]=useState(0),[saveNotice,setSaveNotice]=useState('');
  const [observationId,setObservationId]=useState(()=>crypto.randomUUID());
  function restart(){if(resetBlind){resetBlind();return;}setObservationId(crypto.randomUUID());setMark(null);if(guided){setShowVolume(objective==='volume');}setRunId(0);setSaveNotice('');setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
- const result=useRequest<View>(blind?JSON.stringify({action:'view',token:session.sha256,steps}):'?sha='+session.sha256+'&steps='+steps+(repeat?'&repeat=1':''),retry,repeat?.manifest);
+ const fetched=useRequest<View>(prefix?null:blind?JSON.stringify({action:'view',token:session.sha256,steps}):'?sha='+session.sha256+'&steps='+steps+(repeat?'&repeat=1':''),retry,repeat?.manifest);
+ const result=useMemo(()=>prefix?{value:prefix,error:false,exercise:false}:fetched,[prefix,fetched]);
  // Only the selected exact session and requested completed intervals may render.
  const max=Math.ceil((session.closeMs-session.openMs)/600000);
  const raw=useMemo(()=>blind&&result?.value?{...result.value,identity:session}:result?.value,[blind,result,session]);
@@ -449,7 +452,7 @@ function Dates({symbol,zone,setZone,board}:{symbol:string;zone:ClockZone;setZone
 // The token is a per-draw handle, never a tape pin or a URL parameter.
 function BlindReplay({draw,board,reset}:{draw:Catalog;board:RunBoard;reset:()=>void}){
  const session=useMemo(()=>({sha256:draw.token!,symbol:'',exchange:'',openMs:0,closeMs:draw.durationMs!}),[draw]);
- return <Replay session={session} source={draw} zone="elapsed" setZone={()=>{}} board={board} blind resetBlind={reset}/>;
+ return <Replay session={session} source={draw} zone="elapsed" setZone={()=>{}} board={board} blind resumed={draw} resetBlind={reset}/>;
 }
 function Attribution({source}:{source:Source}){
  if(source.sourceId!=='hf-iex-raw')return <p className="quiet">{source.attribution}</p>;
@@ -464,18 +467,20 @@ function Attribution({source}:{source:Source}){
   <p>IEX only · Single exchange · Split-adjusted historical data. {more}</p>
  </div>;
 }
-export default function HistoricalReference({exercise=false,guided=false,initialRepeat=null}:{initialRepeat?:KeptSession|null;exercise?:boolean;guided?:boolean}){
+export default function HistoricalReference({exercise=false,guided=false,initialRepeat=null,resume}:{resume?:string;initialRepeat?:KeptSession|null;exercise?:boolean;guided?:boolean}){
  const [symbol,select]=useState(''),[search,setSearch]=useState(''),[zone,setZone]=useState<ClockZone>('ET'),[retry,setRetry]=useState(0);
  const [repeat,setRepeat]=useState(initialRepeat),[repeatRun,nextRepeat]=useState(0);
- const [blind,setBlind]=useState<{run:number;reset?:string}|null>(guided?{run:1}:null);
+ const [blind,setBlind]=useState<{run:number;reset?:string;resume?:string}|null>(guided?{run:1,resume}:null);
  const [boardOpen,setBoardOpen]=useState(false);
  const [runs,setRuns]=useState<PracticeRun[]>([]),nextRun=useRef(0),boardRef=useRef<HTMLDetailsElement>(null);
  const book=usePracticeNotebook();
- const request=useRequest<Catalog>(blind?JSON.stringify(blind.reset?{action:'reset',token:blind.reset}:{action:'draw'}):'',blind?.run??retry);
+ const request=useRequest<Catalog>(blind?JSON.stringify(blind.resume?{action:'resume',ticket:blind.resume}:blind.reset?{action:'reset',token:blind.reset}:{action:'draw'}):'',blind?.run??retry);
  const r=useMemo(()=>{
   if(!blind||!request?.value)return request;
   const {token,durationMs,sourceId}=request.value;
   if(!token||!/^[-_a-zA-Z0-9]{43}$/.test(token)||!durationMs||!Number.isSafeInteger(durationMs)||durationMs<60000||durationMs>86400000)return {...request,error:true,value:undefined};
+  const {prefix,high}=request.value;
+  if(blind.resume&&(!prefix||high===undefined||!Number.isSafeInteger(high)||high<prefix.steps||high>Math.ceil(durationMs/600000)))return {...request,error:true,value:undefined};
   return {...request,value:{...request.value,symbols:[],sourceLabel:document.getElementById('root')?.dataset.historicalLabel??'Historical archive',
    attribution:sourceId==='hf-iex-raw'?'':'Historical practice · Educational use only'}};
  },[request,blind]);
@@ -490,7 +495,7 @@ export default function HistoricalReference({exercise=false,guided=false,initial
  return <section className="instrument historyView historicalReference" aria-label="Historical practice">
  <div className="line"><h2>Historical pattern practice</h2><span className="sourceTag">NOT LIVE</span></div>
  <p>Practice reading earlier market movements one interval at a time. Educational use only. No real money, investment advice or trading signals.</p>
- {blind&&r?.error?<div role="alert"><p>Could not load the blind session.</p><button type="button" onClick={startBlind}>Retry blind session</button><button type="button" onClick={()=>setBlind(null)}>Choose instrument</button></div>:r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
+ {blind&&r?.error?<div role="alert"><p>{blind.resume?'This paused drill is unavailable or has changed. Reload to check for a current drill.':'Could not load the blind session.'}</p><button type="button" onClick={startBlind}>{blind.resume?'Start a new drill':'Retry blind session'}</button><button type="button" onClick={()=>setBlind(null)}>Choose instrument</button></div>:r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
   <p><strong>{r.value.sourceLabel}</strong> · Fixed historical archive, not a live feed</p>
   <Attribution source={r.value}/>
   {!blind&&<p>{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>}

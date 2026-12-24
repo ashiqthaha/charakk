@@ -151,12 +151,13 @@ function login(res,err='',status=200,isSignup=false,enroll=false,publicView=fals
 }
 // Bind notebook requests to the signed-in page even if another tab changes accounts.
 const notebookScope=session=>dig('practice-notebook:'+session.owner+':'+(session.digest??''));
-function notebookAttributes(session){
+function notebookAttributes(session,scope){
  if(!historicalChart)return '';
  const row=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(session.owner);
  const revision=row?JSON.parse(row.saved).notebookRevision??0:0;
  if(!Number.isSafeInteger(revision)||revision<0)throw Error('Invalid notebook revision.');
- return (exerciseClient?' data-historical-exercise="1"':'')+' data-historical-chart="1" data-historical-label="'+historicalLabel+'" data-notebook="'+notebookScope(session)+'" data-notebook-revision="'+revision+'"';
+ const ticket=drills.offer(scope);
+ return (ticket?' data-resume-drill="'+ticket+'"':'')+(exerciseClient?' data-historical-exercise="1"':'')+' data-historical-chart="1" data-historical-label="'+historicalLabel+'" data-notebook="'+notebookScope(session)+'" data-notebook-revision="'+revision+'"';
 }
 function getSession(req){
  const token=(req.headers.cookie??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
@@ -313,7 +314,7 @@ const server=createServer(async(req,res)=>{
 
   if(method==='GET'&&pathname==='/'){
    if(!session)return move(res,'/login');
-   return html(res,'<div id="root" data-signed="1"'+(canReadHistory?' data-history="1"':'')+notebookAttributes(session)+(iex?' data-iex="1"':'')+'></div><script defer src="/assets/'+(exerciseClient?'exercise-client':'client')+'.js"></script>');
+   return html(res,'<div id="root" data-signed="1"'+(canReadHistory?' data-history="1"':'')+notebookAttributes(session,drillScope)+(iex?' data-iex="1"':'')+'></div><script defer src="/assets/'+(exerciseClient?'exercise-client':'client')+'.js"></script>');
   }
   if(method==='GET'&&pathname==='/leaderboard'){
    return html(res,'<div id="root" data-view="leaderboard"></div><script defer src="/assets/client.js"></script>');

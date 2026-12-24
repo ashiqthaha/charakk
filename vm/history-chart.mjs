@@ -91,7 +91,13 @@ export function blindPractice(chart,manifest,clock=Date.now){
  function checkArchive(){
   try{chart.verifyManifest();}catch{active.clear();fail();}
  }
- function act(scope,{action,token,steps}){
+ // Landing-page hint only. Never read the catalog or tape during page load.
+ function offer(scope){
+  const row=active.get(scope);
+  if(!row||row.revealed||row.known||row.high<0||row.until<=clock())return null;
+  return row.offer;
+ }
+ function act(scope,{action,token,steps,ticket}){
   if(!scope)fail();
   if(action==='draw'||action==='reset'){
    sweep();
@@ -104,9 +110,20 @@ export function blindPractice(chart,manifest,clock=Date.now){
    const pool=action==='reset'?[prior.session]:group.filter(s=>group.length===1||s.sha256!==prior?.session.sha256);
    const session=pool[randomInt(pool.length)];
    const next=randomBytes(32).toString('base64url');
-   active.set(scope,{token:next,session,until:clock()+ttl,high:-1,revealed:false});
+   const known=action==='reset'&&(prior.revealed||prior.known);
+   active.set(scope,{token:next,session,until:clock()+ttl,high:-1,revealed:false,known,
+    sourceId:sourceId==='hf-iex-raw'?sourceId:'fixture'});
    return {kind,token:next,durationMs:session.closeMs-session.openMs,
     sourceId:sourceId==='hf-iex-raw'?sourceId:'fixture'};
+  }
+  if(action==='resume'){
+   if(!ticket||ticket!==offer(scope)||steps!==undefined||token!==undefined)fail();
+   const row=active.get(scope);
+   // Recheck the exact manifest and tape via the normal prefix reader.
+   const prefix=act(scope,{action:'view',token:row.token,steps:row.cursor});
+   if(row.until<=clock())fail();
+   return {kind:prefix.kind,sourceId:row.sourceId,token:row.token,
+    durationMs:row.session.closeMs-row.session.openMs,prefix,high:row.high};
   }
   const row=current(scope,token),s=row.session;
   if(action==='reveal'&&row.high>=0){
@@ -118,12 +135,14 @@ export function blindPractice(chart,manifest,clock=Date.now){
   if(action!=='view'||!Number.isSafeInteger(steps)||steps<0||steps>row.high+1)fail();
   checkArchive();
   const view=chart.view(s.sha256,steps);
+  if(row.cursor!==steps)row.offer=randomBytes(32).toString('base64url');
+  row.cursor=steps;
   row.high=Math.max(row.high,steps);
   return {kind:view.kind,steps,maxSteps:view.maxSteps,windows:view.windows.map(w=>({
    startMs:w.startMs-s.openMs,endMs:w.endMs-s.openMs,coverage:w.coverage,candle:w.candle
   }))};
  }
- return {act,sweep,revoke:scope=>active.delete(scope),canKeep(scope,token,sha,pin){
+ return {act,offer,sweep,revoke:scope=>active.delete(scope),canKeep(scope,token,sha,pin){
   const row=current(scope,token);
   return row.revealed&&row.session.sha256===sha&&pin===manifest;
  }};

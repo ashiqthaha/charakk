@@ -343,6 +343,19 @@ session with a fresh handle. A new draw in another tab replaces the
 previous drill for that login. Save any notes you want before switching.
 The optional paper exercise stays unavailable during blind practice.
 
+After reloading the signed-in page, choose **Resume blind drill** to return
+to the last interval served, including a rewind. Playback stays paused.
+The chart remembers how far you had already looked. Unsaved predictions,
+focus choices, marks and draft notes reset. Saved notebook entries remain
+separate. Loading the page checks only in-memory availability. It reads
+no tape and places no recovery data in browser storage or the URL.
+
+Resume rechecks the original archive and tape. It cannot extend the
+20-minute window or disclose the instrument. A different login, logout,
+server restart, replacement drill or explicit identity reveal ends recovery.
+A stale offer after another tab moves the chart requires a page refresh.
+Restarting a known drill does not make it eligible for blind recovery.
+
 The same-origin /api/history-blind POST endpoint accepts handles in JSON
 bodies only. Handles expire after 20 minutes, on logout or server restart.
 The server holds up to 512 active draws in memory, checks the approved
