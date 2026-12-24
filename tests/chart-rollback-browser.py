@@ -54,10 +54,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     def absent():
         assert not wallet.count()
         assert 'Try $50' not in p.locator('body').inner_text()
-    def credit():
+    def credit(opaque=False):
         notice=p.get_by_role('group',name='Historical source and terms')
         assert 'Data provided for free by IEX. By accessing or using IEX Historical Data, you agree to the IEX Historical Data Terms of Use.' in notice.inner_text()
-        assert 'Single exchange' in notice.inner_text() and 'Fictional data' in notice.inner_text()
+        assert 'Single exchange' in notice.inner_text()
+        assert ('Fictional data' in notice.inner_text()) == (not opaque)
         assert 'Elkassabgi, A. (2026), HF Data Library, DOI: 10.5281/zenodo.19501604' in notice.inner_text()
         assert notice.locator('a').evaluate_all('a=>a.map(x=>x.href)')==['https://www.iex.io/legal/hist-data-terms','https://doi.org/10.5281/zenodo.19501604','https://hfdatalibrary.com/pages/terms']
         assert p.evaluate('document.documentElement.scrollWidth')==width
@@ -113,7 +114,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                     p.get_by_label('What did you notice? (optional)').fill(f'Observation {width} round {i}')
                     click('Reveal instrument and date');click('Save observation')
                     p.get_by_text('Saved to your practice notebook.').wait_for()
-                    absent();credit()
+                    absent();credit(opaque=tree=='entry')
                     after=snapshot()
                     assert {k for k in after if after[k]!=saved.get(k)}=={'academy_account'} and saved.keys()<=after.keys()
                     saved=after

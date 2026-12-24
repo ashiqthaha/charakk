@@ -12,7 +12,8 @@ archive = runpy.run_path(str(HERE / 'stage-hf-directory.py'))
 digest = runtime['digest']
 pin = archive['PIN'].fullmatch
 RECEIPT_KEYS = {'evidenceScope', 'planSha256', 'backupSha256', 'databaseBytes', 'backupUtc',
-                'quickCheck', 'schemaMatch', 'recoveryVerified', 'rollbackRevision', 'rollbackManifestSha256'}
+                'quickCheck', 'schemaMatch', 'recoveryVerified', 'rollbackRevision', 'rollbackManifestSha256',
+                'rollbackChart'}
 
 
 def require(condition):
@@ -36,7 +37,7 @@ def evidence(plan, receipt, now):
             and receipt['databaseBytes'] > 0 and type(receipt['backupUtc']) is int
             and 0 <= now - receipt['backupUtc'] <= 3600
             and receipt['quickCheck'] == 'ok' and receipt['schemaMatch'] is True
-            and receipt['recoveryVerified'] is True
+            and receipt['recoveryVerified'] is True and receipt['rollbackChart'] == 'off'
             and receipt['rollbackRevision'] == runtime['ROLLBACK_REVISION']
             and receipt['rollbackManifestSha256'] == runtime['ROLLBACK_MANIFEST'])
 

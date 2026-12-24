@@ -1,4 +1,4 @@
-"""Optional CLI arguments are the two pinned chart-only kits, entry then fallback."""
+"""Optional CLI arguments are the two pinned chart-only kits, candidate then fallback."""
 import hashlib
 import io
 import json
@@ -81,7 +81,7 @@ class Preflight(unittest.TestCase):
             CHARAKK_HISTORICAL_MANIFEST_SHA256=self.pin)
         # Disposable stand-in for the operator input contract. Never export this receipt.
         self.record = dict(evidenceScope='independent-host-recovery',backupUtc=int(time.time()),databaseBytes=20000,quickCheck='ok',
-            schemaMatch=True,recoveryVerified=True,rollbackRevision=runtime['ROLLBACK_REVISION'],
+            schemaMatch=True,recoveryVerified=True,rollbackChart="off",rollbackRevision=runtime['ROLLBACK_REVISION'],
             rollbackManifestSha256=runtime['ROLLBACK_MANIFEST'],
             backupSha256=hashlib.sha256(b'fixture').hexdigest())
         self.bind()
@@ -113,10 +113,11 @@ class Preflight(unittest.TestCase):
         self.run_check(True)
 
     def test_exact_plan(self):
-        for key,val in [('revision','other'),('runtimeManifestSha256','0'*64),
+        for key,val in [('revision',runtime['ROLLBACK_REVISION']),('revision','other'),('runtimeManifestSha256','0'*64),
                         ('CHARAKK_HISTORICAL_CHART','off'),('CHARAKK_HISTORICAL_SOURCE','other'),
                         ('CHARAKK_HISTORICAL_MANIFEST_SHA256','f'*64),('CHARAKK_HISTORICAL_DIR','elsewhere'),
                         ('CHARAKK_HISTORICAL_DISPLAY_APPROVED','true'),
+                        ('CHARAKK_HISTORICAL_EXERCISE_APPROVED','no'),
                         ('CHARAKK_HISTORICAL_EXERCISE_APPROVED','yes')]:
             with patch.dict(self.settings,{key:val}):
                 self.bind()
@@ -125,10 +126,19 @@ class Preflight(unittest.TestCase):
         self.bind()
         self.run_check()
 
+    def test_fallback_requires_disabled_chart(self):
+        self.record['rollbackChart'] = 'on'
+        self.bind()
+        self.run_check()
+        del self.record['rollbackChart']
+        self.bind()
+        self.run_check()
+
     def test_evidence(self):
         for k,v in [('evidenceScope','synthetic'),('quickCheck','bad'),('schemaMatch',False),('recoveryVerified',False),
                     ('backupUtc',int(time.time())-3601),('backupUtc',int(time.time())+300),
                     ('backupSha256',''),('rollbackRevision','82a6a27295e912eb80f5f0282321ea796779bafd'),
+                    ('rollbackRevision','0d1aee48c547a9e4ee7a76cb506f1d63e5463bff'),
                     ('rollbackRevision','de28714a726b43caa7eac071fc37b5c9e7a73cd5'),
                     ('rollbackManifestSha256',runtime['MANIFEST']),('databaseBytes',10**16)]:
             with patch.dict(self.record,{k:v}):

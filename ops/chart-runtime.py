@@ -1,5 +1,5 @@
 """Read-only checks from 1477207012a627af97255f3db543b54ecb3b96f1 ops/stage-runtime.py.
-Pinned to the chart-only repeat candidate, with no staging or activation code.
+Pinned to the chart-only opaque drill candidate, with no staging or activation code.
 """
 import hashlib
 import io
@@ -9,14 +9,13 @@ from pathlib import Path
 import stat
 import tarfile
 
-REVISION = '1f77266e517ee0cce35b27202cda0b2f8190ca1c'
-KIT = '213777b33e73116602988a5fda27baebe03c43dd546d418ed2bbf4f899336dfb'
-MANIFEST = 'be8b91edf4020f4c4cf25a2ff175c6ac20068425c88ba184300022a02fec923a'
+REVISION = '457ac9a006af5eaf6f555d32bb24ff78c42c7ea0'
+KIT = '92021337632f02d9db8a32d1f8432af95410f6a4838d05f05d680531c397de18'
+MANIFEST = '89cd1184da668efd20dd9130bf311c8ba7634a420fffd11c9b4c6e676b2fe890'
 
-
-ROLLBACK_REVISION = '0d1aee48c547a9e4ee7a76cb506f1d63e5463bff'
-ROLLBACK_KIT = 'c3e9fc87625771cb8ddccc68e6b70177a05e95f22598424d08054555024cf1cc'
-ROLLBACK_MANIFEST = 'af39a6e853927a1fd5006914f2d7f07ddce070fbff70e090921a6d524315908f'
+ROLLBACK_REVISION = '1f77266e517ee0cce35b27202cda0b2f8190ca1c'
+ROLLBACK_KIT = '213777b33e73116602988a5fda27baebe03c43dd546d418ed2bbf4f899336dfb'
+ROLLBACK_MANIFEST = 'be8b91edf4020f4c4cf25a2ff175c6ac20068425c88ba184300022a02fec923a'
 
 
 def require(ok, message):
@@ -52,7 +51,7 @@ def directories(files):
 
 def load_kit(path, *, rollback=False):
     # Authenticate the entire snapshot before parsing any archive member.
-    data = read_file(checked_path(path), 611232)
+    data = read_file(checked_path(path), 611232 if rollback else 615114)
     require(digest(data) == (ROLLBACK_KIT if rollback else KIT), 'kit SHA-256 mismatch')
     with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as archive:
         return runtime_members(archive, ROLLBACK_MANIFEST if rollback else MANIFEST)

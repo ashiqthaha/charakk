@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 
 import runpy
 if not __debug__ or len(sys.argv)!=3:
-    raise SystemExit('Use python3 repeat-roundtrip.py REPEAT_KIT ENTRY_KIT')
+    raise SystemExit('Use python3 repeat-roundtrip.py BLIND_KIT REPEAT_KIT')
 def sha(b):return hashlib.sha256(b).hexdigest()
 reader=runpy.run_path(str(Path(__file__).resolve().parents[1]/'ops/chart-runtime.py'))
 def unpack(path,folder,rollback):
@@ -86,21 +86,65 @@ def repeat(page,ref):
 def edit(page,action,ref):
     return dict(action=action,revision=book(page)['revision'],manifest=ref['manifest'],sha256=ref['sha256'])
 
+def drill(page,action,status=200,**fields):
+    res=page.request.post(origin+'/api/history-blind',data=dict(action=action,**fields),
+        headers={'Origin':origin,'X-Practice-Notebook':page.locator('#root').get_attribute('data-notebook')})
+    assert res.status==status,(action,res.status,status)
+    value=res.json()
+    if status!=200:
+        assert set(value)=={'error'} and value['error'] in ('Not found.','Drill unavailable. Start a new drill.')
+    return value
+
+def draw(page):
+    result=drill(page,'draw')
+    assert set(result)=={'kind','sourceId','durationMs','token'}
+    assert result['kind']=='historical-chart-only' and result['sourceId']=='hf-iex-raw'
+    assert result['durationMs']==1800000 and len(result['token'])==43
+    token=result['token']
+    drill(page,'view',409,token=token,steps=1)
+    for step in (0,1,0):
+        value=drill(page,'view',token=token,steps=step)
+        assert set(value)=={'kind','steps','maxSteps','windows'}
+        assert value['kind']==result['kind'] and value['steps']==step and value['maxSteps']==3
+        assert len(value['windows'])==step
+        if step:
+            w=value['windows'][0]
+            assert set(w)=={'coverage','startMs','endMs','candle'}
+            assert w['startMs']==0 and w['endMs']==600000
+            assert w['candle']==dict(open=5,high=6,low=4,close=5,volume=10)
+    drill(page,'view',409,token=token,steps=3)
+    return token
+
+def keep(page,ref):
+    # The two-symbol fixture must rotate on the next draw.
+    for _ in range(2):
+        token=draw(page)
+        payload=dict(edit(page,'keep-session',ref),token=token)
+        book(page,payload,409)
+        identity=drill(page,'reveal',token=token)
+        if identity['identity']['sha256']==ref['sha256']:
+            return payload
+    raise AssertionError('no matching draw')
+
+def retired(page,token,status):
+    for action in ('view','reset','reveal'):
+        drill(page,action,status,token=token,steps=0)
+
 def profile():
     with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True)) as c:
         return c.execute('SELECT * FROM player_profile ORDER BY owner').fetchall()
 
 with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     root=Path(tmp);db=root/'fixture.sqlite';data=root/'history';data.mkdir()
-    new=unpack(sys.argv[1],root/'repeat',False)
-    old=unpack(sys.argv[2],root/'entry',True)
+    new=unpack(sys.argv[1],root/'blind',False)
+    old=unpack(sys.argv[2],root/'repeat',True)
     rows=[]
     for i,symbol in enumerate(('DEMO','FAKE')):
         start=1735828200000+i*86400000
         meta=dict(issuerId='fictional.'+symbol,symbol=symbol,exchange='XTEST',currency='USD',
                   openMs=start,closeMs=start+1800000,availableMs=start+1800000+86400000)
         tape=json.dumps(dict(version=1,sourceId='hf-iex-raw',**meta,verifiedEmptyMinutes=[],
-            bars=[dict(startMs=start+j*60000,open=5,high=6,low=4,close=5,volume=1) for j in range(30)])).encode()
+            bars=[dict(startMs=start+j*60000,open=5+j//10,high=6+j//10,low=4+j//10,close=5+j//10,volume=1) for j in range(30)])).encode()
         (data/(sha(tape)+'.json')).write_bytes(tape)
         rows.append(dict(**meta,sha256=sha(tape)))
     manifest=json.dumps(dict(version=1,sourceId='hf-iex-raw',sourceLabel='Synthetic only',
@@ -131,35 +175,39 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             notes[p]=book(p,entry(1,'Draft '+str(i)))['observations']
             progress[p]=api(p,'/api/kalari')
         baseline=snapshot();profiles=profile()
-    print('PASS 0d1aee4 two owners with old notes, lessons, journal and distinct paper holdings')
+    print('PASS 1f77266 two owners with old notes, lessons, journal and distinct paper holdings')
     with serve(new) as origin:
         for p in (a,b,tab):visit(p)
         for i,p in enumerate((a,b)):
-            r=book(p,edit(p,'keep-session',refs[i]))
+            r=book(p,keep(p,refs[i]))
             assert r==dict(revision=3,observations=notes[p],keptSessions=[refs[i]])
             assert not repeat(p,refs[1-i]).ok
         # Two tabs, one revision. A single edit may commit, regardless of arrival order.
-        ops=[edit(a,'forget-session',refs[0]),edit(tab,'keep-session',refs[1])]
+        ops=[edit(a,'forget-session',refs[0]),keep(tab,refs[1])]
         begin(a,ops[0]);begin(tab,ops[1])
         replies=[finish(a),finish(tab)]
         assert sorted(r[0] for r in replies)==[200,409]
         for op in ops:book(tab,op,409)
         state=book(a)
         assert state['revision']==4 and state['keptSessions']==([] if replies[0][0]==200 else [refs[1],refs[0]])
-        if not state['keptSessions']:book(a,edit(a,'keep-session',refs[0]))
+        if not state['keptSessions']:book(a,keep(a,refs[0]))
         else:book(a,edit(a,'forget-session',refs[1]))
         for i,p in enumerate((a,b)):
             expected[p]=book(p)
             assert expected[p]['keptSessions']==[refs[i]] and expected[p]['observations']==notes[p]
         stale=edit(a,'forget-session',refs[0])
+        pending={p:draw(p) for p in (a,b)}
+        retired(b,pending[a],409)
+        retired(a,pending[b],409)
         check_views();assert profile()==profiles
-    print('PASS 1f77266 exact metadata only, scoped reads, concurrent keep/remove and stale retries')
+    print('PASS 457ac9a exact metadata only, scoped reads, concurrent keep/remove and stale retries')
     with serve(old) as origin:
         for i,p in enumerate((a,b)):
             visit(p)
-            assert not repeat(p,refs[i]).ok
+            retired(p,pending[p],404)
+            assert repeat(p,refs[i]).json()['windows']==[]
             state=book(p)
-            assert 'keptSessions' not in state and state['observations']==notes[p]
+            assert state==expected[p]
             # Use the existing explicit remove + save edit workflow on the fallback.
             draft,original=notes[p]
             removed=book(p,dict(action='notebook-remove',revision=state['revision'],id=draft['id']))
@@ -169,15 +217,22 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert more['observations']==[revised,original]
             assert more['revision']==state['revision']+2
             notes[p]=more['observations']
+            assert more['keptSessions']==expected[p]['keptSessions']
             expected[p].update(more)
             assert answer(p,1)['progress']['cash-flow']['tries']==2
             courses[p]=journal(p,'After '+str(i))
             assert courses[p]['mastered']==1 and [e['title'] for e in courses[p]['journal']]==['After '+str(i),'Before '+str(i)]
         check_views();profiles=profile()
-    print('PASS 0d1aee4 preserved originals, revised drafts, appended journals, corrected lessons')
+    print('PASS 1f77266 preserved originals, revised drafts, appended journals, corrected lessons')
     with serve(new) as origin:
         for i,p in enumerate((a,b)):
             visit(p)
+            retired(p,pending[p],409)
+            fresh=draw(p)
+            assert fresh!=pending[p]
+            revealed=drill(p,'reveal',token=fresh)['identity']
+            assert revealed in rows
+            deferred=dict(edit(p,'keep-session',refs[rows.index(revealed)]),token=fresh)
             assert book(p)==expected[p] and api(p,'/api/kalari')==progress[p]
             assert not repeat(p,refs[1-i]).ok
             with p.expect_request(lambda req:'repeat=1' in req.url) as request:
@@ -190,7 +245,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         book(a,stale,409)
         assert book(a)==expected[a]
         check_views();assert profile()==profiles
-    print('PASS 1f77266 both notebooks, exact pins, zero-step UI, journals, sessions and holdings survived')
+    print('PASS 457ac9a both notebooks, exact pins, zero-step UI, journals, sessions and holdings survived')
+    with serve(new) as origin:
+        visit(b)
+        retired(b,fresh,409)
+        book(b,deferred,409)
+        assert book(b)==expected[b]
+        assert draw(b)!=fresh
+        check_views()
+    print('PASS rollback 404, forward and same-build restart 409, fresh drills, relative prefix only, no skipped quotes')
     with serve(new,changed=True) as origin:
         for i,p in enumerate((a,b)):
             visit(p)
@@ -209,6 +272,26 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             check_views()
     assert profile()==profiles
     print('PASS changed archive refused, both chart gates off, no exercise asset or unauthorized mutation')
+
+    # Operational rollback disables chart access because the older blind UI
+    # cannot enforce opaque selection. Exercise a queued write with its old scope.
+    with serve(new) as origin:
+        visit(a)
+        payload=keep(a,refs[1])
+        scope=a.locator('#root').get_attribute('data-notebook')
+    with serve(old,'off') as origin:
+        visit(a)
+        headers={'Origin':origin,'X-Practice-Notebook':scope}
+        for path,body,status in [('/api/history-blind',dict(action='reveal',token=payload['token']),404),
+                                 ('/api/academy/notebook',payload,403)]:
+            assert a.request.post(origin+path,data=body,headers=headers).status==status
+        check_views()
+    with serve(new) as origin:
+        visit(a)
+        book(a,payload,409)
+        assert book(a)==expected[a]
+        check_views()
+    print('PASS chart-off rollback refuses queued keep and reveal, restart refuses stale keep, pins preserved')
 
     # Session churn here is deliberate, after proving the unchanged round-trip.
     with serve(new) as origin:
