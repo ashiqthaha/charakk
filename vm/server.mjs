@@ -136,6 +136,13 @@ function login(res,err='',status=200,isSignup=false,enroll=false,publicView=fals
 }
 // Bind notebook requests to the signed-in page even if another tab changes accounts.
 const notebookScope=session=>dig('practice-notebook:'+session.owner+':'+(session.digest??''));
+function notebookAttributes(session){
+ if(!historicalChart)return '';
+ const row=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(session.owner);
+ const revision=row?JSON.parse(row.saved).notebookRevision??0:0;
+ if(!Number.isSafeInteger(revision)||revision<0)throw Error('Invalid notebook revision.');
+ return ' data-historical-chart="1" data-notebook="'+notebookScope(session)+'" data-notebook-revision="'+revision+'"';
+}
 function getSession(req){
  const token=(req.headers.cookie??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
  if(!token||!(/^[a-f0-9]{64}$/).test(token))return null;
@@ -255,7 +262,7 @@ const server=createServer(async(req,res)=>{
 
   if(method==='GET'&&pathname==='/'){
    if(!session)return move(res,'/login');
-   return html(res,'<div id="root" data-signed="1"'+(canReadHistory?' data-history="1"':'')+(historicalChart?' data-historical-chart="1" data-notebook="'+notebookScope(session)+'"':'')+(iex?' data-iex="1"':'')+'></div><script defer src="/assets/client.js"></script>');
+   return html(res,'<div id="root" data-signed="1"'+(canReadHistory?' data-history="1"':'')+notebookAttributes(session)+(iex?' data-iex="1"':'')+'></div><script defer src="/assets/client.js"></script>');
   }
   if(method==='GET'&&pathname==='/leaderboard'){
    return html(res,'<div id="root" data-view="leaderboard"></div><script defer src="/assets/client.js"></script>');
@@ -387,9 +394,14 @@ const server=createServer(async(req,res)=>{
     if(!req.headers['content-type']?.startsWith('application/json'))return response(res,415,{error:'JSON required.'});
     try{input=JSON.parse(await body(req,notebook?7000:3000));if(!input||typeof input.action!=='string')throw Error();}catch{return response(res,400,{error:'Invalid Academy action.'});}
    }
+   // A logout can complete while this request body is still arriving.
+   if(method==='POST'&&session.digest&&getSession(req)?.digest!==session.digest)
+    return response(res,401,{error:'Sign in again.'});
    const loaded=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(owner);
    const state=loaded?JSON.parse(loaded.saved):blankAcademy();
    if(method==='GET')return response(res,200,academyView(state));
+   if(notebook&&input.action!=='notebook-list'&&input.revision!==(state.notebookRevision??0))
+    return response(res,409,{error:'Notebook changed. Reopen it to review the latest entries before trying again.'});
    let next;
    try{
     if(notebook)next=notebookAction(state,input);
@@ -404,12 +416,20 @@ const server=createServer(async(req,res)=>{
    if(next!==state){
     db.exec('BEGIN IMMEDIATE');
     try{
-     db.prepare('INSERT INTO academy_account(owner,saved) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET saved=excluded.saved').run(owner,JSON.stringify(next));
+     // Only replace the exact Academy snapshot used to compute this edit.
+     const saved=JSON.stringify(next);
+     const write=loaded
+      ?db.prepare('UPDATE academy_account SET saved=? WHERE owner=? AND saved=?').run(saved,owner,loaded.saved)
+      :db.prepare('INSERT OR IGNORE INTO academy_account(owner,saved) VALUES(?,?)').run(owner,saved);
+     if(write.changes!==1){
+      db.exec('ROLLBACK');
+      return response(res,409,{error:'Academy changed. Refresh and review before trying again.'});
+     }
      if(input.action==='answer')db.prepare('UPDATE player_profile SET mastered=?, first_pass=? WHERE owner=?').run(result.mastered,result.firstPass,owner);
      db.exec('COMMIT');
     }catch(e){db.exec('ROLLBACK');throw e;}
    }
-   return response(res,200,notebook?{observations:next.observations??[]}:result);
+   return response(res,200,notebook?{observations:next.observations??[],revision:next.notebookRevision??0}:result);
   }
   if(pathname==='/api/kalari/rounds'&&method==='GET'){
    if(!session)return response(res,401,{error:'Sign in to practice.'});

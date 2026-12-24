@@ -11,13 +11,16 @@ export function usePracticeNotebook(){
   if(pending.current)return;
   pending.current=true;setBusy(true);setError('');setConfirm('');
   try{
-   const scope=document.getElementById('root')?.dataset.notebook;
-   if(!scope)throw Error('Reopen historical practice to use the notebook.');
+   const page=document.getElementById('root')?.dataset;
+   const scope=page?.notebook;
+   if(!page||!scope)throw Error('Reopen historical practice to use the notebook.');
    const response=await fetch('/api/academy/notebook',{method:'POST',cache:'no-store',
     headers:{'Content-Type':'application/json','X-Practice-Notebook':scope},
-    body:JSON.stringify({action,...body})});
+    body:JSON.stringify({action,...body,revision:Number(page.notebookRevision)})});
    const data=await response.json();
-   if(!response.ok||!Array.isArray(data.observations))throw Error(data.error||'Notebook unavailable.');
+   if(!response.ok||!Array.isArray(data.observations)||!Number.isSafeInteger(data.revision))throw Error(data.error||'Notebook unavailable.');
+   // Keep the acknowledged revision across tab changes within this page.
+   page.notebookRevision=String(data.revision);
    setEntries(data.observations);
   }catch(e){
    setEntries([]);setError((e as Error).message||'Notebook unavailable. Try again.');

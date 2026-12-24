@@ -340,3 +340,32 @@ It does not read notebook entries. Saving is a personal journal action. The
 browser requires a verified later observation. The server validates entry
 shape without retrieving history or certifying performance. The notebook
 requires the historical practice feature to be enabled.
+
+## Notebook write consistency and rollback
+
+A signed-in page carries the current owner's notebook revision. Each save or
+removal requires the revision last seen on that page. A real change advances
+the revision, including removal of the last entry. Old Academy rows start at
+zero. On a conflict the server returns 409 and the browser never replays the
+write automatically. Reopen the notebook, review the latest copy, then decide
+whether to make a fresh edit. Academy writes also compare the entire saved
+row to the snapshot they read so concurrent changes cannot be overwritten.
+
+For disposable rehearsal, use Node 24, Python Playwright and Chromium with the
+three extracted code kits. Run from the repository root with CHROMIUM set to
+the local executable if needed.
+
+```sh
+python3 tests/notebook-roundtrip.py "$GUIDED_KIT" "$INITIAL_NOTEBOOK_KIT" "$FIXED_KIT"
+```
+
+The test pins each runtime manifest and checks every runtime file. It creates
+a fresh temporary SQLite file, uses loopback only and never accepts an input
+database. It runs 82a6a27, 26e51de, the revised build, 82a6a27 and the revised
+build in sequence. The older guided runtime preserves unknown Academy fields
+during ordinary journal and lesson edits. The notebook is unavailable there.
+Use 82a6a27 as the tested candidate fallback subject to independent deployment
+approval and compatibility checks. Avoid 26e51de as a fallback because it
+can write notes without advancing revisions. Stop the old writer before any
+switch. Keep the database and new writes in place. Verify a fresh backup and
+recovery path independently. Refresh open pages after switching versions.

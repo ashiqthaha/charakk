@@ -10,7 +10,7 @@ const missions:Mission[]=[
 export type Attempt={tries:number;right:boolean;first:boolean;lastChoice:number};
 export type Progress=Record<string,Attempt>;
 export type JournalEntry={id:string;day:number;kind:'plan'|'review';title:string;note:string};
-export type AcademyState={progress:Progress;journal:JournalEntry[];observations?:Observation[]};
+export type AcademyState={progress:Progress;journal:JournalEntry[];observations?:Observation[];notebookRevision?:number};
 export const blankAcademy=():AcademyState=>({progress:{},journal:[]});
 export const curriculum=()=>missions.map(({correct,why,...publicMission})=>publicMission);
 export function academyView(state:AcademyState){
@@ -49,9 +49,11 @@ export function notebookAction(state:AcademyState,input:Record<string,unknown>):
  const entries=state.observations??[];
  const {action,id,date,objective,impression,reflection}=input;
  if(action==='notebook-list')return state;
+ const notebookRevision=(state.notebookRevision??0)+1;
+ if(!Number.isSafeInteger(notebookRevision)||notebookRevision<1)throw Error('Invalid notebook revision.');
  if(typeof id!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))throw Error('Invalid observation ID.');
  const existing=entries.find(entry=>entry.id===id);
- if(action==='notebook-remove')return existing?{...state,observations:entries.filter(entry=>entry.id!==id)}:state;
+ if(action==='notebook-remove')return existing?{...state,notebookRevision,observations:entries.filter(entry=>entry.id!==id)}:state;
  if(action!=='notebook-save'||typeof date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(date)||
     !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||
     typeof objective!=='string'||!Object.hasOwn(choices,objective)||typeof impression!=='string'||
@@ -62,5 +64,5 @@ export function notebookAction(state:AcademyState,input:Record<string,unknown>):
   throw Error('This observation is already saved. Remove the saved copy before replacing it.');
  }
  if(entries.length>=100)throw Error('Notebook full. Remove an observation before saving another.');
- return {...state,observations:[{id,date,objective,impression,reflection:reflection.trim()},...entries]};
+ return {...state,notebookRevision,observations:[{id,date,objective,impression,reflection:reflection.trim()},...entries]};
 }
