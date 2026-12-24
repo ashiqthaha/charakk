@@ -8,7 +8,7 @@ export function Delta({now,base}:{now?:number;base?:number}){
  const d=now-base,pct=100*d/base;
  return <span className={d<0?'loss':d>0?'gain':'muted'}>{signed(d)} ({d>0?'+':''}{pct.toFixed(2)}%)</span>;
 }
-function Quantity({qty,setQty,busy,id}:{id:string;qty:string;setQty:(v:string)=>void;busy:boolean}){
+export function Quantity({qty,setQty,busy,id}:{id:string;qty:string;setQty:(v:string)=>void;busy:boolean}){
  const drag=useRef<{x:number;units:number}|null>(null);
  const units=Math.round((Number(qty)||0)*1000);
  const update=(n:number)=>setQty(String(Math.max(1,Math.min(10000000,n))/1000));

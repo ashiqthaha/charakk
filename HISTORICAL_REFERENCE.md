@@ -1,6 +1,31 @@
 # Historical pattern practice (candidate only)
 
-Historical practice uses a signed-in read-only chart with an optional private Academy notebook. It selects a U.S. symbol and an exact historical session, then reveals completed ten-minute intervals. The training chart cannot execute orders, update paper balances, or populate the Arena's price source. Keep existing Kalari/Arena and holdings intact. All test prices are fictional fixtures, not actual market data.
+Historical practice uses a signed-in read-only chart with an optional private Academy notebook. It selects a U.S. symbol and an exact historical session, then reveals completed ten-minute intervals. The optional paper exercise uses local arithmetic only. It cannot place account orders, update persistent balances or populate the Arena price source. Keep existing Kalari/Arena and holdings intact. All test prices are fictional fixtures, not actual market data.
+
+## Optional $50 historical exercise
+
+Open **Try $50 paper exercise** beneath the chart in a manual or blind replay.
+Pause on the latest revealed observed interval. Choose Buy or Sell, enter shares
+in thousandths, review the cash change and confirm. The exercise starts with
+$50 of hypothetical cash, zero shares and no connections to account orders.
+It uses the exact decimal close in the verified response, which may have more
+precision than the two-decimal chart labels. Buy costs round up to cents and
+sale proceeds round down. No fractional sale can return less than one cent.
+The 10,000-share holding limit, available cash and current holdings bound each
+exercise. No borrowing, fees, slippage, forced sale or unobserved fills.
+
+The total is cash plus the rounded-down value of held shares at that close.
+When held shares lack a current quote, the value is unavailable. A gap never
+uses the last observed price. Rewind hides the exercise state until you return
+to the latest revealed interval. Changing intervals, playing or hiding the
+exercise clears any pending confirmation. Hiding keeps the wallet in memory.
+Restart, changing sessions, leaving historical practice or reloading clears it.
+No exercise activity is sent to the server, journal, comparison or leaderboard.
+
+The historical display gate remains in force. Review source permission for
+this educational exercise before activation. All browser test bars are
+fictional. Run `tests/history-wallet-browser.py` with Python Playwright,
+Chromium and Node 24 from an isolated built runtime.
 
 ## Find a practice session
 
@@ -86,7 +111,7 @@ content-addressed tape files, import report, then manifest last. It cannot
 activate the chart. The source terms and attribution links appear on the
 historical page. The operator must independently approve public educational
 display and configure the previously documented manifest gate; do not expose
-unverified data or use reference values for real or paper execution.
+unverified data or route reference values into any broker or account order engine.
 
 Test: `npm test`, `npm run build` and `LD_LIBRARY_PATH=/tmp python3 tests/hf-import-browser.py`
 in a disposable local environment. The private browser uses fictional RAW CSV

@@ -180,10 +180,10 @@
 .plan form button{margin-right:6px}
 .levelHit,.practice .receipt{font-size:13px;color:#234d85;background:#edf4fe;padding:8px;margin:8px 0;border:0}
 .practice .bank{padding:0;margin:0}
-.order .stepper{display:grid;grid-template-columns:46px minmax(0,1fr) 46px;gap:6px;margin:4px 0}
-.order .stepper input{margin:0;text-align:center;font-weight:650;width:100%;min-width:0}
-.order .stepper button{font-size:23px;color:var(--accent)}
-.order .dial{width:100%;touch-action:none;user-select:none;cursor:ew-resize;color:var(--muted);font-size:12px;padding:0 0 12px;min-height:44px;background:repeating-linear-gradient(90deg,#8798ad 0 1px,transparent 1px 12px) center bottom/96% 10px no-repeat}
+:is(.order,.exerciseTicket) .stepper{display:grid;grid-template-columns:46px minmax(0,1fr) 46px;gap:6px;margin:4px 0}
+:is(.order,.exerciseTicket) .stepper input{margin:0;text-align:center;font-weight:650;width:100%;min-width:0}
+:is(.order,.exerciseTicket) .stepper button{font-size:23px;color:var(--accent)}
+:is(.order,.exerciseTicket) .dial{width:100%;touch-action:none;user-select:none;cursor:ew-resize;color:var(--muted);font-size:12px;padding:0 0 12px;min-height:44px;background:repeating-linear-gradient(90deg,#8798ad 0 1px,transparent 1px 12px) center bottom/96% 10px no-repeat}
 .projection{padding:6px 10px;background:var(--panel);border-radius:5px;margin-top:8px}
 .mobileOrder dialog{max-height:95dvh;overscroll-behavior:contain}
 body:has(.mobileOrder dialog[open]){overflow:hidden}
@@ -354,3 +354,11 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
 .practiceBook article h3{margin:0;font-size:1rem}
 .practiceBook time{font-size:.85rem;color:var(--muted)}
 .practiceBook article p{white-space:pre-wrap}
+.historyWallet{margin:.7rem 0;overflow-wrap:anywhere}
+.historyWallet dl{display:grid;grid-template-columns:1fr .8fr 1.2fr;gap:6px;margin:.6rem 0}
+.historyWallet dt{font-size:.8rem;color:var(--muted)}
+.historyWallet dd{margin:0;font-variant-numeric:tabular-nums;font-weight:650}
+.historyWallet ol{padding-left:1.5rem;max-height:9rem;overflow:auto}
+.historyWallet .sourceBar{display:flex;flex-wrap:wrap;gap:.5rem}
+.exerciseTicket{max-width:26rem}
+.exerciseTicket [aria-pressed=true]{outline:2px solid currentColor}

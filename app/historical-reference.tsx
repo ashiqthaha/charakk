@@ -1,3 +1,5 @@
+import HistoryWallet from './history-wallet';
+import {currentClose} from '../lib/history-wallet.mjs';
 import {PracticeNotebook,SaveObservation,usePracticeNotebook} from './practice-notebook';
 import {objectives,observationPhase} from '../lib/history-objectives.mjs';
 import {useEffect,useRef,useState} from 'react';
@@ -262,7 +264,7 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
    <span>Historical session: {historicalWindow(session.openMs,session.closeMs,zone)}</span>
   </div>
   <div className="sourceBar" role="group" aria-label="Replay controls">
-   <button onClick={restart} disabled={steps===0&&(!blind||!furthest.current)}>Restart</button>
+   <button onClick={restart} disabled={steps===0&&!furthest.current}>Restart</button>
    <button onClick={back} disabled={playing||steps===0||(!v&&!failed)}>Back</button>
    <button onClick={reveal} disabled={playing||steps===max||!v}>Reveal next 10 min</button>
    <button type="button" onClick={()=>{if(playing)setPlaying(false);else if(v&&!guess&&steps<max){pending.current=null;setPlaying(true);}}} disabled={!playing&&(!v||!!guess||steps===max)}>{playing?'Pause playback':'Play intervals'}</button>
@@ -274,9 +276,11 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
   </div>
   <p className="quiet">Playback reveals one completed interval at a time and pauses at the last interval. Pause to make a prediction.</p>
   <label><input type="checkbox" checked={showVolume} onChange={e=>setShowVolume(e.target.checked)}/> Show observed volume</label>
+  {pricePlot}
+  <HistoryWallet key={observationId} quote={currentClose(v,furthest.current,playing)}
+   reviewing={!v||steps<furthest.current} playing={playing} zone={zone}/>
   <section className="predictionDrill" aria-label="Prediction drill">
    {blind&&v&&<section aria-label="Guided observation">
-    {pricePlot}
     {volumePanel}
     {firstLook&&<p><strong>First impression</strong> · {firstLook}</p>}
     {steps<furthest.current?<p>Reviewing earlier intervals. Return to the latest interval to continue.</p>:
@@ -346,7 +350,6 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
    </details>}
   </section>
   {failed?<div role="alert"><p>Historical interval unavailable. Retry the same interval or go back to an already verified interval. Prior scores are preserved.</p><button type="button" onClick={()=>{setPlaying(false);setFeedback('');setRetry(n=>n+1);}}>Retry this interval</button></div>:!v?<p role="status">Loading selected interval…</p>:<>
-   {!blind&&pricePlot}
    <details className="predictionReview" open={levelPanelOpen} onToggle={event=>setLevelPanelOpen(event.currentTarget.open)}>
     <summary>Mark reference levels</summary>
     <p className="quiet">Optional visual practice: mark up to three prices from observed candles. Dashed lines are your own notes, not trading signals. Levels disappear when you rewind before their original interval.</p>
@@ -457,7 +460,7 @@ export default function HistoricalReference(){
 
  return <section className="instrument historyView historicalReference" aria-label="Historical practice">
  <div className="line"><h2>Historical pattern practice</h2><span className="sourceTag">NOT LIVE</span></div>
- <p>Practice reading earlier market movements one interval at a time. No trades, balances, orders or investment signals come from this reference chart.</p>
+ <p>Practice reading earlier market movements one interval at a time. The optional $50 paper exercise stays separate from all account balances and scores.</p>
  {r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
   <p><strong>{r.value.sourceLabel}</strong> · Fixed historical archive, not a live feed</p>
   <p>{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>
