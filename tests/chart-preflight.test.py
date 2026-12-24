@@ -1,4 +1,4 @@
-"""Optional CLI argument is the independently pinned default entry kit."""
+"""Optional CLI arguments are the two pinned chart-only kits, entry then fallback."""
 import hashlib
 import io
 import json
@@ -19,7 +19,10 @@ script = here.parent / 'ops/chart-preflight.py'
 pre = runpy.run_path(str(script))
 runtime = pre['runtime']
 put = base['put']
-real = Path(sys.argv.pop()) if len(sys.argv) == 2 and not sys.argv[1].startswith('-') else None
+real = len(sys.argv) == 3 and not sys.argv[1].startswith('-')
+if real:
+    entry_kit, rollback_kit = map(Path,sys.argv[1:])
+    del sys.argv[1:]
 
 
 def snapshot(root):
@@ -33,9 +36,11 @@ class Preflight(unittest.TestCase):
     def setUp(self):
         base['Archive'].setUp(self)
         self.tree = self.root / 'runtime'
+        self.fallback = self.root / 'rollback'
         if real:
-            self.kit = real
-            files = runtime['load_kit'](real)
+            self.kit, self.oldkit = entry_kit, rollback_kit
+            files = runtime['load_kit'](self.kit)
+            old = runtime['load_kit'](self.oldkit, rollback=True)
         else:
             # Only in the test process. Never inject test pins into the CLI.
             self.kit = self.root / 'kit'
@@ -51,8 +56,12 @@ class Preflight(unittest.TestCase):
                     entry = tarfile.TarInfo(k)
                     entry.size = len(v)
                     tar.addfile(entry,io.BytesIO(v))
+            self.oldkit = self.kit
+            old = files
             pins = patch.dict(runtime['load_kit'].__globals__, KIT=runtime['digest'](self.kit.read_bytes()),
-                              MANIFEST=runtime['digest'](manifest))
+                              MANIFEST=runtime['digest'](manifest),
+                              ROLLBACK_KIT=runtime['digest'](self.kit.read_bytes()),
+                              ROLLBACK_MANIFEST=runtime['digest'](manifest))
             pins.start()
             self.addCleanup(pins.stop)
         for k,v in files.items():
@@ -60,14 +69,20 @@ class Preflight(unittest.TestCase):
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(v)
         self.file = file
+        for k,v in old.items():
+            file = self.fallback / k
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(v)
         self.plan = self.root / 'plan'
         self.receipt = self.root / 'receipt'
         self.settings = dict(revision=runtime['REVISION'],runtimeManifestSha256=runtime['MANIFEST'],
             CHARAKK_HISTORICAL_CHART='on',CHARAKK_HISTORICAL_DISPLAY_APPROVED='yes',
             CHARAKK_HISTORICAL_SOURCE='hf-iex-raw',CHARAKK_HISTORICAL_DIR=str(self.dest),
             CHARAKK_HISTORICAL_MANIFEST_SHA256=self.pin)
-        self.record = dict(backupUtc=int(time.time()),databaseBytes=20000,quickCheck='ok',
-            schemaMatch=True,recoveryVerified=True,rollbackRevision='82a6a27295e912eb80f5f0282321ea796779bafd',
+        # Disposable stand-in for the operator input contract. Never export this receipt.
+        self.record = dict(evidenceScope='independent-host-recovery',backupUtc=int(time.time()),databaseBytes=20000,quickCheck='ok',
+            schemaMatch=True,recoveryVerified=True,rollbackRevision=runtime['ROLLBACK_REVISION'],
+            rollbackManifestSha256=runtime['ROLLBACK_MANIFEST'],
             backupSha256=hashlib.sha256(b'fixture').hexdigest())
         self.bind()
 
@@ -77,7 +92,7 @@ class Preflight(unittest.TestCase):
 
     def run_check(self, ok=False):
         before = snapshot(self.root)
-        args = [self.kit,self.tree,self.src,self.dest,self.pin,self.plan,self.receipt,self.proof]
+        args = [self.kit,self.tree,self.oldkit,self.fallback,self.src,self.dest,self.pin,self.plan,self.receipt,self.proof]
         if ok:
             pre['check'](*args)
         else:
@@ -111,9 +126,10 @@ class Preflight(unittest.TestCase):
         self.run_check()
 
     def test_evidence(self):
-        for k,v in [('quickCheck','bad'),('schemaMatch',False),('recoveryVerified',False),
+        for k,v in [('evidenceScope','synthetic'),('quickCheck','bad'),('schemaMatch',False),('recoveryVerified',False),
                     ('backupUtc',int(time.time())-3601),('backupUtc',int(time.time())+300),
-                    ('backupSha256',''),('rollbackRevision','wrong'),('databaseBytes',10**16)]:
+                    ('backupSha256',''),('rollbackRevision','82a6a27295e912eb80f5f0282321ea796779bafd'),
+                    ('rollbackManifestSha256',runtime['MANIFEST']),('databaseBytes',10**16)]:
             with patch.dict(self.record,{k:v}):
                 self.bind()
                 self.run_check()
@@ -124,6 +140,22 @@ class Preflight(unittest.TestCase):
         self.proof = '0'*64
         self.run_check()
         self.receipt.unlink()
+        self.run_check()
+
+    def test_rollback_assets(self):
+        if real:
+            with patch.object(self,'oldkit',self.kit):
+                self.run_check()
+            with patch.object(self,'fallback',self.tree):
+                self.run_check()
+        asset = self.fallback / 'vm/dist/exercise-client.js'
+        asset.write_bytes(b'wallet')
+        self.run_check()
+        asset.unlink()
+        server = self.fallback / 'vm/server.mjs'
+        server.write_bytes(b'changed')
+        self.run_check()
+        server.unlink()
         self.run_check()
 
     def test_extra_asset_and_drift(self):

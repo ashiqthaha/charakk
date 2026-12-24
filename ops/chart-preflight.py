@@ -11,8 +11,8 @@ runtime = runpy.run_path(str(HERE / 'chart-runtime.py'))
 archive = runpy.run_path(str(HERE / 'stage-hf-directory.py'))
 digest = runtime['digest']
 pin = archive['PIN'].fullmatch
-RECEIPT_KEYS = {'planSha256', 'backupSha256', 'databaseBytes', 'backupUtc',
-                'quickCheck', 'schemaMatch', 'recoveryVerified', 'rollbackRevision'}
+RECEIPT_KEYS = {'evidenceScope', 'planSha256', 'backupSha256', 'databaseBytes', 'backupUtc',
+                'quickCheck', 'schemaMatch', 'recoveryVerified', 'rollbackRevision', 'rollbackManifestSha256'}
 
 
 def require(condition):
@@ -30,13 +30,15 @@ def document(path):
 
 
 def evidence(plan, receipt, now):
-    require(set(receipt) == RECEIPT_KEYS and receipt['planSha256'] == plan
+    require(set(receipt) == RECEIPT_KEYS and receipt['evidenceScope'] == 'independent-host-recovery'
+            and receipt['planSha256'] == plan
             and pin(receipt['backupSha256']) and type(receipt['databaseBytes']) is int
             and receipt['databaseBytes'] > 0 and type(receipt['backupUtc']) is int
             and 0 <= now - receipt['backupUtc'] <= 3600
             and receipt['quickCheck'] == 'ok' and receipt['schemaMatch'] is True
             and receipt['recoveryVerified'] is True
-            and receipt['rollbackRevision'] == '82a6a27295e912eb80f5f0282321ea796779bafd')
+            and receipt['rollbackRevision'] == runtime['ROLLBACK_REVISION']
+            and receipt['rollbackManifestSha256'] == runtime['ROLLBACK_MANIFEST'])
 
 
 def capacity(fs, files, db_bytes):
@@ -60,10 +62,10 @@ def destination(path, source, manifest, files, db_bytes):
     return identity[:2]
 
 
-def check(kit, tree, source, target, manifest, plan, receipt, receipt_pin):
+def check(kit, tree, fallback_kit, fallback, source, target, manifest, plan, receipt, receipt_pin):
     require(all(p.is_absolute() and '..' not in p.parts
-                for p in (kit, tree, source, target, plan, receipt)))
-    require(tree not in target.parents and source not in target.parents)
+                for p in (kit, tree, fallback_kit, fallback, source, target, plan, receipt)))
+    require(tree != fallback and fallback not in target.parents and tree not in target.parents and source not in target.parents)
     require(pin(manifest) and pin(receipt_pin))
     global phase
     phase = 'display plan'
@@ -79,9 +81,14 @@ def check(kit, tree, source, target, manifest, plan, receipt, receipt_pin):
     require(proof == receipt_pin)
     evidence(fingerprint, record, int(time.time()))
     phase = 'chart runtime'
-    expected = runtime['load_kit'](kit)
-    require('vm/dist/exercise-client.js' not in expected)
-    runtime['verify'](tree, expected)
+    def verify_pair():
+        expected = runtime['load_kit'](kit)
+        previous = runtime['load_kit'](fallback_kit, rollback=True)
+        require(previous.keys() == expected.keys())
+        runtime['verify'](tree, expected)
+        runtime['verify'](fallback, previous)
+
+    verify_pair()
     phase = 'archive inventory'
     initial = archive['inventory'](source)
     phase = 'private destination and capacity'
@@ -90,8 +97,7 @@ def check(kit, tree, source, target, manifest, plan, receipt, receipt_pin):
     archive['process'](source, manifest)  # No destination argument. Verify only.
     phase = 'final consistency, capacity and freshness'
     require(archive['inventory'](source) == initial)
-    runtime['verify'](tree, expected)
-    require(runtime['load_kit'](kit) == expected)
+    verify_pair()
     require(document(plan)[1] == fingerprint and document(receipt)[1] == proof)
     require(destination(target, source, manifest, initial[1], record['databaseBytes']) == dest)
     evidence(fingerprint, record, int(time.time()))
@@ -100,9 +106,9 @@ def check(kit, tree, source, target, manifest, plan, receipt, receipt_pin):
 if __name__ == '__main__':
     phase = 'arguments'
     try:
-        kit, tree, source, target, manifest, plan, receipt, proof = sys.argv[1:]
-        check(Path(kit), Path(tree), Path(source), Path(target), manifest,
+        kit, tree, fallback_kit, fallback, source, target, manifest, plan, receipt, proof = sys.argv[1:]
+        check(Path(kit), Path(tree), Path(fallback_kit), Path(fallback), Path(source), Path(target), manifest,
               Path(plan), Path(receipt), proof)
     except Exception:
         sys.exit('REFUSED chart copy preflight at ' + phase + '.')
-    print('PASS chart copy preflight only. No activation or launch approval.')
+    print('PASS chart copy preflight only. No independent recovery check or launch approval.')

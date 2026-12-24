@@ -14,6 +14,11 @@ KIT = 'c3e9fc87625771cb8ddccc68e6b70177a05e95f22598424d08054555024cf1cc'
 MANIFEST = 'af39a6e853927a1fd5006914f2d7f07ddce070fbff70e090921a6d524315908f'
 
 
+ROLLBACK_REVISION = 'de28714a726b43caa7eac071fc37b5c9e7a73cd5'
+ROLLBACK_KIT = '64b48078649d8f2fb6246423721e931f9fa1a59ae15ff1a5da4fda16fb8b8c70'
+ROLLBACK_MANIFEST = '7f779ee4dc161797a42776aa98a70c1238d350890bf11e3ab071b131e8a9c6bc'
+
+
 def require(ok, message):
     if not ok:
         raise ValueError(message)
@@ -45,15 +50,15 @@ def directories(files):
     return {str(Path(name).parent) for name in files} - {'.'}
 
 
-def load_kit(path):
+def load_kit(path, *, rollback=False):
     # Authenticate the entire snapshot before parsing any archive member.
     data = read_file(checked_path(path), 606348)
-    require(digest(data) == KIT, 'kit SHA-256 mismatch')
+    require(digest(data) == (ROLLBACK_KIT if rollback else KIT), 'kit SHA-256 mismatch')
     with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as archive:
-        return runtime_members(archive)
+        return runtime_members(archive, ROLLBACK_MANIFEST if rollback else MANIFEST)
 
 
-def runtime_members(archive):
+def runtime_members(archive, manifest_pin):
     entries = {}
     for entry in archive:
         require(entry.name not in entries, 'duplicate archive member')
@@ -62,9 +67,9 @@ def runtime_members(archive):
     name = './runtime-manifest.json'
     require(name in entries and entries[name].isreg(), 'missing manifest')
     raw = archive.extractfile(entries[name]).read()
-    require(digest(raw) == MANIFEST, 'manifest SHA-256 mismatch')
+    require(digest(raw) == manifest_pin, 'manifest SHA-256 mismatch')
     expected = json.loads(raw)
-    require(len(expected) == 18, 'expected 18 files')
+    require(len(expected) == 18 and 'vm/dist/exercise-client.js' not in expected, 'expected 18 files')
     root = './runtime/'
     names = {n[len(root):] for n in entries if n.startswith(root)}
     require(names == set(expected) | directories(expected), 'runtime inventory mismatch')
