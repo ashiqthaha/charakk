@@ -450,13 +450,21 @@ function Attribution({source}:{source:Source}){
   <p>IEX only · Single exchange · Split-adjusted historical data. {more}</p>
  </div>;
 }
-export default function HistoricalReference({exercise=false}:{exercise?:boolean}){
+export default function HistoricalReference({exercise=false,guided=false}:{exercise?:boolean;guided?:boolean}){
  const [symbol,select]=useState(''),[search,setSearch]=useState(''),[zone,setZone]=useState<ClockZone>('ET'),[retry,setRetry]=useState(0);
+ const [drawing,setDrawing]=useState(guided);
  const [blind,setBlind]=useState<{symbol:string;run:number}|null>(null);
  const [runs,setRuns]=useState<PracticeRun[]>([]),nextRun=useRef(0),boardRef=useRef<HTMLDetailsElement>(null);
  const book=usePracticeNotebook();
  const r=useRequest<Catalog>('',retry);
  const board:RunBoard={exercise:exercise&&r?.exercise===true,book,allocate:()=>++nextRun.current,save:snapshot=>setRuns(prior=>savePracticeSnapshot(prior,snapshot)),ids:runs.map(r=>r.id),full:runs.length>=MAX_PRACTICE_RUNS,open:()=>{const node=boardRef.current;if(node){node.open=true;node.scrollIntoView({block:"start"});node.querySelector("summary")?.focus();}}};
+ // Direct entry must not mount Dates first or disclose a default symbol.
+ useEffect(()=>{
+  if(!drawing||!r?.value)return;
+  const chosen=randomHistoricalInstrument(r.value.symbols,null);
+  if(chosen)setBlind({symbol:chosen,run:1});
+  setDrawing(false);
+ },[drawing,r]);
  const selected=r?.value?.symbols.find(s=>s.symbol===symbol)?.symbol??r?.value?.symbols[0]?.symbol;
  const filtered=searchHistoricalSymbols(r?.value?.symbols??[],search,selected);
  function startBlind(){
@@ -468,7 +476,7 @@ export default function HistoricalReference({exercise=false}:{exercise?:boolean}
  return <section className="instrument historyView historicalReference" aria-label="Historical practice">
  <div className="line"><h2>Historical pattern practice</h2><span className="sourceTag">NOT LIVE</span></div>
  <p>Practice reading earlier market movements one interval at a time. Educational use only. No real money, investment advice or trading signals.</p>
- {r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
+ {r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value||drawing?<p role="status">Loading historical catalog…</p>:<>
   <p><strong>{r.value.sourceLabel}</strong> · Fixed historical archive, not a live feed</p>
   <Attribution source={r.value}/>
   <p>{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>
@@ -477,7 +485,7 @@ export default function HistoricalReference({exercise=false}:{exercise?:boolean}
    <button type="button" aria-pressed={!blind} onClick={()=>setBlind(null)}>Choose instrument</button>
    <button type="button" aria-pressed={!!blind} onClick={startBlind} disabled={!r.value.symbols.length}>{blind?'New blind drill':'Start blind drill'}</button>
   </div>
-  <p className="quiet">Start a random session with the instrument and date hidden. Choose a focus before revealing candles. Predictions are optional. A new drill clears your score and unsaved reflection.</p>
+  <p className="quiet">{blind?'Choose a focus, reveal two observed intervals and record your first impression. Revisit it after another observation.':'Start a random session with the instrument and date hidden, or select a session below.'} Predictions are optional. A new drill clears your score and unsaved reflection.</p>
   {blind?<BlindDates key={blind.run} symbol={blind.symbol} zone={zone} setZone={setZone} board={board}/>:<>
   <label htmlFor="historical-search">Find instrument</label><input id="historical-search" type="search" value={search} maxLength={32} placeholder="Search symbol, e.g. AAPL" onChange={e=>setSearch(e.target.value)}/>
   <p role="status">{filtered.count} matching instruments{search?' · Select an instrument to switch.':''}</p>

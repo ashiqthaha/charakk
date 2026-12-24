@@ -362,3 +362,17 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
 .historyWallet .sourceBar{display:flex;flex-wrap:wrap;gap:.5rem}
 .exerciseTicket{max-width:26rem}
 .exerciseTicket [aria-pressed=true]{outline:2px solid currentColor}
+.historicalEntry{display:grid;grid-template-columns:auto auto;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+.historicalEntry>div{grid-column:1/-1}
+.historicalEntry h2{font-size:16px;letter-spacing:-.2px;margin:0}
+.historicalEntry h2 span{color:#80500f;font-size:11px;letter-spacing:.5px;margin-left:5px}
+.historicalEntry p{font-size:13px;line-height:1.4;margin:3px 0;color:var(--muted)}
+.historicalEntry .practiceBook{display:contents}
+.historicalEntry .practiceBook>:not(button){grid-column:1/-1}
+.historicalEntry button{min-height:44px;padding-inline:8px}
+.historicalEntry button.primary{background:#245b96;color:white}
+@media(min-width:850px){
+ .historicalEntry{grid-template-columns:1fr auto auto;gap:12px}
+ .historicalEntry>div{grid-column:1}
+ .historicalEntry button{padding-inline:16px}
+}

@@ -2,6 +2,8 @@
 
 Historical practice uses a signed-in read-only chart with an optional private Academy notebook. It selects a U.S. symbol and an exact historical session, then reveals completed ten-minute intervals. The optional paper exercise uses local arithmetic only. It cannot place account orders, update persistent balances or populate the Arena price source. Keep existing Kalari/Arena and holdings intact. All test prices are fictional fixtures, not actual market data.
 
+With display approval enabled, the signed-in Kalari and simulator desks offer Start guided drill and Practice notebook. Opening the desk reads no session prices. A guided start draws one hidden session at step zero without loading the default instrument first. Opening the notebook reads saved observations in place. Neither shortcut changes the remembered desk, writes a practice result or enables the optional exercise.
+
 ## Independent exercise permission
 
 The normal 18-file chart runtime excludes the exercise implementation.

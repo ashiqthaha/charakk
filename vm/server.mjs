@@ -91,6 +91,9 @@ if(config.CHARAKK_HISTORY_OWNER!==undefined){
 }
 const history=ownerOnly||historyOwner?privateHistory():null;
 const historicalChart=historyChart(config);
+// Use the pinned catalog label only. No tape is opened on desk landing.
+const historicalLabel=historicalChart?.symbols().sourceLabel.replaceAll('&','&amp;')
+ .replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 // Display rights alone never enable the hypothetical exercise.
 const exerciseClient=historicalChart&&config.CHARAKK_HISTORICAL_EXERCISE_APPROVED==='yes'
  ?readFileSync(new URL('./dist/exercise-client.js',import.meta.url)):null;
@@ -144,7 +147,7 @@ function notebookAttributes(session){
  const row=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(session.owner);
  const revision=row?JSON.parse(row.saved).notebookRevision??0:0;
  if(!Number.isSafeInteger(revision)||revision<0)throw Error('Invalid notebook revision.');
- return (exerciseClient?' data-historical-exercise="1"':'')+' data-historical-chart="1" data-notebook="'+notebookScope(session)+'" data-notebook-revision="'+revision+'"';
+ return (exerciseClient?' data-historical-exercise="1"':'')+' data-historical-chart="1" data-historical-label="'+historicalLabel+'" data-notebook="'+notebookScope(session)+'" data-notebook-revision="'+revision+'"';
 }
 function getSession(req){
  const token=(req.headers.cookie??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
