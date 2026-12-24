@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,validHistoricalResponse} from '../lib/history-practice.mjs';
+import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,confidenceRecap,confidenceLabel,validHistoricalResponse} from '../lib/history-practice.mjs';
 import {searchHistoricalSymbols,randomHistoricalSession,randomHistoricalInstrument,validBlindSessionList} from '../lib/history-selection.mjs';
 import {historicalClock,historicalWindow} from '../lib/history-clock.mjs';
 import {revealedVolume,displayHistoricalVolume} from '../lib/history-volume.mjs';
@@ -7,7 +7,8 @@ import {addHistoricalLevel,visibleHistoricalLevels,historicalLevel} from '../lib
 import {historicalAnatomy} from '../lib/history-anatomy.mjs';
 import {historicalSpan} from '../lib/history-span.mjs';
 type Direction='up'|'down'|'flat';
-type Score={step:number;guess:Direction;actual?:Direction;outcome:'correct'|'incorrect'|'unscored'};
+type Confidence='low'|'medium'|'high';
+type Score={step:number;guess:Direction;confidence?:Confidence;actual?:Direction;outcome:'correct'|'incorrect'|'unscored'};
 type Source={sourceId:string;sourceLabel:string;attribution:string;kind:string};
 type Session={sha256:string;symbol:string;exchange:string;openMs:number;closeMs:number};
 type Catalog=Source&{symbols:{symbol:string;count:number}[];coverageStartMs:number;coverageEndMs:number};
@@ -136,10 +137,11 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
  const [steps,setSteps]=useState(0),[retry,setRetry]=useState(0);
  const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
  const [guess,setGuess]=useState<Direction|null>(null),[scores,setScores]=useState<Score[]>([]);
+ const [confidence,setConfidence]=useState<Confidence|undefined>(undefined);
  const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(0),verified=useRef(0);
  const [mistakesOnly,setMistakesOnly]=useState(false);
  const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
- function restart(){setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setScores([]);setReflection('');setFeedback('');setSteps(0);}
+ function restart(){setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
  const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps,retry);
  // Only the selected exact session and requested completed intervals may render.
@@ -157,7 +159,7 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
  const graded=scores.filter(s=>s.outcome!=='unscored'),correct=graded.filter(s=>s.outcome==='correct').length;
  useEffect(()=>{
   if(!result)return;
-  if(failed){setPlaying(false);pending.current=null;setGuess(null);setFeedback('Interval could not be verified; no prediction scored.');return;}
+  if(failed){setPlaying(false);pending.current=null;setGuess(null);setConfidence(undefined);setFeedback('Interval could not be verified; no prediction scored.');return;}
   if(!v||v.identity.sha256!==session.sha256||v.steps!==steps)return;
   furthest.current=Math.max(furthest.current,steps);verified.current=Math.max(verified.current,steps);
   const attempt=pending.current;
@@ -184,17 +186,18 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
  },[playing,intervalMs,steps,max,failed,v,session.sha256]);
  function reveal(){
   if(!v||steps===max||v.steps!==steps)return;
-  pending.current=eligible&&guess?forecastNext(v,guess):null;
+  pending.current=eligible&&guess?forecastNext(v,guess,confidence):null;
   // The greatest revealed step advances only on a verified response. A failed read is not a revealed interval.
-  setGuess(null);setFeedback('');setSteps(steps+1);
+  setGuess(null);setConfidence(undefined);setFeedback('');setSteps(steps+1);
  }
- function back(){setPlaying(false);pending.current=null;setGuess(null);setFeedback('');setSteps(s=>Math.max(0,s-1));}
+ function back(){setPlaying(false);pending.current=null;setGuess(null);setConfidence(undefined);setFeedback('');setSteps(s=>Math.max(0,s-1));}
  function review(step:number){
   if(playing||!v||pending.current||!Number.isSafeInteger(step)||step<1||step>verified.current)return;
-  setGuess(null);setFeedback('');setSteps(step);
+  setGuess(null);setConfidence(undefined);setFeedback('');setSteps(step);
  }
  const reviewed=reviewPredictions(scores,verified.current,mistakesOnly) as Score[];
  const recap=predictionRecap(scores,verified.current);
+ const confidenceSummary=confidenceRecap(scores,verified.current);
  function downloadRecap(){
   if(concealed)return;
   const text=predictionRecapText({symbol:session.symbol,date:date(session.openMs),source:source.sourceLabel+(source.sourceId==='hf-iex-raw'?' | Data provided for free by IEX. Terms: https://www.iex.io/legal/hist-data-terms; HF Data Library: https://hfdatalibrary.com/pages/terms':''),scores,verifiedStep:verified.current,note:reflection});
@@ -233,7 +236,15 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
    <h3>Predict the next close</h3>
    <p className="quiet">Optional pattern practice: compare the next observed close to the last one at the displayed cent precision. No money or trade is involved.</p>
    <div className="sourceBar" role="group" aria-label="Next interval prediction">
-    {(['up','down','flat'] as const).map(direction=><button key={direction} aria-pressed={guess===direction} disabled={!eligible} onClick={()=>setGuess(guess===direction?null:direction)}>{directionLabel(direction)}</button>)}
+    {(['up','down','flat'] as const).map(direction=><button key={direction} aria-pressed={guess===direction} disabled={!eligible} onClick={()=>{setGuess(guess===direction?null:direction);setConfidence(undefined);}}>{directionLabel(direction)}</button>)}
+   </div>
+   <div className="sourceBar">
+    <label htmlFor="history-confidence">Confidence before reveal (optional)</label>
+    <select id="history-confidence" value={confidence??''} disabled={!eligible||!guess} onChange={e=>{
+      const value=e.target.value;setConfidence(value==='low'||value==='medium'||value==='high'?value:undefined);
+    }}>
+     <option value="">Not set</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+    </select>
    </div>
    {eligible?<p className="quiet">{guess?'Your prediction: '+directionLabel(guess)+'. Reveal the next interval to check.':'Choose a direction or just reveal.'}</p>:
     <p className="quiet">{playing?'Playback running; pause to make a prediction.':steps<furthest.current?'Already revealed. Return to the latest interval to make a new prediction.':steps===max?'Session complete. Restart for another practice run.':'Reveal an observed interval first. Gaps cannot be used as prediction prices.'}</p>}
@@ -245,6 +256,13 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
     <div className="tableWrap"><table aria-label="Prediction recap"><thead><tr><th>Guessed</th><th>Correct</th><th>Incorrect</th><th>Unscored</th></tr></thead><tbody>
      {recap.breakdown.map(row=><tr key={row.guess}><th scope="row">{directionLabel(row.guess as Direction)}</th><td>{row.correct}</td><td>{row.incorrect}</td><td>{row.unscored}</td></tr>)}
     </tbody></table></div>
+    {confidenceSummary.tagged>0&&<>
+     <h4>Confidence recap</h4>
+     <p className="quiet">Compare how certain you felt before revealing against the actual outcomes. Counts from this run only; gaps stay unscored.</p>
+     <div className="tableWrap"><table aria-label="Confidence recap"><thead><tr><th>Confidence</th><th>Correct</th><th>Incorrect</th><th>Unscored</th></tr></thead><tbody>
+      {confidenceSummary.breakdown.map(row=><tr key={row.label}><th scope="row">{row.label}</th><td>{row.correct}</td><td>{row.incorrect}</td><td>{row.unscored}</td></tr>)}
+     </tbody></table></div>
+    </>}
     <label htmlFor="practice-reflection">What did you notice? (optional)</label>
     <textarea id="practice-reflection" maxLength={1000} rows={3} value={reflection} onChange={event=>setReflection(event.target.value)} placeholder="What pattern did you expect, and what surprised you?"/>
     <p className="quiet">This reflection stays in this run until you download it. Do not include personal or brokerage details. The download contains only counts and your note, not market prices.</p>
@@ -255,10 +273,10 @@ function Replay({session,source,zone,setZone,blind=false}:{session:Session;sourc
     <summary>Review predictions ({scores.length})</summary>
     <p className="quiet">Revisit a completed interval from this run. Reviewing will not add another score or reveal future data.</p>
     <label><input type="checkbox" checked={mistakesOnly} onChange={e=>setMistakesOnly(e.target.checked)}/> Mistakes only</label>
-    <div className="tableWrap"><table aria-label="Prediction review"><thead><tr><th>Interval</th><th>Guess</th><th>Observed</th><th>Outcome</th></tr></thead><tbody>
+    <div className="tableWrap"><table aria-label="Prediction review"><thead><tr><th>Interval</th><th>Guess</th><th>Confidence</th><th>Observed</th><th>Outcome</th></tr></thead><tbody>
      {reviewed.map(score=><tr key={score.step}>
       <th scope="row"><button type="button" aria-label={'Review interval '+score.step} disabled={playing||!v||steps===score.step||!!guess} onClick={()=>review(score.step)}>{score.step} · {historicalClock(Math.min(session.closeMs,session.openMs+score.step*600000),zone)}</button></th>
-      <td>{directionLabel(score.guess)}</td><td>{score.actual?directionLabel(score.actual):'—'}</td><td>{score.outcome==='correct'?'Correct':score.outcome==='incorrect'?'Incorrect':'Unscored'}</td>
+      <td>{directionLabel(score.guess)}</td><td>{confidenceLabel(score.confidence)}</td><td>{score.actual?directionLabel(score.actual):'—'}</td><td>{score.outcome==='correct'?'Correct':score.outcome==='incorrect'?'Incorrect':'Unscored'}</td>
      </tr>)}
     </tbody></table></div>
     {!reviewed.length&&<p>No incorrect predictions in this practice run.</p>}

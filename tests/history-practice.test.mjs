@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,validHistoricalResponse} from '../lib/history-practice.mjs';
+import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,confidenceRecap,validHistoricalResponse} from '../lib/history-practice.mjs';
 const window=(start,close,coverage='traded')=>({startMs:start,endMs:start+600000,coverage,candle:coverage==='traded'?{close}:null});
 const view=(windows,sha='fixture')=>({kind:'historical-chart-only',identity:{sha256:sha},windows,steps:windows.length,maxSteps:5});
 test('grades only the next adjacent observed close, not its opening price or future windows',()=>{
@@ -84,4 +84,36 @@ test('replay display accepts only the requested pinned session and completed pre
   {...v,identity:{...session,symbol:'MSFT'}},{...v,windows:[{...bar,endMs:900000}]},
   {...v,windows:[{...bar,coverage:'unknown'}]},{...v,windows:[{...bar,candle:{...bar.candle,volume:-1}}]}])
   assert.equal(validHistoricalResponse(bad,session,1,2),false);
+});
+
+test('confidence is optional, captured before reveal and retained only on admitted first attempt',()=>{
+ const before=view([window(0,100)]),after=view([window(0,100),window(600000,101)]);
+ const low=forecastNext(before,'up','low'),high=forecastNext(before,'down','high');
+ assert.equal(Object.isFrozen(low),true);
+ assert.deepEqual(gradeForecast(low,after),{step:2,guess:'up',confidence:'low',actual:'up',outcome:'correct'});
+ assert.deepEqual(gradeForecast(high,after),{step:2,guess:'down',confidence:'high',actual:'up',outcome:'incorrect'});
+ assert.deepEqual(gradeForecast(high,view([window(0,100),window(600000,0,'unknown')])),{step:2,guess:'down',confidence:'high',outcome:'unscored'});
+ assert.equal(forecastNext(before,'up','certain'),null);
+ assert.equal(gradeForecast({...low,confidence:'certain'},after),null);
+});
+test('confidence recap excludes invalid, duplicate and unrevealed attempts and separates gaps',()=>{
+ const rows=[
+  {step:2,guess:'up',confidence:'low',actual:'up',outcome:'correct'},
+  {step:3,guess:'down',confidence:'high',actual:'up',outcome:'incorrect'},
+  {step:4,guess:'flat',confidence:'medium',outcome:'unscored'},
+  {step:5,guess:'up',actual:'up',outcome:'correct'},
+  {step:6,guess:'up',confidence:'invalid',actual:'up',outcome:'correct'},
+  {step:7,guess:'up',confidence:'high',actual:'up',outcome:'correct'},
+ ];
+ assert.deepEqual(confidenceRecap([...rows,rows[0]],6),{tagged:3,breakdown:[
+  {label:'Low',correct:1,incorrect:0,unscored:0},
+  {label:'Medium',correct:0,incorrect:0,unscored:1},
+  {label:'High',correct:0,incorrect:1,unscored:0},
+  {label:'Not set',correct:1,incorrect:0,unscored:0},
+ ]});
+ const txt=predictionRecapText({symbol:'TEST',date:'2026-12-11',source:'Fixture',scores:rows,verifiedStep:6});
+ assert.match(txt,/Confidence before reveal/);assert.match(txt,/High: 0 correct, 1 incorrect, 0 unscored/);
+ assert.doesNotMatch(txt,/priorClose|invalid|sha256/);
+ const legacy=predictionRecapText({symbol:'TEST',date:'2026-12-11',source:'Fixture',scores:[rows[3]],verifiedStep:6});
+ assert.doesNotMatch(legacy,/Confidence before reveal/);
 });
