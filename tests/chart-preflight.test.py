@@ -129,6 +129,7 @@ class Preflight(unittest.TestCase):
         for k,v in [('evidenceScope','synthetic'),('quickCheck','bad'),('schemaMatch',False),('recoveryVerified',False),
                     ('backupUtc',int(time.time())-3601),('backupUtc',int(time.time())+300),
                     ('backupSha256',''),('rollbackRevision','82a6a27295e912eb80f5f0282321ea796779bafd'),
+                    ('rollbackRevision','de28714a726b43caa7eac071fc37b5c9e7a73cd5'),
                     ('rollbackManifestSha256',runtime['MANIFEST']),('databaseBytes',10**16)]:
             with patch.dict(self.record,{k:v}):
                 self.bind()
