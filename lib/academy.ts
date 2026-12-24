@@ -10,7 +10,8 @@ const missions:Mission[]=[
 export type Attempt={tries:number;right:boolean;first:boolean;lastChoice:number};
 export type Progress=Record<string,Attempt>;
 export type JournalEntry={id:string;day:number;kind:'plan'|'review';title:string;note:string};
-export type AcademyState={progress:Progress;journal:JournalEntry[];observations?:Observation[];notebookRevision?:number};
+export type KeptSession={sha256:string;manifest:string;sourceId:string;symbol:string;exchange:string;openMs:number;closeMs:number};
+export type AcademyState={keptSessions?:KeptSession[];progress:Progress;journal:JournalEntry[];observations?:Observation[];notebookRevision?:number};
 export const blankAcademy=():AcademyState=>({progress:{},journal:[]});
 export const curriculum=()=>missions.map(({correct,why,...publicMission})=>publicMission);
 export function academyView(state:AcademyState){
@@ -65,4 +66,18 @@ export function notebookAction(state:AcademyState,input:Record<string,unknown>):
  }
  if(entries.length>=100)throw Error('Notebook full. Remove an observation before saving another.');
  return {...state,notebookRevision,observations:[{id,date,objective,impression,reflection:reflection.trim()},...entries]};
+}
+
+// Only pass a server-verified reference here. The notebook API supplies no prices.
+export function changeKeptSession(state:AcademyState,sha256:string,manifest:string,verified?:KeptSession):AcademyState{
+ const list=state.keptSessions??[];
+ const remaining=list.filter(item=>item.sha256!==sha256||item.manifest!==manifest);
+ if(verified){
+  if(verified.sha256!==sha256||verified.manifest!==manifest)throw Error('Session mismatch.');
+  if(remaining.length!==list.length)return state;
+  if(list.length>=50)throw Error('Remove a kept session before adding another.');
+ }else if(remaining.length===list.length)return state;
+ const notebookRevision=(state.notebookRevision??0)+1;
+ if(!Number.isSafeInteger(notebookRevision))throw Error('Invalid notebook revision.');
+ return {...state,notebookRevision,keptSessions:verified?[verified,...list]:remaining};
 }

@@ -54,3 +54,11 @@ test('refuses duplicate identities and misleading symbol reuse',t=>{
  const conflict=setup(t,{sessions:[manifest.sessions[0],{...manifest.sessions[1],symbol:'TEST'}]});
  assert.throws(()=>historyChart(conflict.cfg,()=>now));
 });
+test('repeat practice checks the approved manifest even if the original tape still exists',t=>{
+ const {cfg,dir,sessions,manifest}=setup(t);
+ const chart=historyChart(cfg,()=>now);
+ chart.verifyManifest();
+ writeFileSync(join(dir,'manifest.json'),JSON.stringify({...manifest,sourceLabel:'Replacement'}));
+ assert.throws(()=>chart.verifyManifest());
+ assert.deepEqual(chart.view(sessions[0].sha256,0).windows,[]);
+});

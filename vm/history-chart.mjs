@@ -23,8 +23,14 @@ export function historyChart(config,clock=Date.now) {
     !id(config.CHARAKK_HISTORICAL_SOURCE)||!config.CHARAKK_HISTORICAL_DIR)fail();
  const dir=resolve(config.CHARAKK_HISTORICAL_DIR);
  if(!lstatSync(dir).isDirectory()||realpathSync(dir)!==dir)fail();
- const bytes=regular(join(dir,'manifest.json'),12_000_000);
- if(hash(bytes)!==config.CHARAKK_HISTORICAL_MANIFEST_SHA256)fail();
+ const manifestPin=config.CHARAKK_HISTORICAL_MANIFEST_SHA256;
+ function checkedManifest(){
+  if(realpathSync(dir)!==dir)fail();
+  const data=regular(join(dir,'manifest.json'),12_000_000);
+  if(hash(data)!==manifestPin)fail();
+  return data;
+ }
+ const bytes=checkedManifest();
  const m=JSON.parse(bytes.toString('utf8'));
  if(m.version!==1||m.sourceId!==config.CHARAKK_HISTORICAL_SOURCE||
     typeof m.sourceLabel!=='string'||m.sourceLabel.length<1||m.sourceLabel.length>100||
@@ -54,6 +60,8 @@ export function historyChart(config,clock=Date.now) {
  const attribution=Object.freeze({sourceId:m.sourceId,sourceLabel:m.sourceLabel,attribution:m.attribution,
   kind:'historical-chart-only',minDelayMs:m.minDelayMs});
  return Object.freeze({
+  // The admitted catalog remains immutable. Check bytes without rebuilding its indexes.
+  verifyManifest(){checkedManifest();},
   symbols(){return {...attribution,coverageStartMs,coverageEndMs,symbols:[...bySymbol.keys()].sort().map(symbol=>({symbol,count:bySymbol.get(symbol).length}))};},
   sessions(symbol){if(!bySymbol.has(symbol))fail();return {...attribution,sessions:bySymbol.get(symbol)};},
   view(sha,steps){

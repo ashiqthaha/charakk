@@ -5,6 +5,7 @@ import Kalari from './kalari';
 import Imported from './imported';
 import HistoryChart from './history';
 import {PracticeNotebook,usePracticeNotebook} from './practice-notebook';
+import type {KeptSession} from '../lib/academy';
 import HistoricalReference from './historical-reference';
 import Live from './live';
 import Positions,{Level} from './positions';
@@ -40,7 +41,7 @@ const lessons=[
  ['03','See what borrowing costs','The virtual bank charges 0.2% of the remaining loan each replay session, rounded up to a cent. Debt lowers your equity even if positions rise. No borrowing in Daily closes.'],
  ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
 ];
-function HistoricalEntry({label,start}:{label:string;start:()=>void}){
+function HistoricalEntry({label,start,reopen}:{label:string;start:()=>void;reopen:(item:KeptSession)=>void}){
  const book=usePracticeNotebook();
  return <section className="historicalEntry" aria-label="Learn with historical sessions">
   <div>
@@ -49,12 +50,13 @@ function HistoricalEntry({label,start}:{label:string;start:()=>void}){
    <p>Study 10-minute candles with the name and date hidden. Kalari and Arena use simulated prices and separate portfolios.</p>
   </div>
   <button className="primary" type="button" onClick={start}>Start guided drill</button>
-  <PracticeNotebook book={book}/>
+  <PracticeNotebook book={book} reopen={reopen}/>
  </section>;
 }
 export default function Lab({signed,signIn,local=false,iex=false,history=false,historicalChart=false,historicalExercise=false,historicalLabel='Historical archive'}:{historicalLabel?:string;historicalExercise?:boolean;historicalChart?:boolean;history?:boolean;iex?:boolean;signed:boolean;signIn:string;local?:boolean}){
  const [mode,setMode]=useState<Mode>(()=>stored(quoteModeKey)==='daily'?'daily':'replay');
  const [trading,setTrading]=useState<TradingDesk>(()=>startingDesk(local));
+ const [repeat,setRepeat]=useState<KeptSession|null>(null);
  const [guided,setGuided]=useState(false);
  const [marketTab,setMarketTab]=useState<MarketTab>(()=>startingDesk(local));
  const [tab,setTab]=useState<Tab>(()=>startingDesk(local)),[view,setView]=useState<View|null>(null);
@@ -63,7 +65,7 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false,h
   if(typeof window!=='undefined'&&window.location.hash==='#kalari'&&next==='desk')window.history.replaceState(null,'',window.location.pathname+window.location.search);
  }
  function openMarket(next:MarketTab,blind=false){
-  setGuided(blind);
+  setRepeat(null);setGuided(blind);
   setTab(next);setMarketTab(next);
   if(next==='kalari'||next==='desk')selectTrading(next);
  }
@@ -119,7 +121,7 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false,h
     <button disabled={!iex||busy} aria-pressed={tab==='live'} onClick={()=>openMarket('live')}>{iex?'Live market':'Live market · Off'}</button>
    </div>}
    {historicalChart&&(tab==='kalari'||tab==='desk')&&
-    <HistoricalEntry label={historicalLabel} start={()=>openMarket('reference',true)}/>}
+    <HistoricalEntry label={historicalLabel} reopen={item=>{openMarket('reference');setRepeat(item);}} start={()=>openMarket('reference',true)}/>}
    {local&&tab==='history'&&<div className="sourceBar" role="group" aria-label="Portfolio account">
     <button aria-pressed={trading==='kalari'} disabled={busy} onClick={()=>selectTrading('kalari')}>Kalari / Arena</button>
     <button aria-pressed={trading==='desk'} disabled={busy} onClick={()=>selectTrading('desk')}>Simulator / Daily closes</button>
@@ -127,7 +129,7 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false,h
    {local&&(tab==='kalari'||kalariPortfolio)&&<Kalari portfolio={kalariPortfolio}/>}
    {tab==='import'&&<Imported/>}
    {history&&tab==='us'&&<HistoryChart/>}
-   {historicalChart&&tab==='reference'&&<HistoricalReference guided={guided} exercise={historicalExercise}/>}
+   {historicalChart&&tab==='reference'&&<HistoricalReference initialRepeat={repeat} guided={guided} exercise={historicalExercise}/>}
    {iex&&tab==='live'&&<Live/>}
    {(tab==='desk'||tab==='history'&&!kalariPortfolio)&&<>
     {error&&<p className={error?'alert error':'alert'} role={error?'alert':'status'}>{error||notice}</p>}

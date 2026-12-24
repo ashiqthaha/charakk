@@ -6,6 +6,10 @@ With display approval enabled, the signed-in Kalari and simulator desks offer St
 
 In the private notebook, filter by objective, UTC session date or a case-insensitive keyword. Select two observations across filters and choose Review pair to read first impressions alongside reflections. These controls work only on loaded notes. Closing the notebook or hiding the tab clears the review and filters. Reopening checks the signed-in session. No review data is exported or added to prediction scores.
 
+After revealing the instrument and date in a blind drill, choose Keep session for repeat practice. The private notebook holds up to 50 session references independently of observations. Reopen session starts an identified guided replay at zero. Reopening replaces unsaved drill work. Forget removes only the reference.
+
+The server derives identity from an approved, pinned step-zero view. Only the source ID, manifest and tape hashes, symbol, exchange and session boundaries are kept. Reopening rechecks the manifest bytes, account scope, reference and tape. A changed catalog requires a new deliberate selection even if the symbol and date still exist. Repeat views have no exercise, recap export or comparison save. The optional Academy field uses the existing notebook revision and does not require a SQLite schema change.
+
 ## Independent exercise permission
 
 The normal 18-file chart runtime excludes the exercise implementation.

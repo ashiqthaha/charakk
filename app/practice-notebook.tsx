@@ -1,13 +1,14 @@
 import {useEffect,useRef,useState} from 'react';
-import type {Observation} from '../lib/academy';
+import type {Observation,KeptSession} from '../lib/academy';
 import {objectives} from '../lib/history-objectives.mjs';
 
 export function usePracticeNotebook(){
+ const [kept,setKept]=useState<KeptSession[]>([]);
  const [entries,setEntries]=useState<Observation[]>([]);
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[confirm,setConfirm]=useState('');
  const pending=useRef(false);
- async function request(action:string,body:Partial<Observation>={}){
+ async function request(action:string,body:Partial<Observation & Pick<KeptSession,'sha256'|'manifest'>>={}){
   if(pending.current)return;
   pending.current=true;setBusy(true);setError('');setConfirm('');
   try{
@@ -21,9 +22,9 @@ export function usePracticeNotebook(){
    if(!response.ok||!Array.isArray(data.observations)||!Number.isSafeInteger(data.revision))throw Error(data.error||'Notebook unavailable.');
    // Keep the acknowledged revision across tab changes within this page.
    page.notebookRevision=String(data.revision);
-   setEntries(data.observations);
+   setKept(data.keptSessions??[]);setEntries(data.observations);
   }catch(e){
-   setEntries([]);setError((e as Error).message||'Notebook unavailable. Try again.');
+   setKept([]);setEntries([]);setError((e as Error).message||'Notebook unavailable. Try again.');
   }finally{pending.current=false;setBusy(false);}
  }
  function close(){setOpen(false);setConfirm('');setError('');}
@@ -39,19 +40,34 @@ export function usePracticeNotebook(){
   };
  },[open]);
  function show(){setOpen(true);void request('notebook-list');}
- return {entries,busy,open,error,confirm,setConfirm,close,show,request};
+ return {kept,entries,busy,open,error,confirm,setConfirm,close,show,request};
 }
 type Book=ReturnType<typeof usePracticeNotebook>;
 
-export function PracticeNotebook({book}:{book:Book}){
+export function PracticeNotebook({book,reopen}:{book:Book;reopen:(item:KeptSession)=>void}){
  return <section className="practiceBook" aria-label="Private practice notebook">
   <button type="button" aria-expanded={book.open} disabled={book.busy}
    onClick={book.open?book.close:book.show}>{book.open?'Close notebook':'Practice notebook'}</button>
   {book.open&&<>
    <p className="quiet">Private to your account · {book.entries.length} / 100 observations · Session dates in UTC</p>
    {book.busy?<p role="status">Loading notebook…</p>:book.error?<p role="alert">{book.error}</p>:
-    book.entries.length===0?<p>No saved observations yet. Record a first impression in a blind drill, then revisit it after another observation.</p>:
-    <ObservationReview book={book}/>}
+    <>
+    {book.kept.length>0&&<section aria-label="Kept sessions" className="noteReview">
+     <h3>Repeat practice</h3>
+     <p>Reopen a known session from the start. This replaces any unsaved drill.</p>
+     {book.kept.map(item=>{
+      const key=item.manifest+item.sha256;
+      return <div key={key} className="noteActions">
+       <strong>{item.symbol} · {new Date(item.openMs).toISOString().slice(0,10)} · {item.exchange} · {item.sourceId}</strong>
+       <button type="button" onClick={()=>{book.close();reopen(item);}}>Reopen session</button>
+       {book.confirm===key?<><button type="button" onClick={()=>book.setConfirm('')}>Cancel</button>
+        <button type="button" onClick={()=>book.request('forget-session',{manifest:item.manifest,sha256:item.sha256})}>Confirm forget</button></>:
+        <button type="button" onClick={()=>book.setConfirm(key)}>Forget</button>}
+      </div>;
+     })}
+    </section>}
+    {book.entries.length===0?<p>No saved observations yet. Record a first impression in a guided drill, then revisit it after another observation.</p>:
+    <ObservationReview book={book}/>}</>}
   </>}
  </section>;
 }

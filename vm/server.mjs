@@ -10,7 +10,7 @@ import {readFileSync,mkdirSync,unlinkSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {apply,initial,replayQuotes} from '../lib/lab.ts';
 import {easternDay,market,privateIex,privateHistory} from '../lib/market.ts';
-import {academyView,answer,blankAcademy,writeJournal,notebookAction} from '../lib/academy.ts';
+import {academyView,answer,blankAcademy,writeJournal,notebookAction,changeKeptSession} from '../lib/academy.ts';
 import {profileFields,worldRanking} from '../lib/profile.ts';
 import {missionView,todayKey,validateDecision} from '../lib/mission.ts';
 const config=process.env, port=Number(config.PORT??8095);
@@ -91,6 +91,13 @@ if(config.CHARAKK_HISTORY_OWNER!==undefined){
 }
 const history=ownerOnly||historyOwner?privateHistory():null;
 const historicalChart=historyChart(config);
+const archivePin=config.CHARAKK_HISTORICAL_MANIFEST_SHA256;
+function pinnedView(sha256,manifest,steps){
+ if(!historicalChart||manifest!==archivePin||!/^[a-f0-9]{64}$/.test(sha256))throw Error();
+ // Recheck the on-disk manifest on keep/reopen. Every step verifies the exact tape.
+ if(steps===0)historicalChart.verifyManifest();
+ return historicalChart.view(sha256,steps);
+}
 // Use the pinned catalog label only. No tape is opened on desk landing.
 const historicalLabel=historicalChart?.symbols().sourceLabel.replaceAll('&','&amp;')
  .replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -249,7 +256,20 @@ const server=createServer(async(req,res)=>{
     return response(res,409,{error:'Reload historical practice.'});
    if(exerciseClient)res.setHeader('X-Charakk-Exercise','1');
    try{
+    res.setHeader('X-Charakk-Manifest',archivePin);
     const keys=[...query.keys()];
+    if(query.has('repeat')){
+     const sha=query.get('sha'),manifest=req.headers['x-repeat-manifest'];
+     if(keys.length!==3||query.get('repeat')!=='1'||!keys.includes('sha')||
+        !/^(0|[1-9][0-9]{0,2})$/.test(query.get('steps')??'')||
+        req.headers['x-practice-notebook']!==notebookScope(session))throw Error();
+     const row=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(session.owner);
+     const kept=row&&JSON.parse(row.saved).keptSessions?.find(s=>s.sha256===sha&&s.manifest===manifest);
+     if(!kept||kept.sourceId!==config.CHARAKK_HISTORICAL_SOURCE)throw Error();
+     const view=pinnedView(sha,manifest,Number(query.get('steps')));
+     if(['symbol','exchange','openMs','closeMs'].some(key=>view.identity[key]!==kept[key]))throw Error();
+     return response(res,200,view);
+    }
     if(!keys.length)return response(res,200,historicalChart.symbols());
     if(keys.length===1&&keys[0]==='symbol')return response(res,200,historicalChart.sessions(query.get('symbol')));
     if(keys.length===2&&keys.includes('sha')&&keys.includes('steps')&&/^(0|[1-9][0-9]{0,2})$/.test(query.get('steps')??''))
@@ -421,7 +441,19 @@ const server=createServer(async(req,res)=>{
     return response(res,409,{error:'Notebook changed. Reopen it to review the latest entries before trying again.'});
    let next;
    try{
-    if(notebook)next=notebookAction(state,input);
+    if(notebook&&(input.action==='keep-session'||input.action==='forget-session')){
+     const {sha256,manifest}=input;
+     if(typeof sha256!=='string'||typeof manifest!=='string'||![sha256,manifest].every(s=>/^[a-f0-9]{64}$/.test(s)))
+      throw Error('Invalid session reference.');
+     let verified;
+     if(input.action==='keep-session'){
+      try{
+       const {sourceId,identity:{symbol,exchange,openMs,closeMs}}=pinnedView(sha256,manifest,0);
+       verified={sha256,manifest,sourceId,symbol,exchange,openMs,closeMs};
+      }catch{return response(res,409,{error:'Session unavailable. Reload historical practice.'});}
+     }
+     next=changeKeptSession(state,sha256,manifest,verified);
+    }else if(notebook)next=notebookAction(state,input);
     else if(input.action==='answer')next=answer(state,input.mission,input.choice);
     else if(input.action==='journal'){
      const replay=db.prepare("SELECT saved FROM practice_account WHERE owner=? AND mode='replay'").get(owner);
@@ -446,7 +478,7 @@ const server=createServer(async(req,res)=>{
      db.exec('COMMIT');
     }catch(e){db.exec('ROLLBACK');throw e;}
    }
-   return response(res,200,notebook?{observations:next.observations??[],revision:next.notebookRevision??0}:result);
+   return response(res,200,notebook?{keptSessions:next.keptSessions??[],observations:next.observations??[],revision:next.notebookRevision??0}:result);
   }
   if(pathname==='/api/kalari/rounds'&&method==='GET'){
    if(!session)return response(res,401,{error:'Sign in to practice.'});

@@ -1,3 +1,4 @@
+import type {KeptSession} from '../lib/academy';
 import HistoryWallet from './history-wallet';
 import {currentClose} from '../lib/history-wallet.mjs';
 import {PracticeNotebook,SaveObservation,usePracticeNotebook} from './practice-notebook';
@@ -30,18 +31,24 @@ type ClockZone='ET'|'UTC';
 type PriceField='open'|'high'|'low'|'close';
 type Mark={id:string;step:number;field:PriceField;endMs:number;price:number};
 const money=(n:number)=>n.toFixed(2);
-function useRequest<T>(query:string|null,retry=0){
- const [result,set]=useState<{key:string;attempt:number;exercise?:boolean;value?:T;error?:boolean}>();
+function useRequest<T>(query:string|null,retry=0,manifest?:string){
+ const [result,set]=useState<{key:string;attempt:number;manifest?:string;exercise?:boolean;value?:T;error?:boolean}>();
  useEffect(()=>{
   if(query===null)return;
   const abort=new AbortController();
-  fetch('/api/history-reference'+query,{headers:{'X-Charakk-History':'2'},signal:abort.signal,cache:'no-store'}).then(async r=>{
-   if(!r.ok)throw Error();
+  const headers:Record<string,string>={'X-Charakk-History':'2'};
+  if(manifest){
+   headers['X-Repeat-Manifest']=manifest;
+   headers['X-Practice-Notebook']=document.getElementById('root')?.dataset.notebook??'';
+  }
+  fetch('/api/history-reference'+query,{headers,signal:abort.signal,cache:'no-store'}).then(async r=>{
+   const pin=r.headers.get('X-Charakk-Manifest')??'';
+   if(!r.ok||(manifest&&pin!==manifest))throw Error();
    const value=await r.json();if(value.kind!=='historical-chart-only')throw Error();
-   if(!abort.signal.aborted)set({key:query,attempt:retry,value,exercise:r.headers.get('X-Charakk-Exercise')==='1'});
+   if(!abort.signal.aborted)set({key:query,attempt:retry,value,manifest:pin,exercise:r.headers.get('X-Charakk-Exercise')==='1'});
   }).catch(()=>{if(!abort.signal.aborted)set({key:query,attempt:retry,error:true});});
   return ()=>abort.abort();
- },[query,retry]);
+ },[query,retry,manifest]);
  return result?.key===query&&result.attempt===retry?result:undefined;
 }
 function Plot({windows,zone,levels,comparison}:{windows:Window[];zone:ClockZone;levels:Mark[];comparison:ReturnType<typeof historicalSpan>}){
@@ -138,7 +145,7 @@ function SpanComparison({windows,zone,a,b,setA,setB,open,setOpen,playing,info}:{
   </section>:<p className="quiet">{hidden?'A selected endpoint is not currently revealed. Reveal it again or choose another.':a>0&&b>0&&a>=b?'Choose A earlier than B.':'Choose two observed intervals to measure.'}</p>}
  </details>;
 }
-function Replay({session,source,zone,setZone,board,blind=false}:{session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard;blind?:boolean}){
+function Replay({session,source,zone,setZone,board,blind=false,repeat}:{repeat?:KeptSession;session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard;blind?:boolean}){
  const [objective,setObjective]=useState<keyof typeof objectives>('trend');
  const [mark,setMark]=useState<{step:number;choice:string}|null>(null);
  const focus=objectives[objective];
@@ -146,6 +153,7 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
  const [anatomyStep,setAnatomyStep]=useState(0),[anatomyOpen,setAnatomyOpen]=useState(false);
  const [spanA,setSpanA]=useState(0),[spanB,setSpanB]=useState(0),[spanOpen,setSpanOpen]=useState(false);
  const [levels,setLevels]=useState<Mark[]>([]),[levelStep,setLevelStep]=useState(0),[levelField,setLevelField]=useState<PriceField>('close'),[levelPanelOpen,setLevelPanelOpen]=useState(false);
+ const guided=blind||!!repeat;
  const concealed=blind&&!identityRevealed;
  const [steps,setSteps]=useState(0),[retry,setRetry]=useState(0);
  const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
@@ -156,14 +164,14 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
  const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
  const [runId,setRunId]=useState(0),[saveNotice,setSaveNotice]=useState('');
  const [observationId,setObservationId]=useState(()=>crypto.randomUUID());
- function restart(){setObservationId(crypto.randomUUID());setMark(null);if(blind){setIdentityRevealed(false);setShowVolume(objective==='volume');}setRunId(0);setSaveNotice('');setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
+ function restart(){setObservationId(crypto.randomUUID());setMark(null);if(guided){setIdentityRevealed(false);setShowVolume(objective==='volume');}setRunId(0);setSaveNotice('');setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
- const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps,retry);
+ const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps+(repeat?'&repeat=1':''),retry,repeat?.manifest);
  // Only the selected exact session and requested completed intervals may render.
  const max=Math.ceil((session.closeMs-session.openMs)/600000);
  const raw=result?.value;
  const v=raw&&validHistoricalResponse(raw,session,steps,max)?raw:undefined;
- const phase=blind&&v?observationPhase(v.windows,objective,mark,steps===max):'waiting';
+ const phase=guided&&v?observationPhase(v.windows,objective,mark,steps===max):'waiting';
  const reflect=steps>=furthest.current&&(phase==='review'||phase==='insufficient');
  const firstLook=v&&mark&&steps>=mark.step?'Interval '+mark.step+' · '+mark.choice:'';
  const failed=Boolean(result?.error||(raw&&!v));
@@ -243,12 +251,20 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
   setRunId(id);board.save(snapshot);setSaveNotice(saved?'Comparison run updated.':'Run added to practice comparison.');
  }
 
+ if(repeat&&failed)return <p role="alert">Kept session unavailable. The archive, session or sign-in may have changed. No other session was loaded.</p>;
  return <>
+  {repeat&&<strong>Repeat practice · Known session · {repeat.symbol}</strong>}
   {concealed?<div className="sourceBar" role="group" aria-label="Blind session identity">
    <p>Instrument and date hidden · USD</p>
    <button type="button" onClick={()=>setIdentityRevealed(true)}>Reveal instrument and date</button>
   </div>:<p>{blind?session.symbol+' · ':''}{date(session.openMs)} · {session.exchange} · USD</p>}
-  {blind&&<div className="practiceFocus">
+  {blind&&identityRevealed&&v&&result?.manifest&&<div className="sourceBar">
+   {board.book.kept.some(k=>k.sha256===session.sha256&&k.manifest===result.manifest)?
+    <span role="status">Kept in your practice notebook.</span>:
+    <button type="button" disabled={playing||board.book.busy} onClick={()=>board.book.request('keep-session',{sha256:session.sha256,manifest:result.manifest})}>Keep session for repeat practice</button>}
+   {board.book.error&&!board.book.open&&<span role="alert">{board.book.error}</span>}
+  </div>}
+  {guided&&<div className="practiceFocus">
    {steps===0&&furthest.current===0&&!playing?<label>Practice objective
     <select value={objective} onChange={event=>{
      const key=event.target.value as keyof typeof objectives;
@@ -278,10 +294,10 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
   <p className="quiet">Playback reveals one completed interval at a time and pauses at the last interval. Pause to make a prediction.</p>
   <label><input type="checkbox" checked={showVolume} onChange={e=>setShowVolume(e.target.checked)}/> Show observed volume</label>
   {pricePlot}
-  {__HISTORICAL_EXERCISE__&&board.exercise&&(!result||result.exercise)&&<HistoryWallet key={observationId} quote={currentClose(v,furthest.current,playing)}
+  {__HISTORICAL_EXERCISE__&&!repeat&&board.exercise&&(!result||result.exercise)&&<HistoryWallet key={observationId} quote={currentClose(v,furthest.current,playing)}
    reviewing={!v||steps<furthest.current} playing={playing} zone={zone}/>}
   <section className="predictionDrill" aria-label="Prediction drill">
-   {blind&&v&&<section aria-label="Guided observation">
+   {guided&&v&&<section aria-label="Guided observation">
     {volumePanel}
     {firstLook&&<p><strong>First impression</strong> · {firstLook}</p>}
     {steps<furthest.current?<p>Reviewing earlier intervals. Return to the latest interval to continue.</p>:
@@ -328,13 +344,13 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
       {confidenceSummary.breakdown.map(row=><tr key={row.label}><th scope="row">{row.label}</th><td>{row.correct}</td><td>{row.incorrect}</td><td>{row.unscored}</td></tr>)}
      </tbody></table></div>
     </>}
-    {!reflect&&(!blind||steps>=furthest.current)&&reflectionField}
+    {!reflect&&(!guided||steps>=furthest.current)&&reflectionField}
     {concealed&&<p className="quiet">Reveal the instrument and date before exporting this recap.</p>}
-    <button type="button" disabled={concealed||playing||!!guess||!v||!!pending.current} onClick={downloadRecap}>Download practice recap</button>
+    {!repeat&&<><button type="button" disabled={concealed||playing||!!guess||!v||!!pending.current} onClick={downloadRecap}>Download practice recap</button>
     <button type="button" disabled={concealed||playing||!!guess||!v||!!pending.current||(!saved&&board.full)} onClick={saveRun}>{saved?'Update comparison run':'Keep run for comparison'}</button>
     {board.full&&!saved&&<p className="quiet">Comparison is full. Remove a saved run before adding another.</p>}
     {saveNotice&&saved&&!concealed&&<p role="status">{saveNotice}</p>}
-    {!!board.ids.length&&<button type="button" onClick={board.open}>View comparison</button>}
+    {!!board.ids.length&&<button type="button" onClick={board.open}>View comparison</button>}</>}
    </details>}
    {scores.length>0&&<details className="predictionReview">
     <summary>Review predictions ({scores.length})</summary>
@@ -373,7 +389,7 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
    </details>
    <CandleAnatomy windows={v.windows} zone={zone} selected={anatomyStep} setSelected={setAnatomyStep} open={anatomyOpen} setOpen={setAnatomyOpen} playing={playing}/>
    <SpanComparison windows={v.windows} zone={zone} a={spanA} b={spanB} setA={setSpanA} setB={setSpanB} open={spanOpen} setOpen={setSpanOpen} info={comparison} playing={playing}/>
-   {!blind&&volumePanel}
+   {!guided&&volumePanel}
    <p className="quiet">Unknown gaps (amber) and verified no-trade intervals (gray) have no fabricated candles.</p>
    <div className="tableWrap"><table aria-label="Revealed historical intervals"><thead><tr><th>End {zone}</th><th>Open</th><th>High</th><th>Low</th><th>Close</th>{showVolume&&<th>Volume</th>}<th>Coverage</th></tr></thead>
    <tbody>{v.windows.map(w=><tr key={w.endMs}><th scope="row">{historicalClock(w.endMs,zone)}</th>{(['open','high','low','close'] as const).map(k=><td key={k}>{w.candle?money(w.candle[k]):'—'}</td>)}{showVolume&&<td>{w.coverage==='traded'?displayHistoricalVolume(w.candle?.volume??null):'—'}</td>}<td>{w.coverage==='unknown'?'Unknown':w.coverage==='no-trades'?'No trades':'Observed'}</td></tr>)}</tbody>
@@ -450,8 +466,9 @@ function Attribution({source}:{source:Source}){
   <p>IEX only · Single exchange · Split-adjusted historical data. {more}</p>
  </div>;
 }
-export default function HistoricalReference({exercise=false,guided=false}:{exercise?:boolean;guided?:boolean}){
+export default function HistoricalReference({exercise=false,guided=false,initialRepeat=null}:{initialRepeat?:KeptSession|null;exercise?:boolean;guided?:boolean}){
  const [symbol,select]=useState(''),[search,setSearch]=useState(''),[zone,setZone]=useState<ClockZone>('ET'),[retry,setRetry]=useState(0);
+ const [repeat,setRepeat]=useState(initialRepeat),[repeatRun,nextRepeat]=useState(0);
  const [drawing,setDrawing]=useState(guided);
  const [blind,setBlind]=useState<{symbol:string;run:number}|null>(null);
  const [runs,setRuns]=useState<PracticeRun[]>([]),nextRun=useRef(0),boardRef=useRef<HTMLDetailsElement>(null);
@@ -468,7 +485,7 @@ export default function HistoricalReference({exercise=false,guided=false}:{exerc
  const selected=r?.value?.symbols.find(s=>s.symbol===symbol)?.symbol??r?.value?.symbols[0]?.symbol;
  const filtered=searchHistoricalSymbols(r?.value?.symbols??[],search,selected);
  function startBlind(){
-  book.close();
+  book.close();setRepeat(null);
   const chosen=randomHistoricalInstrument(r?.value?.symbols??[],blind?.symbol??selected);
   if(chosen)setBlind({symbol:chosen,run:(blind?.run??0)+1});
  }
@@ -480,13 +497,15 @@ export default function HistoricalReference({exercise=false,guided=false}:{exerc
   <p><strong>{r.value.sourceLabel}</strong> · Fixed historical archive, not a live feed</p>
   <Attribution source={r.value}/>
   <p>{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>
-  <PracticeNotebook book={book}/>
+  <PracticeNotebook book={book} reopen={item=>{setBlind(null);setRepeat(item);nextRepeat(n=>n+1);}}/>
   <div className="sourceBar" role="group" aria-label="Practice session selection">
-   <button type="button" aria-pressed={!blind} onClick={()=>setBlind(null)}>Choose instrument</button>
+   <button type="button" aria-pressed={!blind&&!repeat} onClick={()=>{setRepeat(null);setBlind(null);}}>Choose instrument</button>
    <button type="button" aria-pressed={!!blind} onClick={startBlind} disabled={!r.value.symbols.length}>{blind?'New blind drill':'Start blind drill'}</button>
   </div>
-  <p className="quiet">{blind?'Choose a focus, reveal two observed intervals and record your first impression. Revisit it after another observation.':'Start a random session with the instrument and date hidden, or select a session below.'} Predictions are optional. A new drill clears your score and unsaved reflection.</p>
-  {blind?<BlindDates key={blind.run} symbol={blind.symbol} zone={zone} setZone={setZone} board={board}/>:<>
+  <p className="quiet">{repeat?'Revisit your observations with the instrument and date visible.':blind?'Choose a focus, reveal two observed intervals and record your first impression. Revisit it after another observation.':'Start a random session with the instrument and date hidden, or select a session below.'} Predictions are optional. A new drill clears your score and unsaved reflection.</p>
+  {repeat?(r.manifest===repeat.manifest&&r.value.sourceId===repeat.sourceId?
+   <Replay key={repeatRun} session={repeat} source={r.value} zone={zone} setZone={setZone} board={board} repeat={repeat}/>:
+   <p role="alert">Kept session unavailable in this archive. No other session was loaded.</p>):blind?<BlindDates key={blind.run} symbol={blind.symbol} zone={zone} setZone={setZone} board={board}/>:<>
   <label htmlFor="historical-search">Find instrument</label><input id="historical-search" type="search" value={search} maxLength={32} placeholder="Search symbol, e.g. AAPL" onChange={e=>setSearch(e.target.value)}/>
   <p role="status">{filtered.count} matching instruments{search?' · Select an instrument to switch.':''}</p>
   {search&&<button type="button" onClick={()=>setSearch('')}>Clear instrument search</button>}
