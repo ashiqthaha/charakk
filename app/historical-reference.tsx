@@ -1,3 +1,4 @@
+import {PracticeNotebook,SaveObservation,usePracticeNotebook} from './practice-notebook';
 import {objectives,observationPhase} from '../lib/history-objectives.mjs';
 import {useEffect,useRef,useState} from 'react';
 import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,confidenceRecap,confidenceLabel,validHistoricalResponse} from '../lib/history-practice.mjs';
@@ -14,7 +15,7 @@ type Score={step:number;guess:Direction;confidence?:Confidence;actual?:Direction
 type Source={sourceId:string;sourceLabel:string;attribution:string;kind:string};
 type Session={sha256:string;symbol:string;exchange:string;openMs:number;closeMs:number};
 type PracticeRun=NonNullable<ReturnType<typeof practiceSnapshot>>;
-type RunBoard={allocate:()=>number;save:(snapshot:PracticeRun)=>void;ids:number[];full:boolean;open:()=>void};
+type RunBoard={book:ReturnType<typeof usePracticeNotebook>;allocate:()=>number;save:(snapshot:PracticeRun)=>void;ids:number[];full:boolean;open:()=>void};
 function sourceForRecap(source:Source){return source.sourceLabel+(source.sourceId==='hf-iex-raw'?' | Data provided for free by IEX. Terms: https://www.iex.io/legal/hist-data-terms; HF Data Library: https://hfdatalibrary.com/pages/terms':'');}
 function saveText(text:string,filename:string){const href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=href;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);}
 type Catalog=Source&{symbols:{symbol:string;count:number}[];coverageStartMs:number;coverageEndMs:number};
@@ -151,7 +152,8 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
  const [mistakesOnly,setMistakesOnly]=useState(false);
  const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
  const [runId,setRunId]=useState(0),[saveNotice,setSaveNotice]=useState('');
- function restart(){setMark(null);if(blind){setIdentityRevealed(false);setShowVolume(objective==='volume');}setRunId(0);setSaveNotice('');setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
+ const [observationId,setObservationId]=useState(()=>crypto.randomUUID());
+ function restart(){setObservationId(crypto.randomUUID());setMark(null);if(blind){setIdentityRevealed(false);setShowVolume(objective==='volume');}setRunId(0);setSaveNotice('');setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
  // Discard stale responses on session change or step change, including rapid navigation.
  const result=useRequest<View>('?sha='+session.sha256+'&steps='+steps,retry);
  // Only the selected exact session and requested completed intervals may render.
@@ -220,7 +222,7 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
  const reflectionField=<div className="predictionReview">
     <label htmlFor="practice-reflection">What did you notice? (optional)</label>
     <textarea id="practice-reflection" maxLength={1000} rows={3} value={reflection} onChange={event=>setReflection(event.target.value)} placeholder={blind?"Describe what you saw in your own words.":"What pattern did you expect, and what surprised you?"}/>
-    <p className="quiet">Private to this run. Restarting or switching drills clears your note. Leave out personal details.</p>
+    <p className="quiet">Restarting or switching drills clears your draft. Leave out personal details.</p>
  </div>;
  function downloadRecap(){
   if(concealed)return;
@@ -287,6 +289,8 @@ function Replay({session,source,zone,setZone,board,blind=false}:{session:Session
      <h3>Reflect on {focus.title.toLowerCase()}</h3>
      <p>{phase==='insufficient'?'Too few observations for this comparison. What remains uncertain?':mark?focus.review:'What changed between the first and last observations?'}</p>
      {reflectionField}
+     {mark&&phase==='review'&&<SaveObservation book={board.book} concealed={concealed} paused={!playing}
+      entry={{id:observationId,date:date(session.openMs),objective,impression:mark.choice,reflection}}/>}
     </>}
    </section>}
    <h3>Predict the next close</h3>
@@ -440,11 +444,13 @@ export default function HistoricalReference(){
  const [symbol,select]=useState(''),[search,setSearch]=useState(''),[zone,setZone]=useState<ClockZone>('ET'),[retry,setRetry]=useState(0);
  const [blind,setBlind]=useState<{symbol:string;run:number}|null>(null);
  const [runs,setRuns]=useState<PracticeRun[]>([]),nextRun=useRef(0),boardRef=useRef<HTMLDetailsElement>(null);
- const board:RunBoard={allocate:()=>++nextRun.current,save:snapshot=>setRuns(prior=>savePracticeSnapshot(prior,snapshot)),ids:runs.map(r=>r.id),full:runs.length>=MAX_PRACTICE_RUNS,open:()=>{const node=boardRef.current;if(node){node.open=true;node.scrollIntoView({block:"start"});node.querySelector("summary")?.focus();}}};
+ const book=usePracticeNotebook();
+ const board:RunBoard={book,allocate:()=>++nextRun.current,save:snapshot=>setRuns(prior=>savePracticeSnapshot(prior,snapshot)),ids:runs.map(r=>r.id),full:runs.length>=MAX_PRACTICE_RUNS,open:()=>{const node=boardRef.current;if(node){node.open=true;node.scrollIntoView({block:"start"});node.querySelector("summary")?.focus();}}};
  const r=useRequest<Catalog>('',retry);
  const selected=r?.value?.symbols.find(s=>s.symbol===symbol)?.symbol??r?.value?.symbols[0]?.symbol;
  const filtered=searchHistoricalSymbols(r?.value?.symbols??[],search,selected);
  function startBlind(){
+  book.close();
   const chosen=randomHistoricalInstrument(r?.value?.symbols??[],blind?.symbol??selected);
   if(chosen)setBlind({symbol:chosen,run:(blind?.run??0)+1});
  }
@@ -455,11 +461,12 @@ export default function HistoricalReference(){
  {r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
   <p><strong>{r.value.sourceLabel}</strong> · Fixed historical archive, not a live feed</p>
   <p>{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>
+  <PracticeNotebook book={book}/>
   <div className="sourceBar" role="group" aria-label="Practice session selection">
    <button type="button" aria-pressed={!blind} onClick={()=>setBlind(null)}>Choose instrument</button>
    <button type="button" aria-pressed={!!blind} onClick={startBlind} disabled={!r.value.symbols.length}>{blind?'New blind drill':'Start blind drill'}</button>
   </div>
-  <p className="quiet">Start a random session with the instrument and date hidden. Choose a focus before revealing candles. Predictions are optional. A new drill clears your score and reflection.</p>
+  <p className="quiet">Start a random session with the instrument and date hidden. Choose a focus before revealing candles. Predictions are optional. A new drill clears your score and unsaved reflection.</p>
   {blind?<BlindDates key={blind.run} symbol={blind.symbol} zone={zone} setZone={setZone} board={board}/>:<>
   <label htmlFor="historical-search">Find instrument</label><input id="historical-search" type="search" value={search} maxLength={32} placeholder="Search symbol, e.g. AAPL" onChange={e=>setSearch(e.target.value)}/>
   <p role="status">{filtered.count} matching instruments{search?' · Select an instrument to switch.':''}</p>

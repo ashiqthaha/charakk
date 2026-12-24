@@ -10,7 +10,7 @@ const missions:Mission[]=[
 export type Attempt={tries:number;right:boolean;first:boolean;lastChoice:number};
 export type Progress=Record<string,Attempt>;
 export type JournalEntry={id:string;day:number;kind:'plan'|'review';title:string;note:string};
-export type AcademyState={progress:Progress;journal:JournalEntry[]};
+export type AcademyState={progress:Progress;journal:JournalEntry[];observations?:Observation[]};
 export const blankAcademy=():AcademyState=>({progress:{},journal:[]});
 export const curriculum=()=>missions.map(({correct,why,...publicMission})=>publicMission);
 export function academyView(state:AcademyState){
@@ -37,4 +37,30 @@ export function writeJournal(state:AcademyState,entry:{id:unknown;kind:unknown;t
  if(!title||title.length>80||note.length<8||note.length>600)throw Error('Add a title and 8–600 characters of notes.');
  if(state.journal.length>=200)throw Error('This practice journal has reached 200 entries.');
  return {...state,journal:[{id:entry.id,day,kind:entry.kind,title,note},...state.journal]};
+}
+
+// Private qualitative notes only. Never include them in academyView or scores.
+export type Observation={id:string;date:string;objective:string;impression:string;reflection:string};
+const choices:Record<string,string[]>={
+ trend:['Trending','Ranging','Unclear'],volume:['Busier','Quieter','Similar','Unclear'],
+ volatility:['Wider','Narrower','Similar','Unclear']
+};
+export function notebookAction(state:AcademyState,input:Record<string,unknown>):AcademyState{
+ const entries=state.observations??[];
+ const {action,id,date,objective,impression,reflection}=input;
+ if(action==='notebook-list')return state;
+ if(typeof id!=='string'||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))throw Error('Invalid observation ID.');
+ const existing=entries.find(entry=>entry.id===id);
+ if(action==='notebook-remove')return existing?{...state,observations:entries.filter(entry=>entry.id!==id)}:state;
+ if(action!=='notebook-save'||typeof date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(date)||
+    !Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||
+    typeof objective!=='string'||!Object.hasOwn(choices,objective)||typeof impression!=='string'||
+    !choices[objective].includes(impression)||typeof reflection!=='string'||!reflection.trim()||
+    reflection.length>1000||reflection.includes('\0'))throw Error('Invalid observation or empty reflection.');
+ if(existing){
+  if(existing.date===date&&existing.objective===objective&&existing.impression===impression&&existing.reflection===reflection.trim())return state;
+  throw Error('This observation is already saved. Remove the saved copy before replacing it.');
+ }
+ if(entries.length>=100)throw Error('Notebook full. Remove an observation before saving another.');
+ return {...state,observations:[{id,date,objective,impression,reflection:reflection.trim()},...entries]};
 }

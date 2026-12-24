@@ -349,3 +349,8 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
 .practiceFocus select{display:block;width:100%;max-width:24rem;margin-top:.3rem}
 .practiceFocus p{margin:.45rem 0 0}
 .predictionDrill [aria-label="Guided observation"]{border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:12px}
+.practiceBook{margin:.65rem 0;overflow-wrap:anywhere}
+.practiceBook article{border-top:1px solid var(--line);padding:.8rem 0}
+.practiceBook article h3{margin:0;font-size:1rem}
+.practiceBook time{font-size:.85rem;color:var(--muted)}
+.practiceBook article p{white-space:pre-wrap}

@@ -1,6 +1,6 @@
 # Historical pattern practice (candidate only)
 
-This adds a signed-in read-only Historical practice market tab. It selects a U.S. symbol and an exact historical session, then reveals completed ten-minute intervals. The training chart cannot execute orders, update paper balances, or populate the Arena's price source. Keep existing Kalari/Arena and holdings intact. All test prices are fictional fixtures, not actual market data.
+Historical practice uses a signed-in read-only chart with an optional private Academy notebook. It selects a U.S. symbol and an exact historical session, then reveals completed ten-minute intervals. The training chart cannot execute orders, update paper balances, or populate the Arena's price source. Keep existing Kalari/Arena and holdings intact. All test prices are fictional fixtures, not actual market data.
 
 ## Find a practice session
 
@@ -310,8 +310,33 @@ reflection without recording an impression or making a prediction.
 
 This uses the same in-memory reflection as Practice recap. A prediction
 recap download after identity reveal includes the objective, visible first
-impression and your note. Observation-only notes stay in the current run.
+impression and your note. Unsaved observations stay in the current run.
 Comparisons never include reflections. Restart clears your impression and
 reflection and hides the identity again on the same, potentially familiar
 session. New blind drill resets the focus and draws another session. Neither
-action changes the account, journal, trading state or source of prices.
+action changes saved observations, trading state or source of prices.
+
+## Private practice notebook
+
+In a blind drill, choose an impression and reveal another observed interval.
+Write your reflection, pause playback and reveal the instrument and date.
+Select **Save observation** to keep one private copy for this run. A prediction
+is optional. At the top of Historical practice, open **Practice notebook** to
+review saved entries newest first. Remove asks for confirmation. To replace a
+saved copy, remove it and save again before leaving the drill.
+
+The notebook stores up to 100 entries per account, each containing a random
+entry ID, UTC session date, objective, impression and up to 1,000 characters
+of user text. The existing Academy account JSON has an optional observations
+field. Old rows need no migration. Saving and removing use the Academy
+transaction and authenticated owner, with a page scope check for changed
+sessions. No separate identity, symbol, tape, prices or scores are stored.
+Do not include sensitive details in free text. Entries are private application
+data subject to the same database backup and retention as the Academy journal.
+
+No notebook export, leaderboard, profile, trade or account balance integration.
+The existing prediction recap can still download the current draft on request.
+It does not read notebook entries. Saving is a personal journal action. The
+browser requires a verified later observation. The server validates entry
+shape without retrieving history or certifying performance. The notebook
+requires the historical practice feature to be enabled.

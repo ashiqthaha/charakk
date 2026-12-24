@@ -10,7 +10,7 @@ import {readFileSync,mkdirSync,unlinkSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {apply,initial,replayQuotes} from '../lib/lab.ts';
 import {easternDay,market,privateIex,privateHistory} from '../lib/market.ts';
-import {academyView,answer,blankAcademy,writeJournal} from '../lib/academy.ts';
+import {academyView,answer,blankAcademy,writeJournal,notebookAction} from '../lib/academy.ts';
 import {profileFields,worldRanking} from '../lib/profile.ts';
 import {missionView,todayKey,validateDecision} from '../lib/mission.ts';
 const config=process.env, port=Number(config.PORT??8095);
@@ -134,6 +134,8 @@ function login(res,err='',status=200,isSignup=false,enroll=false,publicView=fals
  </main>`,status,publicView);
  html(res,`<main><header class="mast"><div class="brand"><span>C</span>Charakk</div><span class="pill">PAPER MONEY ONLY</span></header><div class="intro"><div><p class="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Start with $500 in virtual cash. No real money.</p></div></div><section class="panel signin"><h2>${isSignup?'Create a practice account':'Sign in'}</h2>${form}${isSignup?'<a href="/login">Already have an account? Sign in</a>':allow?'<a href="/signup">Create practice account</a>':''}<p><a href="/leaderboard">World leaderboard</a></p></section></main>`,status);
 }
+// Bind notebook requests to the signed-in page even if another tab changes accounts.
+const notebookScope=session=>dig('practice-notebook:'+session.owner+':'+(session.digest??''));
 function getSession(req){
  const token=(req.headers.cookie??'').split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName+'='))?.slice(cookieName.length+1);
  if(!token||!(/^[a-f0-9]{64}$/).test(token))return null;
@@ -253,7 +255,7 @@ const server=createServer(async(req,res)=>{
 
   if(method==='GET'&&pathname==='/'){
    if(!session)return move(res,'/login');
-   return html(res,'<div id="root" data-signed="1"'+(canReadHistory?' data-history="1"':'')+(historicalChart?' data-historical-chart="1"':'')+(iex?' data-iex="1"':'')+'></div><script defer src="/assets/client.js"></script>');
+   return html(res,'<div id="root" data-signed="1"'+(canReadHistory?' data-history="1"':'')+(historicalChart?' data-historical-chart="1" data-notebook="'+notebookScope(session)+'"':'')+(iex?' data-iex="1"':'')+'></div><script defer src="/assets/client.js"></script>');
   }
   if(method==='GET'&&pathname==='/leaderboard'){
    return html(res,'<div id="root" data-view="leaderboard"></div><script defer src="/assets/client.js"></script>');
@@ -374,20 +376,24 @@ const server=createServer(async(req,res)=>{
    }catch(e){if(e.errcode===2067)return response(res,409,{error:'That display name is already in use.'});throw e;}
    return response(res,200,readProfile());
   }
-  if(pathname==='/api/academy'&&(method==='GET'||method==='POST')){
+  const notebook=pathname==='/api/academy/notebook'&&method==='POST';
+  if(notebook||(pathname==='/api/academy'&&(method==='GET'||method==='POST'))){
    if(!session)return response(res,401,{error:'Sign in to use Charakk Academy.'});
    const owner=session.owner;
+   if(notebook&&(!historicalChart||req.headers['x-practice-notebook']!==notebookScope(session)))
+    return response(res,403,{error:'Reopen practice in your current session.'});
    let input;
    if(method==='POST'){
     if(!req.headers['content-type']?.startsWith('application/json'))return response(res,415,{error:'JSON required.'});
-    try{input=JSON.parse(await body(req,3000));if(!input||typeof input.action!=='string')throw Error();}catch{return response(res,400,{error:'Invalid Academy action.'});}
+    try{input=JSON.parse(await body(req,notebook?7000:3000));if(!input||typeof input.action!=='string')throw Error();}catch{return response(res,400,{error:'Invalid Academy action.'});}
    }
    const loaded=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(owner);
    const state=loaded?JSON.parse(loaded.saved):blankAcademy();
    if(method==='GET')return response(res,200,academyView(state));
    let next;
    try{
-    if(input.action==='answer')next=answer(state,input.mission,input.choice);
+    if(notebook)next=notebookAction(state,input);
+    else if(input.action==='answer')next=answer(state,input.mission,input.choice);
     else if(input.action==='journal'){
      const replay=db.prepare("SELECT saved FROM practice_account WHERE owner=? AND mode='replay'").get(owner);
      const day=replay?JSON.parse(replay.saved).day:1;
@@ -403,7 +409,7 @@ const server=createServer(async(req,res)=>{
      db.exec('COMMIT');
     }catch(e){db.exec('ROLLBACK');throw e;}
    }
-   return response(res,200,result);
+   return response(res,200,notebook?{observations:next.observations??[]}:result);
   }
   if(pathname==='/api/kalari/rounds'&&method==='GET'){
    if(!session)return response(res,401,{error:'Sign in to practice.'});

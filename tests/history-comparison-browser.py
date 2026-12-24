@@ -36,14 +36,16 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         origin='http://127.0.0.1:'+proc.stdout.readline().decode().split()[-1]
         browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM','/tmp/chromium'),args=['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader'])
         for width in (360,1366):
-            p=browser.new_page(viewport={'width':width,'height':844},has_touch=width<500,is_mobile=width<500,accept_downloads=True)
+            context=browser.new_context(viewport={'width':width,'height':844},has_touch=width<500,is_mobile=width<500,accept_downloads=True)
+            p=context.new_page()
             p.set_default_timeout(10000)
             errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
             url=origin+'/api/history-reference'
             assert p.request.get(url).status==401
             p.goto(origin+'/')
             p.get_by_role('link',name='Create account').click()
-            p.locator('#username').fill('history'+str(width));p.locator('#password').fill(secrets.token_urlsafe());p.locator('form button').click()
+            password=secrets.token_urlsafe()
+            p.locator('#username').fill('history'+str(width));p.locator('#password').fill(password);p.locator('form button').click()
             p.locator('.kalari .plot').wait_for()
             before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
             kalari=p.request.get(origin+'/api/kalari').json()
@@ -228,7 +230,15 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert 'Interval 2 · Similar' not in drill.inner_text()
                 advance(2);advance(3)
                 assert note.input_value()=='Private volume observation'
-                click('Reveal instrument and date')
+                academy_before=p.request.get(origin+'/api/academy').json()
+                def save():
+                    assert view.get_by_role('button',name='Save observation').count()==0
+                    prior=len(requests)
+                    click('Reveal instrument and date')
+                    click('Save observation')
+                    drill.get_by_text('Saved to your practice notebook.',exact=True).wait_for()
+                    assert requests[prior:]==[('POST',origin+'/api/academy/notebook')]
+                save()
                 click('Restart')
                 p.get_by_text('No verified candle revealed yet.').wait_for()
                 assert 'Instrument and date hidden' in view.inner_text() and note.count()==0
@@ -244,6 +254,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 note.fill('Private volatility observation')
                 advance(7)
                 assert note.input_value()=='Private volatility observation'
+                save()
                 click('New blind drill')
                 p.get_by_text('No verified candle revealed yet.').wait_for()
                 assert objective.input_value()=='trend' and note.count()==0
@@ -257,7 +268,54 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             click('Markets');view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
             p.reload();p.locator('.kalari .plot').wait_for()
             click('Historical practice');view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
+            if not genuine:
+                p.get_by_text('No verified candle revealed yet.').wait_for()
+                book=view.get_by_role('region',name='Private practice notebook')
+                def history_reads():return [r for r in requests if url in r[1]]
+                prior=history_reads()
+                click('Practice notebook')
+                expect(book.get_by_role('article')).to_have_count(2)
+                assert 'Volatility · Wider' in book.inner_text() and 'Volume · Similar' in book.inner_text()
+                assert 'Private volume observation' in book.inner_text() and 'Private volatility observation' in book.inner_text()
+                assert book.locator('time').count()==2 and book.get_by_role('link').count()==0
+                assert p.evaluate('document.documentElement.scrollWidth')==width
+                if os.getenv('CAPTURES'):book.screenshot(path=os.environ['CAPTURES']+f'/book-{width}.png')
+                click('Remove observation 1');click('Cancel')
+                assert book.get_by_role('article').count()==2
+                click('Remove observation 1');click('Confirm removal')
+                expect(book.get_by_role('article')).to_have_count(1)
+                assert history_reads()==prior and 'Private volatility observation' not in book.inner_text()
+                assert p.request.get(origin+'/api/academy').json()==academy_before
+                assert p.request.get(origin+'/api/lab?mode=replay').json()['account']==before
+                assert p.request.get(origin+'/api/kalari').json()==kalari
+                click('Close notebook')
+                # A new login in another tab must not swap notebooks under this page.
+                other=p.context.new_page()
+                other.goto(origin+'/');other.locator(".kalari .plot").wait_for()
+                def signout(page):
+                    page.locator('form[action="/logout"]').evaluate('form => form.requestSubmit()')
+                    page.wait_for_url(origin+'/login')
+                signout(other)
+                assert p.request.post(origin+'/api/academy/notebook',headers={'Origin':origin},data={'action':'notebook-list'}).status==401
+                other.get_by_role('link',name='Create account').click()
+                other.locator('#username').fill('reader'+str(width));other.locator('#password').fill(secrets.token_urlsafe())
+                other.locator('form button').click();other.locator('.kalari .plot').wait_for()
+                click('Practice notebook')
+                book.get_by_text('Reopen practice in your current session.').wait_for()
+                assert book.get_by_role('article').count()==0
+                other.get_by_role('button',name='Historical practice').click()
+                other.get_by_role('button',name='Practice notebook').click()
+                other.get_by_text('No saved observations yet.',exact=False).wait_for()
+                assert 'Private volume observation' not in other.locator('body').inner_text()
+                signout(other);other.close()
+                p.goto(origin+'/login')
+                p.locator('#username').fill('history'+str(width));p.locator('#password').fill(password)
+                p.locator('form button').click();p.locator('.kalari .plot').wait_for()
+                click('Historical practice');click('Practice notebook')
+                expect(book.get_by_role('article')).to_have_count(1)
+                assert 'Private volume observation' in book.inner_text()
+                print('PASS',width,'private save, reset, session change, reload, cancel/remove, sign-out, stale tab and account isolation, unchanged Academy view and trading books')
             assert not errors,errors
-            p.close();print('PASS',width,'genuine' if genuine else 'synthetic','distinct runs, update without duplicate, restart and session switch, explicit blind reveal, comparison export no extra reads or prices/notes, removal/clear/reload, account unchanged')
+            context.close();print('PASS',width,'genuine' if genuine else 'synthetic','distinct runs, update without duplicate, restart and session switch, explicit blind reveal, comparison export no extra reads or prices/notes, removal/clear/reload, account unchanged')
         browser.close()
     finally:proc.terminate();proc.wait()
