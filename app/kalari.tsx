@@ -1,4 +1,4 @@
-import {Arena,Transfer,type Book} from './arena';
+import {Arena,Transfer,ArenaPositions,Holding,ExitReview,utc,type Review,type Book} from './arena';
 import {useEffect,useRef,useState} from 'react';
 import {CandlePlot,Change} from './candles';
 
@@ -16,7 +16,7 @@ type Run={
  positions:Record<string,{units:number}>;
  result:{eligible:boolean;returnBasisPoints:number;netCents:number}|null;
  receipt:{amount:number;run:string}|null;
- last:{symbol:string;kind:string;shares:number;price:number;step:number}|null;
+ last:{symbol:string;kind:string;shares:number;price:number;step:number;review?:Review}|null;
 };
 const usd=(n:number)=>'$'+(n/100).toFixed(2);
 const clock=(step:number)=>{
@@ -192,17 +192,21 @@ export default function Kalari({portfolio=false}:{portfolio?:boolean}){
   <div className="line"><h2>{arena?'Ankathattu':'Kalari Thara'} portfolio</h2><span className="sourceTag">PAPER ONLY</span></div>
   <p>Settled cash <strong>{usd(arena&&book?book.cash:v.cash)}</strong></p>
   <h3>Positions</h3>
-  {arena&&book?(Object.keys(book.positions).length?<ul>{Object.entries(book.positions).map(([symbol,shares])=><li key={symbol}>{symbol} · {shares} {shares===1?'share':'shares'}</li>)}</ul>:<p>No open positions.</p>):
-   Object.keys(v.positions).length?<ul>{Object.entries(v.positions).map(([symbol,{units}])=><li key={symbol}>{symbol} · {units/1000} {units===1000?'share':'shares'}</li>)}</ul>:<p>No open positions.</p>}
+  {arena&&book?<ArenaPositions book={book} offline={offline}/>:
+   Object.keys(v.positions).length?Object.entries(v.positions).map(([symbol,{units}])=>
+    <Holding key={symbol} symbol={symbol} shares={units/1000} cost={v.last?.review?.costs[symbol]}
+     mark={v.quotes.find(x=>x.symbol===symbol)?.cents} stamp={'Replay '+clock(v.step)+' ET'}/>):<p>No open positions.</p>}
   {arena&&book?<><h3>Arena activity</h3>{book.order&&<p>Pending {book.order.side} · {book.order.shares} {book.order.symbol}</p>}
-   {book.last?<p>Last fill · {book.last.side} {book.last.shares} {book.last.symbol} at {usd(book.last.price)}</p>:<p>No fills yet.</p>}</>:<>
+   {book.last?<><p>Last fill · {book.last.side} {book.last.shares} {book.last.symbol} at {usd(book.last.price)} · {book.market?utc(book.last.filledMs):'Simulated +'+book.last.filledMs/1000+'s'}</p>
+    {book.last.side==='sell'&&<ExitReview review={book.last.review}/>}</>:<p>No fills yet.</p>}</>:<>
    <h3>Kalari progress</h3><p>{finished?'Round complete':v.step+' of '+v.length+' intervals'} · {bp===undefined?'Return unavailable':(bp/100).toFixed(2)+'% net return'}</p>
    <progress max="1000" value={Math.max(0,bp??0)} aria-label="Progress toward ten percent"/>
-   {v.last&&<p>Last order · {v.last.kind} {v.last.shares} {v.last.symbol} at {usd(v.last.price)}</p>}
+   {v.last&&<p>Last order · {v.last.kind} {v.last.shares} {v.last.symbol} at {usd(v.last.price)} · Replay {clock(v.last.step)} ET</p>}
+   {v.last?.kind==='sell'&&<ExitReview review={v.last.review}/>}
    <Rounds key={v.run+finished}/></>}
   <h3>Arena unlock</h3>
   <p>{funded?'Ankathattu funded. Its paper balance is separate.':ready?'Transfer ready. Review the offer in Markets to fund Ankathattu.':disabled?'Ankathattu is off. Transfers and orders are unavailable.':'Locked. Finish a Kalari round with at least 10% net return to qualify.'}</p>
- </section>:arena&&book?<Arena key={symbol} book={book} busy={busy||offline} send={send} symbol={symbol} back={()=>switchMode(false)}/>:<div className={book&&finished?'kGrid fundedRound':'kGrid'}>
+ </section>:arena&&book?<Arena offline={offline} key={symbol} book={book} busy={busy||offline} send={send} symbol={symbol} back={()=>switchMode(false)}/>:<div className={book&&finished?'kGrid fundedRound':'kGrid'}>
   <div className="instrument">
    <div className="line"><h2>{q.symbol} <small>{q.name}</small></h2><span className="sourceTag">SYNTHETIC</span></div>
     <div className="last"><strong>{q.cents?usd(q.cents):'No quote'}</strong>

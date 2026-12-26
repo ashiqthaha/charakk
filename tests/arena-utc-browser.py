@@ -119,6 +119,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click(old,'Next print');see(old,'Ineligible print ignored. Order pending.')
         assert book(old)['tick']==1
         at(7200000);see(a,'Data gap')
+        see(a,'Synthetic quote unavailable');see(a,'Unrealized paper P/L unavailable')
         assert a.get_by_role('button',name='Paper buy',exact=True).is_disabled()
         at(49799000);see(a,'Open')
         submit(a);at(49800000);see(a,'Closed')

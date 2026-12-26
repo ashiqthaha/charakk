@@ -86,16 +86,50 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert book['last']['filledMs']>book['last']['submittedMs']
             assert post(a,action).status==409 and view(a)['arena']==book
             capture('fill')
-            a.goto(origin+'/#kalari');a.reload();click('Open Ankathattu');see('Filled on a later eligible synthetic print.')
+            a.reload();click('Kalari');see('Filled on a later eligible synthetic print.')
             assert view(a)['arena']==book and view(a,'/api/kalari/rounds')==saved
             assert view(a,'/api/lab')['account']==legacy
             assert view(other)['arena']['cash']==0 and not view(other)['arena']['positions']
+            assert a.request.get(origin+'/api/history-reference').status in (403,404,503)
+            first=book['last']['price']
+            for side in ['buy','sell']:
+                click('Paper '+side);click('Submit paper order');see('Waiting for a later eligible print.')
+                for msg in ['Ineligible print ignored. Order pending.','Stale print ignored. Order pending.']:
+                    click('Next print');see(msg)
+                    assert view(a)['arena']['last']==book['last']
+                click('Next print');see('Filled on a later eligible synthetic print.')
+                book=view(a)['arena']
+                if side=='buy':total=first+book['last']['price']
+            cost=(total+1)//2
+            sale=book['last']['review']['exit']
+            assert sale==dict(cost=cost,proceeds=book['last']['price'],realized=book['last']['price']-cost)
+            assert book['last']['review']['costs']=={'KITE':total-cost}
+            assert view(other)['arena']['last'] is None
+            a.reload();click('Portfolio');see('Ankathattu portfolio')
+            see('Synthetic quote unavailable');see('Unrealized paper P/L unavailable')
+            see('Realized paper P/L on this sale +$%.2f'%(sale['realized']/100))
+            assert view(a)['arena']==book
+            capture('sale')
             click('Sign out');a.wait_for_url('**/login')
             assert post(a,action).status==401
             a.close()
             a=other
             click('Kalari');see('10:00 ET')
             assert not view(a)['positions']
+            a.get_by_label('Practice company').select_option('COVE')
+            for i,(side,n) in enumerate([('buy',2),('buy',1),('sell',1)]):
+                if i==1:click('+10 min');see('10:10 ET')
+                a.get_by_label('Whole shares').fill(str(n))
+                click('Paper '+side);click('Confirm '+side)
+                a.get_by_text('Last '+side+' · '+str(n)+' COVE').wait_for()
+            before=view(a)
+            a.reload();click('Portfolio');see('Kalari Thara portfolio')
+            see('Average entry $35.79 · Basis $71.58')
+            see('Unrealized paper P/L +$0.16')
+            see('Realized paper P/L on this sale +$0.08')
+            assert before==view(a)
+            capture('partial')
+            click('Markets');see('10:10 ET')
             click('New Session');click('Confirm new session');see('Synthetic · Early close')
             a.get_by_label('Replay speed').select_option('4');click('Play')
             a.get_by_text('Replay complete',exact=True).wait_for(timeout=40000)

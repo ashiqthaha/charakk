@@ -1,3 +1,4 @@
+import {paperBasis} from '../lib/paper-basis.mjs';
 import {resolve,status,timeline,version} from './arena-timeline.mjs';
 import {paperFill} from '../lib/arena-clock.mjs';
 import {syntheticArenaBank} from './arena-bank.mjs';
@@ -30,10 +31,11 @@ function execute(book,filledMs,price){
  book.order=null;
  if(buy&&cost>book.cash){book.message='Order cancelled. Insufficient cash at the new price.';return;}
  book.cash+=buy?-cost:cost;
- const held=(book.positions[symbol]??0)+(buy?shares:-shares);
+ const prior=book.positions[symbol]??0;
+ const held=prior+(buy?shares:-shares);
  if(held)book.positions[symbol]=held;
  else delete book.positions[symbol];
- book.last={...order,filledMs,price};
+ book.last={...order,filledMs,price,review:paperBasis(book.last,symbol,prior,side,shares,price)};
  book.message='Filled on a later eligible synthetic print.';
 }
 

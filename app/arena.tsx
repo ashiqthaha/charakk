@@ -6,17 +6,46 @@ type Order={symbol:string;shares:number;side:string;submittedMs:number};
 type Candle={endMs:number;open:number;high:number;low:number;close:number};
 type Market={version:string;nowMs:number;status:string;asOfMs:number|null;
  quotes:{symbol:string;cents:number|null;bars:Candle[]}[]};
-const utc=(ms:number)=>new Date(ms).toISOString().replace('T',' ').replace('Z',' UTC');
+export const utc=(ms:number)=>new Date(ms).toISOString().replace('T',' ').replace('Z',' UTC');
 export type Book={
  market?:Market;
  rev:number;tick:number;cash:number;message:string;
  positions:Record<string,number>;order:Order|null;
- last:(Order&{price:number;filledMs:number})|null;
+ last:(Order&{price:number;filledMs:number;review?:Review})|null;
  receipt:{run:string;amount:number;settlement:Mark[]|null}|null;
  offer:{cash:number;total:number;marks:Mark[]}|null;
 };
 type Props={book:Book;busy:boolean;send:(kind:string,values?:object)=>void};
 const money=(n:number)=>'$'+(n/100).toFixed(2);
+
+export type Review={costs:Record<string,number>;exit?:{cost:number;proceeds:number;realized:number}};
+const signed=(n:number)=>(n<0?'−':n>0?'+':'')+money(Math.abs(n));
+
+export function Holding({symbol,shares,cost,mark,stamp}:{
+ symbol:string;shares:number;cost?:number;mark?:number|null;stamp?:string
+}){
+ const gain=cost!==undefined&&mark?shares*mark-cost:null;
+ return <div>
+  <strong>{symbol} · {shares} {shares===1?'share':'shares'}</strong>
+  <div>Average entry {cost===undefined?'unavailable':money(cost/shares)}{cost!==undefined&&' · Basis '+money(cost)}</div>
+  <div>{mark?'Synthetic '+money(mark)+' · '+stamp:'Synthetic quote unavailable'}</div>
+  <div>Unrealized paper P/L {gain===null?'unavailable':signed(gain)}</div>
+ </div>;
+}
+export function ExitReview({review}:{review?:Review}){
+ const sale=review?.exit;
+ return sale?<p>Sale proceeds {money(sale.proceeds)} · Average cost of shares sold {money(sale.cost)}<br/>
+  <strong>Realized paper P/L on this sale {signed(sale.realized)}</strong></p>:
+  <p>Realized paper P/L unavailable · Entry cost unknown</p>;
+}
+export function ArenaPositions({book,offline}:{book:Book;offline:boolean}){
+ const market=book.market;
+ const asOf=!offline&&market?.status==='open'?market.asOfMs:null;
+ return <>{Object.entries(book.positions).map(([symbol,shares])=>
+  <Holding key={symbol} symbol={symbol} shares={shares} cost={book.last?.review?.costs[symbol]}
+   mark={asOf?market?.quotes.find(q=>q.symbol===symbol)?.cents:null} stamp={asOf?utc(asOf):undefined}/>)}
+  {!Object.keys(book.positions).length&&<p>No open positions.</p>}</>;
+}
 
 export function Transfer({book,busy,send,open}:{open:()=>void}&Props){
  const [choice,pick]=useState('');
@@ -44,7 +73,7 @@ export function Transfer({book,busy,send,open}:{open:()=>void}&Props){
  </section>;
 }
 
-export function Arena({book,busy,send,symbol,back}:Props&{symbol:string;back:()=>void}){
+export function Arena({book,busy,send,symbol,back,offline}:Props&{offline:boolean;symbol:string;back:()=>void}){
  const {order,last,positions,cash,market}=book;
  const quote=market?.quotes.find(q=>q.symbol===symbol);
  const bars=quote?.bars.map(b=>({endMs:b.endMs,date:utc(b.endMs).slice(0,16),open:b.open/100,
@@ -77,10 +106,9 @@ export function Arena({book,busy,send,symbol,back}:Props&{symbol:string;back:()=
   </div>
   <aside>
    <h3>Arena portfolio</h3>
-   {Object.entries(positions).map(([s,n])=><p key={s}>{s} · {n} {n===1?'share':'shares'}</p>)}
-   {!Object.keys(positions).length&&<p>No open positions.</p>}
+   <ArenaPositions book={book} offline={offline}/>
    {last&&<><h3>Last fill</h3><p>{last.side} · {last.shares} {last.symbol} at {money(last.price)}</p>
-    <p>Submitted {stamp(last.submittedMs)} · Filled {stamp(last.filledMs)}</p></>}
+    <p>Submitted {stamp(last.submittedMs)} · Filled {stamp(last.filledMs)}</p>{last.side==='sell'&&<ExitReview review={last.review}/>}</>}
    <p>Fictional trades only. This balance stays separate from Kalari and the main portfolio.</p>
    <button onClick={back}>Return to Kalari</button>
   </aside>
