@@ -39,7 +39,14 @@ export function mergeBatches(inputs,output,clock=Date.now){
    const info=chart.symbols(),header=JSON.stringify([m.version,m.sourceId,m.sourceLabel,m.attribution,m.minDelayMs]);
    check(common===null||common===header,'Conflicting source terms or attribution');common=header;
    const audit=JSON.parse(read(join(dir,'import-report.json'),12_000_000));
-   check(audit.sourceId===source&&audit.manifestSha256===item.sha256&&Array.isArray(audit.inputs)&&PIN.test(audit.planSha256)&&Array.isArray(audit.calendarEvidence)&&audit.calendarEvidence.length>0&&audit.calendarEvidence.every(x=>typeof x==='string'&&x.startsWith('https://')),'Missing reviewed import provenance');
+   const {manifestSha256,...provenance}=audit;
+   check(m.provenanceSha256===SHA(bytes(provenance)),'Unpinned or altered batch provenance');
+   check(audit.sourceId===source&&manifestSha256===item.sha256&&Array.isArray(audit.inputs)&&PIN.test(audit.planSha256)&&Array.isArray(audit.calendarEvidence)&&audit.calendarEvidence.length>0&&audit.calendarEvidence.every(x=>typeof x==='string'&&x.startsWith('https://')),'Missing reviewed import provenance');
+   const acquired=audit.inputs[0]?.acquiredAt;
+   check(typeof acquired==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(acquired)&&
+    Date.parse(acquired)>=Date.parse('2026-10-07T04:00:00Z')&&Date.parse(acquired)<=clock()&&
+    audit.inputs.every(r=>r.basis==='hf-iex-raw/split-only/2026-10-06'&&r.acquiredAt===acquired),
+    'Mixed or unverified RAW price basis or receipt');
    const uniqueReports=new Map(audit.inputs.map(x=>[x.symbol,x]));
    check(uniqueReports.size===audit.inputs.length&&uniqueReports.size===info.symbols.length,'Batch provenance mismatch');
    for(const {symbol,count} of info.symbols){
@@ -48,6 +55,7 @@ export function mergeBatches(inputs,output,clock=Date.now){
     symbols.add(symbol);issuers.add(r.issuerId);
     check(symbols.size<=150,'More than 150 symbols');
     for(const s of sessions){
+     check(s.availableMs===Math.max(s.closeMs+86400000,Date.parse(acquired)),'Tape acquisition mismatch');
      check(!tapes.has(s.sha256),'Duplicate tape');tapes.add(s.sha256);
      const n=Math.ceil((s.closeMs-s.openMs)/600000);
      const end=chart.view(s.sha256,n);check(end.windows.length===n&&chart.view(s.sha256,0).windows.length===0,'Invalid tape coverage');
@@ -61,11 +69,12 @@ export function mergeBatches(inputs,output,clock=Date.now){
   check(entries.length>0&&entries.length<=150*366,'Invalid catalog size');
   const [version,sourceId,sourceLabel,attribution,minDelayMs]=JSON.parse(common);
   entries.sort((a,b)=>a.symbol.localeCompare(b.symbol)||a.openMs-b.openMs);
-  const manifest=bytes({version,sourceId,sourceLabel,attribution,minDelayMs,sessions:entries});
+  const audit={sourceId,batches:[...pins],inputs:reports,activation:'NOT ENABLED'};
+  const manifest=bytes({version,provenanceSha256:SHA(bytes(audit)),sourceId,sourceLabel,attribution,minDelayMs,sessions:entries});
   check(manifest.length<=12_000_000,'Manifest too large');
   const pin=SHA(manifest);
   writeFileSync(join(tmp,'manifest.json'),manifest,{flag:'wx',mode:0o600});
-  writeFileSync(join(tmp,'merge-report.json'),bytes({sourceId,manifestSha256:pin,batches:[...pins],inputs:reports,activation:'NOT ENABLED'}),{flag:'wx',mode:0o600});
+  writeFileSync(join(tmp,'merge-report.json'),bytes({...audit,manifestSha256:pin}),{flag:'wx',mode:0o600});
   // Never overwrite target; publish manifest last.
   mkdirSync(target,{mode:0o700});
   for(const s of entries)renameSync(join(tmp,s.sha256+'.json'),join(target,s.sha256+'.json'));

@@ -76,7 +76,8 @@ def catalog(source, files, pin):
     require(PIN.fullmatch(pin) and MANIFEST in files, 'missing pin or manifest')
     raw = read(source / MANIFEST, files[MANIFEST])
     require(hashlib.sha256(raw).hexdigest() == pin, 'manifest mismatch')
-    sessions = parse(raw)['sessions']
+    manifest = parse(raw)
+    sessions = manifest['sessions']
     require(isinstance(sessions, list) and 1 <= len(sessions) <= MAX, 'session count')
     names = {}
     for row in sessions:
@@ -86,11 +87,17 @@ def catalog(source, files, pin):
     names[MANIFEST] = pin
     reports = REPORTS.intersection(files)
     require(len(reports) <= 1 and set(files) - reports == set(names), 'inventory mismatch')
-    # The report is not covered by the external manifest pin. Never publish it.
+    # Reports stay private. Staged runtime copies omit them. New source
+    # reports, when supplied, must match the commitment in the manifest.
     for report in reports:
         audit = parse(read(source / report, files[report]))
         require(audit['sourceId'] == 'hf-iex-raw' and audit['manifestSha256'] == pin,
                 'report mismatch')
+        if 'provenanceSha256' in manifest:
+            del audit['manifestSha256']
+            body = json.dumps(audit, separators=(',', ':'), ensure_ascii=False) + '\n'
+            require(hashlib.sha256(body.encode()).hexdigest() == manifest['provenanceSha256'],
+                    'provenance mismatch')
     return names
 
 

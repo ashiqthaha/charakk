@@ -7,19 +7,20 @@ import {createHash} from 'node:crypto';
 import {mergeBatches} from '../ops/merge-hf-reference.mjs';
 import {historyChart} from '../vm/history-chart.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex'), pack=o=>Buffer.from(JSON.stringify(o)+'\n');
-const op=Date.parse('2026-06-01T13:30:00Z'), day=86400000, now=()=>op+2*day;
+const op=Date.parse('2026-11-02T13:30:00Z'), day=86400000, now=()=>op+2*day;
 function fixture(t){
  const root=mkdtempSync(join(tmpdir(),'charakk-merge-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
- const make=(name,symbol,issuer,attribution='reviewed terms')=>{
+ const make=(name,symbol,issuer,attribution='reviewed terms',basis='hf-iex-raw/split-only/2026-10-06')=>{
   const dir=join(root,name);mkdirSync(dir,{mode:0o700});
   const meta={symbol,issuerId:issuer,exchange:'IEX',currency:'USD',openMs:op,closeMs:op+600000,availableMs:op+day+600000};
   const tape=pack({version:1,sourceId:'hf-iex-raw',...meta,bars:Array.from({length:10},(_,i)=>({startMs:op+60000*i,open:10,high:11,low:9,close:10,volume:1})),verifiedEmptyMinutes:[]});
   const pin=sha(tape);
-  const manifest=pack({version:1,sourceId:'hf-iex-raw',sourceLabel:'IEX fixture',attribution,minDelayMs:day,sessions:[{sha256:pin,...meta}]});
+  const audit={sourceId:'hf-iex-raw',inputs:[{symbol,issuerId:issuer,rawSha256:'a'.repeat(64),sessions:1,basis,acquiredAt:new Date(op+day+600000).toISOString()}],calendarEvidence:['https://example.test/fixture'],planSha256:'b'.repeat(64)};
+  const manifest=pack({version:1,provenanceSha256:sha(pack(audit)),sourceId:'hf-iex-raw',sourceLabel:'IEX fixture',attribution,minDelayMs:day,sessions:[{sha256:pin,...meta}]});
   const hash=sha(manifest);
   writeFileSync(join(dir,pin+'.json'),tape,{mode:0o600});
   writeFileSync(join(dir,'manifest.json'),manifest,{mode:0o600});
-  writeFileSync(join(dir,'import-report.json'),pack({sourceId:'hf-iex-raw',manifestSha256:hash,inputs:[{symbol,issuerId:issuer,rawSha256:'a'.repeat(64),sessions:1}],calendarEvidence:['https://example.test/fixture'],planSha256:'b'.repeat(64)}),{mode:0o600});
+  writeFileSync(join(dir,'import-report.json'),pack({...audit,manifestSha256:hash}),{mode:0o600});
   return {dir,sha256:hash,pin};
  };
  return {make,root,out:join(root,'out')};
@@ -35,6 +36,8 @@ test('combine pinned batches, exact tape bytes, provenance and runtime no lookah
  assert.throws(()=>mergeBatches([a,b],f.out,now));
 });
 for(const [name,make] of [
+ ['mixed adjustment',f=>f.make('b','BBB','two',undefined,'legacy-dividends')],
+ ['edited audit',f=>{const b=f.make('b','BBB','two'),p=join(b.dir,'import-report.json'),a=JSON.parse(readFileSync(p));a.inputs[0].rawSha256='c'.repeat(64);writeFileSync(p,pack(a));return b;}],
  ['duplicate ticker',f=>f.make('b','AAA','two')],
  ['duplicate issuer',f=>f.make('b','BBB','one')],
  ['attribution conflict',f=>f.make('b','BBB','two','changed terms')],

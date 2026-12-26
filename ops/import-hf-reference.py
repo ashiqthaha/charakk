@@ -20,6 +20,8 @@ from zoneinfo import ZoneInfo
 MIN = 60_000
 DAY = 86_400_000
 SOURCE = "hf-iex-raw"
+# Local review identifier for the correction documented on the HF issues page.
+BASIS = "hf-iex-raw/split-only/2026-10-06"
 LABEL = "HF Data Library · IEX-only, split-adjusted historical prints"
 ATTRIBUTION = (
     "Elkassabgi, A. (2026), HF Data Library, DOI: 10.5281/zenodo.19501604. "
@@ -162,6 +164,7 @@ def read_symbol(path, expected_sha, sessions, acquired, now):
                 if available > now:
                     too_recent += 1
                     continue
+                require(start + MIN <= acquired, "Minute postdates the acquisition receipt")
                 bucket = rows.setdefault(day, {})
                 bar = price_bar(row, start)
                 if start in bucket:
@@ -176,12 +179,13 @@ def read_symbol(path, expected_sha, sessions, acquired, now):
 
 
 def bundle(plan, input_dir, target_dir, now):
-    require(set(plan) == {"version", "acquiredAt", "calendar", "symbols"} and plan["version"] == 1, "Unexpected import plan")
+    require(set(plan) == {"version", "acquiredAt", "calendar", "symbols"} and plan["version"] == 2, "Unexpected import plan")
     require(input_dir.is_dir() and input_dir.resolve() == input_dir, "Use an absolute regular input directory")
     require(target_dir.parent.is_dir() and target_dir.parent.resolve() == target_dir.parent and not target_dir.exists(), "Target must be a new directory")
     require(target_dir.parent.stat().st_mode & 0o022 == 0 and target_dir.parent.stat().st_uid == os.getuid(), "Output parent must be private and operator-owned")
     acquired = ms(plan["acquiredAt"])
-    require(0 <= acquired <= now, "Acquisition timestamp is not in the future")
+    # No exact publication time on changeover day. Require a later receipt.
+    require(ms("2026-10-07T04:00:00Z") <= acquired <= now, "Require a post-correction RAW receipt")
     sessions = calendar(plan["calendar"])
     identities = plan["symbols"]
     require(isinstance(identities, list) and 1 <= len(identities) <= 150, "Use 1–150 reviewed symbols")
@@ -189,7 +193,9 @@ def bundle(plan, input_dir, target_dir, now):
     catalog, reports, symbols, issuers = [], [], set(), set()
     try:
         for item in identities:
-            require(set(item) == {"symbol", "issuerId", "identityEvidence", "file", "sha256"}, "Unexpected reviewed symbol record")
+            require(set(item) == {"symbol", "issuerId", "identityEvidence", "file", "sha256", "basis", "acquiredAt"}, "Unexpected reviewed symbol record")
+            require(item["basis"] == BASIS and item["acquiredAt"] == plan["acquiredAt"],
+                    "Mixed or unverified RAW price basis or receipt")
             symbol, issuer, digest = item["symbol"], item["issuerId"], item["sha256"]
             require(isinstance(symbol, str) and SYMBOL.fullmatch(symbol) and symbol not in symbols, "Duplicate or invalid symbol")
             require(isinstance(issuer, str) and ID.fullmatch(issuer) and issuer not in issuers, "Duplicate or invalid issuer identity")
@@ -199,7 +205,7 @@ def bundle(plan, input_dir, target_dir, now):
             require(path.name.upper() == (symbol + "_raw.csv").upper(), "File/symbol mismatch")
             symbols.add(symbol); issuers.add(issuer)
             rows, report = read_symbol(path, digest, sessions, acquired, now)
-            emitted = 0
+            observed = set()
             for day in sorted(rows):
                 op, close = sessions[day]
                 bars = [b for _, b in sorted(rows[day].items()) if b is not None]
@@ -212,13 +218,21 @@ def bundle(plan, input_dir, target_dir, now):
                 with (tmp/(pin+".json")).open("xb") as f:
                     f.write(payload)
                 catalog.append(dict(sha256=pin, **metadata))
-                emitted += 1
-            reports.append(dict(symbol=symbol, issuerId=issuer, rawSha256=digest, sessions=emitted, **report))
+                observed.add(day)
+            # Missing rows never certify a closure or an empty market.
+            unavailable = [day for day, slot in sessions.items()
+                           if slot and slot[1] + DAY <= now and day not in observed]
+            reports.append(dict(symbol=symbol, issuerId=issuer, rawSha256=digest,
+                                acquiredAt=item["acquiredAt"], basis=item["basis"],
+                                sourceUnavailable=unavailable, sessions=len(observed), **report))
         require(catalog, "No published sessions in reviewed files")
-        manifest = json_bytes(dict(version=1, sourceId=SOURCE, sourceLabel=LABEL, attribution=ATTRIBUTION, minDelayMs=DAY, sessions=catalog))
+        audit = dict(sourceId=SOURCE, inputs=reports, calendarEvidence=plan["calendar"]["evidence"],
+                     closed=[day for day, slot in sessions.items() if slot is None],
+                     planSha256=sha(json_bytes(plan)), activation="NOT APPROVED / NOT ENABLED")
+        manifest = json_bytes(dict(version=1, provenanceSha256=sha(json_bytes(audit)), sourceId=SOURCE, sourceLabel=LABEL, attribution=ATTRIBUTION, minDelayMs=DAY, sessions=catalog))
         require(len(manifest) <= 12_000_000, "Manifest too large")
         (tmp/"manifest.json").write_bytes(manifest)
-        (tmp/"import-report.json").write_bytes(json_bytes(dict(sourceId=SOURCE, manifestSha256=sha(manifest), inputs=reports, calendarEvidence=plan["calendar"]["evidence"], planSha256=sha(json_bytes(plan)), activation="NOT APPROVED / NOT ENABLED")))
+        (tmp/"import-report.json").write_bytes(json_bytes(dict(**audit, manifestSha256=sha(manifest))))
         for file in tmp.iterdir():
             file.chmod(0o600)
         # Exclusive directory creation cannot overwrite an existing target.

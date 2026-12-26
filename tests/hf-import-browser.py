@@ -11,9 +11,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     now=int(datetime.datetime.now(datetime.timezone.utc).timestamp()*1000)
     def packed(obj):return json.dumps(obj,separators=(',',':')).encode()
     def sha(b):return hashlib.sha256(b).hexdigest()
-    plan=dict(version=1,acquiredAt='2026-12-20T12:00:00Z',
+    plan=dict(version=2,acquiredAt='2026-12-20T12:00:00Z',
               calendar=json.loads(Path('ops/calendars/iex-2026.json').read_text()), symbols=[])
-    for symbol,price_series in [('DEMO',[('2026-12-01',100)]),('TEST',[('2026-12-01',10),('2026-12-02',50)])]:
+    # Synthetic observations bracketing the documented open-session holes.
+    missing=['2026-05-04','2026-11-25','2026-11-27','2026-11-30','2026-12-10']
+    for symbol,price_series in [('AAA',[('2026-12-01',100)]),('BAC',[('2026-05-01',10),('2026-05-05',50),('2026-11-24',60),('2026-12-01',70),('2026-12-09',80),('2026-12-11',90)])]:
         lines=['datetime,Date,Time,Open,High,Low,Close,Volume,source']
         for date,price in price_series:
             yy,mm,dd=date.split('-')
@@ -21,13 +23,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 lines.append(f'{date} 09:{30+i}:00,{mm}/{dd}/{yy},09{30+i},{price+i},{price+i+1},{price+i-1},{price+i+.5},2,iex')
         raw=('\n'.join(lines)+'\n').encode()
         name=symbol+'_raw.csv';(input_dir/name).write_bytes(raw)
-        plan['symbols'].append(dict(symbol=symbol,issuerId='fixture.'+symbol,identityEvidence='https://example.test/fixture',file=name,sha256=sha(raw)))
+        plan['symbols'].append(dict(acquiredAt=plan['acquiredAt'],basis=loader.BASIS,symbol=symbol,issuerId='fixture.'+symbol,identityEvidence='https://example.test/fixture',file=name,sha256=sha(raw)))
     result=loader.bundle(plan,input_dir,data,now)
-    assert result['sessions']==3
+    assert result['sessions']==7
     # Deliberately label synthetic data before displaying it in the private test.
     m=json.loads((data/'manifest.json').read_bytes());m['sourceLabel']='Synthetic RAW fixture only (not market data)'
     manifest=packed(m);(data/'manifest.json').write_bytes(manifest);entries=m['sessions']
-    assert len(entries)==3
+    assert len(entries)==7
     db=tmp+'/fixture.sqlite'
     env=dict(PATH=os.environ['PATH'],PORT='0',CHARAKK_DB=db,CHARAKK_SIGNUPS='open',CHARAKK_MARKET_ENABLED='false',CHARAKK_SYNTHETIC_ARENA='paper',CHARAKK_KALARI_V2='on', CHARAKK_HISTORICAL_CHART='on', CHARAKK_HISTORICAL_DISPLAY_APPROVED='yes', CHARAKK_HISTORICAL_SOURCE='hf-iex-raw', CHARAKK_HISTORICAL_MANIFEST_SHA256=sha(manifest),CHARAKK_HISTORICAL_DIR=str(data))
     proc=subprocess.Popen(['node','vm/server.mjs'],env=env,stdout=subprocess.PIPE)
@@ -65,9 +67,16 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             if os.getenv('CAPTURES'):p.screenshot(path=os.environ['CAPTURES']+'/historical-'+str(width)+'.png',full_page=True)
             click('Restart');p.get_by_text('No verified candle revealed yet.').wait_for()
             assert not p.get_by_text('100.00',exact=True).count()
-            p.get_by_label('US instrument').select_option('TEST')
+            p.get_by_label('US instrument').select_option('BAC')
             p.get_by_label('Session date').wait_for()
             p.get_by_label('Session date').select_option(entries[1]['sha256'])
+            query=p.get_by_role('searchbox',name='Year, month or day (UTC)')
+            for day in missing:
+                query.fill(day)
+                p.get_by_text('No matching sessions. Current session kept.').wait_for()
+                assert p.get_by_role('button',name='Choose random session').is_disabled()
+                assert p.get_by_label('Session date').input_value()==entries[1]['sha256']
+            click('Clear dates')
             click('Reveal next 10 min');p.get_by_text('10.00',exact=True).wait_for()
             p.get_by_label('Session date').select_option(entries[2]['sha256'])
             p.get_by_text('No verified candle revealed yet.').wait_for()

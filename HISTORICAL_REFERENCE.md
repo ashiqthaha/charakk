@@ -120,7 +120,7 @@ must not mix securities) and create a reviewed import plan JSON:
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "acquiredAt": "COPY VERIFIED UTC FROM DOWNLOAD RECEIPT",
   "calendar": {
     "start": "2026-01-01",
@@ -133,10 +133,24 @@ must not mix securities) and create a reviewed import plan JSON:
     "issuerId": "REVIEWED-STABLE-ISSUER-ID",
     "identityEvidence": "https://REVIEWED-ISSUER-INFORMATION",
     "file": "AAPL_raw.csv",
+    "acquiredAt": "COPY SAME VERIFIED BATCH RECEIPT UTC",
+    "basis": "hf-iex-raw/split-only/2026-10-06",
     "sha256": "COPY MATCHING RAW DOWNLOAD SHA256"
   }]
 }
 ```
+
+Version 2 plans require an independently reviewed RAW receipt for each file.
+Match the exact symbol, file, SHA-256 and receipt UTC. The basis string is
+Charakk's local review label for the [October 6 correction](https://hfdatalibrary.com/pages/issues).
+The CSV cannot prove its adjustment history. Confirm the source version
+independently and retain that evidence with the receipt. If unknown, stop.
+Use a separate import per receipt. Only receipts from October 7 Eastern
+onward qualify because the correction time on October 6 is uncertain.
+Never relabel older files. New manifests commit to the private report
+(excluding the circular manifestSha256 field). The merger requires these
+commitments, so unversioned batches need a fresh verified import before merging.
+Retain the original approvals and pins separately for any older releases.
 
 The supplied 2026 calendar was verified from IEX's own equities schedule
 and Dec 24 announcement. It has 251 sessions, two abbreviated days (Nov 27
@@ -149,6 +163,14 @@ complete 365-day calendar for multi-year imports.
 ```sh
 python3 ops/import-hf-reference.py --plan /private/reviewed-plan.json --input /private/hf-raw-YYYYMMDD --output /private/historical-candidate-YYYYMMDD
 ```
+
+Check the private report's closed calendar dates and each symbol's
+sourceUnavailable dates. The latter are open sessions past the delay window
+with no usable observations. They cannot prove that no trades took place.
+The December 24, 2026 errata include November 25, 27 (early close), 30,
+December 10 and 13 ticker-specific gaps including BAC on May 4. Keep these
+dates open on the calendar. Only actual reviewed observations may restore
+a session after repair. Do not require an old session count.
 
 The import validates exact pinned RAW CSV bytes, timestamps against the redundant Date/Time columns when both are present, and Eastern zone including DST, explicit calendar days, early closes,
 bounded price/volume and issuer/file mapping. Identical duplicates are
