@@ -27,6 +27,9 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
  try{
   await start();
   assert.deepEqual(await (await get('/health')).json(),{ok:true,paperOnly:true});
+  // Browsers send `Origin: null` on form posts from a no-referrer page, which the same-origin check rejects.
+  assert.equal((await get('/login')).headers.get('referrer-policy'),'same-origin');
+  assert.equal((await fetch(origin+'/login',{method:'POST',headers:{origin:'null'},body:new URLSearchParams({username:'player_a',password:'a separate practice password!'}),redirect:'manual'})).status,403);
   assert.equal((await get('/api/lab')).status,401);
   const a=await signup('player_a'),b=await signup('player_b');
   assert.match(await (await get('/',a)).text(),/data-signed="1"/);

@@ -44,7 +44,7 @@ const ttl=7*86400, windowMs=15*60000;
 const attempts=new Map();let hashing=0;
 const assets=new Map([['/assets/client.js',['text/javascript; charset=utf-8','client.js']],['/assets/style.css',['text/css; charset=utf-8','style.css']],['/favicon.svg',['image/svg+xml','favicon.svg']]].map(([url,[mime,path]])=>[url,[mime,readFileSync(new URL('./dist/'+path,import.meta.url))]]));
 function response(res,code,body,mime='application/json; charset=utf-8',extra={}){
- res.writeHead(code,{'Content-Type':mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; connect-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",...extra});
+ res.writeHead(code,{'Content-Type':mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; connect-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",...extra});
  res.end(mime.startsWith('application/json')?JSON.stringify(body):body);
 }
 const html=(res,markup,status=200)=>response(res,status,'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Charakk · Paper trading lab</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assets/style.css">'+markup+'</html>','text/html; charset=utf-8');
