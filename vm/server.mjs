@@ -256,7 +256,7 @@ const server=createServer(async(req,res)=>{
    if(method!=='POST'||req.url!==pathname||!sameSite(req)||req.headers['x-practice-notebook']!==notebookScope(session)||
       !req.headers['content-type']?.startsWith('application/json'))return response(res,403,{error:'Reopen practice.'});
    try{
-    const input=JSON.parse(await body(req,512));
+    const input=JSON.parse(await body(req,7000));
     stillSignedIn();
     return response(res,200,await drills.request(drillScope,input,stillSignedIn));
    }catch{return response(res,409,{error:'Drill unavailable. Start a new drill.'});}

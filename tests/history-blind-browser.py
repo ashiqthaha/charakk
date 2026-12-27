@@ -11,9 +11,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     root=Path(tmp);directory=root/'history';directory.mkdir()
     start=1735828200000
     meta=dict(issuerId='fictional.DEMO',symbol='DEMO',exchange='XTEST',currency='USD',
-              openMs=start,closeMs=start+1800000,availableMs=start+1800000+86400000)
+              openMs=start,closeMs=start+2400000,availableMs=start+2400000+86400000)
     tape=packed(dict(version=1,sourceId='hf-iex-raw',**meta,verifiedEmptyMinutes=[],
-        bars=[dict(startMs=start+i*60000,open=5,high=6,low=4,close=5,volume=1) for i in range(30)]))
+        bars=[dict(startMs=start+i*60000,open=5,high=6,low=4,close=5,volume=1) for i in range(40)]))
     (directory/(sha(tape)+'.json')).write_bytes(tape)
     older=json.loads(tape)
     for key in ('openMs','closeMs','availableMs'):older[key]-=86400000
@@ -100,6 +100,61 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 ticket=p.locator('#root').get_attribute('data-resume-drill')
                 assert bool(ticket)==expected and bool(p.get_by_role('button',name='Resume blind drill').count())==expected
                 return ticket
+            if not os.getenv('HISTORY_TEST_DIR'):
+                click('Start guided drill');zero()
+                priorToken=responses[0].json()['token']
+                p.get_by_label('Practice objective').select_option('volatility')
+                step('Reveal next 10 min',1);step('Reveal next 10 min',2)
+                click('Wider')
+                p.get_by_text('Mark reference levels',exact=True).click()
+                click('Mark level')
+                line=p.locator('[data-testid="reference-line-2:close"]')
+                expect(line).to_have_count(1)
+                step('Reveal next 10 min',3)
+                note='My private observation'
+                p.locator('#practice-reflection').fill(note)
+                other=p.context.new_page()
+                other.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') else r.abort())
+                other.goto(origin+'/')
+                oldTicket=other.locator('#root').get_attribute('data-resume-drill')
+                with p.expect_response(lambda r:r.url==url and r.request.post_data_json['action']=='pause') as saved:
+                    click('Pause and keep draft')
+                assert saved.value.ok
+                data=saved.value.request.post_data_json
+                assert data['draft']['levels']==[{'step':2,'field':'close'}]
+                p.locator('.kalari .plot').wait_for()
+                assert not post(p,'pause',priorToken,steps=3,draft=data['draft']).ok
+                assert not post(q,'pause',priorToken,steps=3,draft=data['draft']).ok
+                other.get_by_role('button',name='Resume blind drill').click()
+                other.get_by_text('This paused drill is unavailable',exact=False).wait_for()
+                assert note not in other.content()
+                other.close()
+                click('Portfolio');click('Markets')
+                ticket=landing(True)
+                assert oldTicket!=ticket and note not in p.content()
+                assert not q.request.post(url,data=dict(action='resume',ticket=ticket),headers={
+                    'Origin':origin,'X-Practice-Notebook':q.locator('#root').get_attribute('data-notebook')}).ok
+                click('Resume blind drill')
+                expect(p.locator('#practice-reflection')).to_have_value(note)
+                expect(line).to_have_count(1)
+                expect(p.locator('.practiceFocus')).to_contain_text('Volatility')
+                expect(p.get_by_role('region',name='Guided observation')).to_contain_text('Interval 2 · Wider')
+                assert 'Instrument and date hidden' in p.locator('body').inner_text()
+                assert p.evaluate('document.documentElement.scrollWidth')==width
+                assert note not in p.evaluate('JSON.stringify([localStorage,sessionStorage,location.href])')
+                history=[r for r in responses if '/api/history-' in r.url]
+                assert len(history)==1 and history[0].json()['prefix']['steps']==3
+                assert len(history[0].json()['prefix']['windows'])==3
+                assert snapshot()==state
+                step('Back',2);step('Back',1)
+                expect(line).to_have_count(0)
+                assert note not in p.locator('body').inner_text() and not p.locator('#practice-reflection').count()
+                assert p.get_by_role('button',name='Pause and keep draft').is_disabled()
+                click('Restart');zero()
+                assert not line.count() and p.get_by_label('Practice objective').input_value()=='trend'
+                p.reload();p.locator('.kalari .plot').wait_for()
+                requests.clear();responses.clear()
+                print('PASS',width,'paused draft, stale tab, owner isolation, exact prefix, rewind, reset')
             click('Start guided drill');zero()
             original=responses[0].json()['token']
             step('Reveal next 10 min',1);step('Reveal next 10 min',2);step('Back',1)

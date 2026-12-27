@@ -156,7 +156,7 @@ export function historyChart(config,clock=Date.now) {
 }
 
 // One opaque draw per authenticated session. The chart instance is bound to
-// one approved source and manifest. No owner IDs, prices or client picks stored.
+// one approved source and manifest. Temporary drafts retain interval references, never candle values.
 export function blindPractice(chart,manifest,clock=Date.now){
  const active=new Map(),ttl=20*60_000,limit=512;
  function sweep(){
@@ -178,7 +178,7 @@ export function blindPractice(chart,manifest,clock=Date.now){
   if(!row||row.revealed||row.known||row.high<0||row.until<=clock())return null;
   return row.offer;
  }
- function apply(scope,{action,token,steps,ticket}){
+ function apply(scope,{action,token,steps,ticket,draft}){
   if(!scope)fail();
   if(action==='draw'||action==='reset'){
    sweep();
@@ -193,7 +193,7 @@ export function blindPractice(chart,manifest,clock=Date.now){
    const known=action==='reset'&&(prior.revealed||prior.known);
    active.set(scope,{token:next,session,until:clock()+ttl,high:-1,revealed:false,known,
     sourceId:sourceId==='hf-iex-raw'?sourceId:'fixture'});
-   return {kind,token:next,durationMs:session.closeMs-session.openMs,
+   return {kind,token:next,...(known?{resumable:false}:{}),durationMs:session.closeMs-session.openMs,
     sourceId:sourceId==='hf-iex-raw'?sourceId:'fixture'};
   }
   if(action==='resume'){
@@ -203,17 +203,40 @@ export function blindPractice(chart,manifest,clock=Date.now){
    const prefix=apply(scope,{action:'view',token:row.token,steps:row.cursor});
    if(row.until<=clock())fail();
    return {kind:prefix.kind,sourceId:row.sourceId,token:row.token,
-    durationMs:row.session.closeMs-row.session.openMs,prefix,high:row.high};
+    durationMs:row.session.closeMs-row.session.openMs,prefix,high:row.high,
+    ...(row.draft?{draft:row.cursor>=row.draft.steps?row.draft:{objective:row.draft.objective}}:{})};
   }
   const row=current(scope,token),s=row.session;
+  if(action==='pause'){
+   // Only checkpoint the current frontier. Never advance or fetch a tape here.
+   if(row.known||row.revealed||steps!==row.cursor||steps!==row.high||!draft)fail();
+   const {objective,mark,levels,reflection,volume}=draft;
+   const choiceCounts=new Map([['trend',3],['volume',4],['volatility',4]]);
+   const observed=n=>Number.isInteger(n)&&n>0&&n<=steps&&row.observed?.includes(n);
+   if(!choiceCounts.has(objective)||typeof volume!=='boolean'||typeof reflection!=='string'||
+      reflection.length>1000||!Array.isArray(levels)||levels.length>3)fail();
+   if(mark!==null&&(!observed(mark.step)||row.observed[0]===mark.step||
+      !Number.isInteger(mark.index)||mark.index<0||mark.index>=choiceCounts.get(objective)))fail();
+   const refs=levels.map(({step,field})=>{
+    if(!observed(step)||!['open','high','low','close'].includes(field))fail();
+    return {step,field};
+   });
+   // Rotate both handles so a stale tab cannot overwrite a paused draft.
+   row.draft={objective,steps,volume,reflection,levels:refs,mark:mark&&{step:mark.step,index:mark.index}};
+   row.token=randomBytes(32).toString('base64url');
+   row.offer=randomBytes(32).toString('base64url');
+   return {paused:true};
+  }
   if(action==='reveal'&&row.high>=0){
    const {kind,identity}=chart.view(s.sha256,0);
+   delete row.draft;
    row.revealed=true;
    return {kind,identity,manifest};
   }
   if(action!=='view'||!Number.isSafeInteger(steps)||steps<0||steps>row.high+1)fail();
   const view=chart.view(s.sha256,steps);
   if(row.cursor!==steps)row.offer=randomBytes(32).toString('base64url');
+  row.observed=view.windows.flatMap((w,i)=>w.coverage==='traded'?[i+1]:[]);
   row.cursor=steps;
   row.high=Math.max(row.high,steps);
   return {kind:view.kind,steps,maxSteps:view.maxSteps,windows:view.windows.map(w=>({

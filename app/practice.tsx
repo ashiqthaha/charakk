@@ -47,7 +47,7 @@ function HistoricalEntry({label,start,reopen,resume}:{resume?:()=>void;label:str
   <div>
    <h2>Read a past session <span>NOT LIVE</span></h2>
    <p>{label}</p>
-   {resume&&<><p>Return to your paused chart within 20 minutes of starting. Unsaved notes and predictions reset. Starting a new drill replaces it.</p>
+   {resume&&<><p>Return to your paused chart within 20 minutes of starting. Only notes kept with Pause and keep draft return. Predictions reset. Starting a new drill replaces it.</p>
     <button type="button" className="primary" onClick={resume}>Resume blind drill</button></>}
    <p>Study 10-minute candles with the name and date hidden. Kalari and Arena use simulated prices and separate portfolios.</p>
   </div>

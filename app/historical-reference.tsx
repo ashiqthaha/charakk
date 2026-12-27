@@ -22,7 +22,8 @@ declare const __HISTORICAL_EXERCISE__:boolean;
 type RunBoard={exercise:boolean;book:ReturnType<typeof usePracticeNotebook>;allocate:()=>number;save:(snapshot:PracticeRun)=>void;ids:number[];full:boolean;open:()=>void};
 function sourceForRecap(source:Source){return source.sourceLabel+(source.sourceId==='hf-iex-raw'?' | Data provided for free by IEX. Terms: https://www.iex.io/legal/hist-data-terms; HF Data Library: https://hfdatalibrary.com/pages/terms':'');}
 function saveText(text:string,filename:string){const href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=href;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);}
-type Catalog=Source&{prefix?:View;high?:number;token?:string;durationMs?:number;symbols:{symbol:string;count:number}[];coverageStartMs:number;coverageEndMs:number};
+type Draft={objective:keyof typeof objectives;mark?:{step:number;index:number}|null;levels?:{step:number;field:PriceField}[];reflection?:string;volume?:boolean};
+type Catalog=Source&{resumable?:boolean;draft?:Draft;prefix?:View;high?:number;token?:string;durationMs?:number;symbols:{symbol:string;count:number}[];coverageStartMs:number;coverageEndMs:number};
 type Candle={open:number;high:number;low:number;close:number;volume:number};
 type Window={startMs:number;endMs:number;coverage:'traded'|'no-trades'|'unknown';candle:Candle|null};
 type View=Source&{identity:Session;steps:number;maxSteps:number;windows:Window[]};
@@ -152,17 +153,20 @@ function SpanComparison({windows,zone,a,b,setA,setB,open,setOpen,playing,info}:{
  </details>;
 }
 function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat,resumed}:{resumed?:Catalog;resetBlind?:()=>void;repeat?:KeptSession;session:Session;source:Source;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard;blind?:boolean}){
- const [objective,setObjective]=useState<keyof typeof objectives>('trend');
- const [mark,setMark]=useState<{step:number;choice:string}|null>(null);
+ const draft=blind&&resumed?.prefix?resumed.draft:undefined;
+ const [objective,setObjective]=useState<keyof typeof objectives>(draft?.objective??'trend');
+ const [mark,setMark]=useState<{step:number;choice:string}|null>(draft?.mark?{step:draft.mark.step,choice:objectives[draft.objective].choices[draft.mark.index]}:null);
  const focus=objectives[objective];
- const [showVolume,setShowVolume]=useState(false);
+ const [showVolume,setShowVolume]=useState(draft?.volume??(objective==='volume'));
+ const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState(false);
  const [revealing,askReveal]=useState(false);
  const disclosure=useRequest<{identity:Session;manifest:string}>(blind&&revealing?JSON.stringify({action:'reveal',token:session.sha256}):null);
  const identified=disclosure?.value?.identity;
  const known=identified??session;
  const [anatomyStep,setAnatomyStep]=useState(0),[anatomyOpen,setAnatomyOpen]=useState(false);
  const [spanA,setSpanA]=useState(0),[spanB,setSpanB]=useState(0),[spanOpen,setSpanOpen]=useState(false);
- const [levels,setLevels]=useState<Mark[]>([]),[levelStep,setLevelStep]=useState(0),[levelField,setLevelField]=useState<PriceField>('close'),[levelPanelOpen,setLevelPanelOpen]=useState(false);
+ const [levels,setLevels]=useState<Mark[]>(()=>draft?.levels?.reduce((list,item)=>
+  addHistoricalLevel(list,resumed!.prefix!.windows,item.step,item.field) as Mark[],[] as Mark[])??[]),[levelStep,setLevelStep]=useState(0),[levelField,setLevelField]=useState<PriceField>('close'),[levelPanelOpen,setLevelPanelOpen]=useState(false);
  const guided=blind||!!repeat;
  const concealed=blind&&!identified;
  const [prefix,setPrefix]=useState(resumed?.prefix);
@@ -173,7 +177,7 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
  const [confidence,setConfidence]=useState<Confidence|undefined>(undefined);
  const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(resumed?.high??0),verified=useRef(resumed?.high??0);
  const [mistakesOnly,setMistakesOnly]=useState(false);
- const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState('');
+ const [feedback,setFeedback]=useState(''),[reflection,setReflection]=useState(draft?.reflection??'');
  const [runId,setRunId]=useState(0),[saveNotice,setSaveNotice]=useState('');
  const [observationId,setObservationId]=useState(()=>crypto.randomUUID());
  function restart(){if(resetBlind){resetBlind();return;}setObservationId(crypto.randomUUID());setMark(null);if(guided){setShowVolume(objective==='volume');}setRunId(0);setSaveNotice('');setSpanA(0);setSpanB(0);setAnatomyStep(0);setLevels([]);setLevelStep(0);setLevelField('close');setPlaying(false);pending.current=null;furthest.current=0;verified.current=0;setMistakesOnly(false);setGuess(null);setConfidence(undefined);setScores([]);setReflection('');setFeedback('');setSteps(0);}
@@ -192,6 +196,22 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
  const selectedLevelStep=observedSteps.includes(levelStep)?levelStep:(observedSteps.at(-1)??0);
  const candidateLevel=historicalLevel(v?.windows??[],selectedLevelStep,levelField) as Mark|null;
  const visibleLevels=visibleHistoricalLevels(levels,v?.windows??[]) as Mark[];
+ const pauseRequest=useRef<AbortController|null>(null);
+ useEffect(()=>()=>pauseRequest.current?.abort(),[]);
+ async function pauseDraft(){
+  if(!v||saving||playing||revealing||steps<furthest.current)return;
+  const controller=pauseRequest.current=new AbortController();
+  setSaving(true);setSaveError(false);
+  try{
+   const result=await fetch('/api/history-blind',{signal:controller.signal,method:'POST',cache:'no-store',headers:{
+    'Content-Type':'application/json','X-Practice-Notebook':document.getElementById('root')?.dataset.notebook??''},
+    body:JSON.stringify({action:'pause',token:session.sha256,steps,draft:{objective,volume:showVolume,
+     reflection,mark:mark&&{step:mark.step,index:focus.choices.indexOf(mark.choice)},
+     levels:visibleLevels.map(({step,field})=>({step,field}))}})});
+   if(!result.ok||!(await result.json()).paused)throw Error();
+   if(!controller.signal.aborted)window.location.replace('/');
+  }catch{setSaving(false);setSaveError(true);}
+ }
  const comparison=historicalSpan(v?.windows??[],spanA,spanB);
  const eligible=Boolean(!playing&&v&&steps===v.steps&&steps>=furthest.current&&forecastNext(v,'up'));
  const directionLabel=(direction:Direction)=>direction==='up'?'Up':direction==='down'?'Down':'Unchanged';
@@ -246,7 +266,7 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
  const reflectionField=<div className="predictionReview">
     <label htmlFor="practice-reflection">What did you notice? (optional)</label>
     <textarea id="practice-reflection" maxLength={1000} rows={3} value={reflection} onChange={event=>setReflection(event.target.value)} placeholder={blind?"Describe what you saw in your own words.":"What pattern did you expect, and what surprised you?"}/>
-    <p className="quiet">Restarting or switching drills clears your draft. Leave out personal details.</p>
+    <p className="quiet">{concealed&&resumed?.resumable!==false?'Use Pause and keep draft before leaving. Starting over clears the draft.':'Restarting or switching drills clears your draft.'} Leave out personal details.</p>
  </div>;
  function downloadRecap(){
   if(concealed)return;
@@ -264,6 +284,7 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
   setRunId(id);board.save(snapshot);setSaveNotice(saved?'Comparison run updated.':'Run added to practice comparison.');
  }
 
+ if(saving)return <p role="status">Keeping draft…</p>;
  if(repeat&&failed)return <p role="alert">Kept session unavailable. The archive, session or sign-in may have changed. No other session was loaded.</p>;
  return <>
   {repeat&&<strong>Repeat practice · Known session · {repeat.symbol}</strong>}
@@ -305,6 +326,11 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
    </select>
    <span role="status">{failed?`Interval ${steps} could not be verified`:`${steps} of ${max} intervals revealed`}</span>
   </div>
+  {concealed&&!revealing&&resumed?.resumable!==false&&<div>
+   <button type="button" disabled={!v||playing||steps<furthest.current} onClick={pauseDraft}>Pause and keep draft</button>
+   <p className="quiet">Return to Markets with your focus, first impression, marked levels and reflection kept privately until 20 minutes from the start. Predictions reset. Only saved notebook entries last longer.</p>
+   {saveError&&<p role="alert">Could not confirm pause. Keep this page open to review your notes.</p>}
+  </div>}
   <p className="quiet">Playback reveals one completed interval at a time and pauses at the last interval. Pause to make a prediction.</p>
   <label><input type="checkbox" checked={showVolume} onChange={e=>setShowVolume(e.target.checked)}/> Show observed volume</label>
   {pricePlot}

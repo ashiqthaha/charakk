@@ -230,3 +230,37 @@ test('in-flight atomic replacement, later same-length drift and symlinks retire 
  renameSync(other,file);
  await assert.rejects(send('a',{action:'view',token:restored.token,steps:0}));
 });
+
+test('private pause keeps verified references only, rotates handles and never renews a drill',t=>{
+ const {cfg}=setup(t);
+ let time=now,reads=0;
+ const chart=historyChart(cfg,()=>now);
+ const {act,offer}=blindPractice({...chart,view(...args){reads++;return chart.view(...args);}},
+  cfg.CHARAKK_HISTORICAL_MANIFEST_SHA256,()=>time);
+ const {token}=act('a',{action:'draw'});
+ for(let steps=0;steps<=2;steps++)act('a',{action:'view',token,steps});
+ const draft={objective:'trend',volume:false,levels:[{step:1,field:'close'}],mark:null,reflection:'fixture'};
+ const pause={action:'pause',token,steps:2,draft},old=offer('a');
+ for(const bad of [{objective:'invalid'},{reflection:'x'.repeat(1001)},{mark:{step:2,index:0}},
+   {levels:[{step:2,field:'close'}]},{levels:[{step:3,field:'high'}]}])
+  assert.throws(()=>act('a',{...pause,draft:{...draft,...bad}}));
+ assert.throws(()=>act('a',{...pause,steps:1}));
+ assert.throws(()=>act('b',pause));
+ time+=20*M-1;
+ assert.deepEqual(act('a',pause),{paused:true});
+ const ticket=offer('a');
+ assert.notEqual(ticket,old);
+ assert.throws(()=>act('a',pause));
+ assert.throws(()=>act('a',{action:'resume',ticket:old}));
+ assert.throws(()=>act('b',{action:'resume',ticket}));
+ assert.equal(reads,3);
+ const restored=act('a',{action:'resume',ticket});
+ assert.deepEqual(restored.draft,{...draft,steps:2});
+ assert.notEqual(restored.token,token);
+ act('a',{action:'view',token:restored.token,steps:0});
+ const rewind=offer('a');
+ assert.deepEqual(act('a',{action:'resume',ticket:rewind}).draft,{objective:'trend'});
+ time++;
+ assert.equal(offer('a'),null);
+ assert.throws(()=>act('a',{action:'resume',ticket:rewind}));
+});
