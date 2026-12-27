@@ -1,3 +1,4 @@
+import {paperBasis} from '../lib/paper-basis.mjs';
 import {arenaStore} from './arena.mjs';
 import {randomUUID} from 'node:crypto';
 import {tenMinuteCandles} from './intraday-market.mjs';
@@ -130,7 +131,7 @@ function update(s,input,rotation){
   const remaining=held+(buy?units:-units);
   if(remaining)s.positions[symbol]={units:remaining};
   else delete s.positions[symbol];
-  s.last={kind,symbol,shares,price,step:s.step};
+  s.last={kind,symbol,shares,price,step:s.step,review:paperBasis(s.last,symbol,held/1000,kind,shares,price)};
  }
  s.rev++;
  return s;

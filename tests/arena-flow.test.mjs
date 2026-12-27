@@ -91,3 +91,31 @@ test('only the paper switch enables Arena and both ledgers reject supplied marks
  }
  assert.deepEqual(view(),before);
 });
+
+test('rollback writer carries existing cent basis through repeat fills and partial sales',()=>{
+ const {db,act,arena,finish,view}=setup();
+ finish();
+ assert.equal(arena('claim',{choice:'settle'})[0],200);
+ act('restart');
+ const fill=(side,shares)=>{
+  assert.equal(arena('submit',{symbol:'COVE',side,shares})[0],200);
+  const prior=view().arena.last;
+  for(let i=0;i<2;i++){
+   arena('print');
+   assert.deepEqual(view().arena.last,prior);
+  }
+  arena('print');
+  return view().arena.last;
+ };
+ act('buy',{symbol:'COVE',shares:2});
+ const first=fill('buy',2);
+ act('next');
+ act('buy',{symbol:'COVE',shares:1});
+ const second=fill('buy',1);
+ act('sell',{symbol:'COVE',shares:1});
+ const sale=fill('sell',1);
+ const total=first.price*2+second.price,cost=Math.round(total/3);
+ assert.deepEqual(view().last.review,{costs:{COVE:7158},exit:{cost:3579,proceeds:3587,realized:8}});
+ assert.deepEqual(sale.review,{costs:{COVE:total-cost},exit:{cost,proceeds:sale.price,realized:sale.price-cost}});
+ db.close();
+});
