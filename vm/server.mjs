@@ -91,7 +91,7 @@ const server=createServer(async(req,res)=>{
    return html(res,'<div id="root" data-view="leaderboard"></div><script defer src="/assets/client.js"></script>');
   }
   if(method==='GET'&&pathname==='/api/leaderboard'){
-   const rows=db.prepare(worldRanking+'SELECT displayName,mastered,firstPass,rank FROM ranked ORDER BY rank, displayName COLLATE NOCASE, displayName LIMIT 50').all();
+   const rows=db.prepare(worldRanking+'SELECT displayName,mastered,firstPass,days,rank FROM ranked ORDER BY rank, displayName COLLATE NOCASE, displayName LIMIT 50').all();
    return response(res,200,{rows,total:db.prepare('SELECT count(*) AS n FROM player_profile WHERE visible=1 AND mastered>0').get().n,missionTotal:academyView(blankAcademy()).missions.length});
   }
   if((pathname==='/signup'||pathname==='/login')&&method==='GET'){
@@ -158,7 +158,8 @@ const server=createServer(async(req,res)=>{
     const a=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(owner);
     const {mastered,firstPass,missions}=academyView(a?JSON.parse(a.saved):blankAcademy());
     const standing=p?.visible===1&&mastered>0?db.prepare(worldRanking+'SELECT rank FROM ranked WHERE owner=?').get(owner):null;
-    return {displayName:p?.displayName??'',visible:p?.visible===1,mastered,firstPass,missionTotal:missions.length,rank:standing?.rank??null};
+    const days=db.prepare('SELECT count(*) AS n FROM daily_decision WHERE owner=?').get(owner).n;
+    return {displayName:p?.displayName??'',visible:p?.visible===1,mastered,firstPass,days,missionTotal:missions.length,rank:standing?.rank??null};
    };
    if(method==='GET')return response(res,200,readProfile());
    if(!req.headers['content-type']?.startsWith('application/json'))return response(res,415,{error:'JSON required.'});
