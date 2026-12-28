@@ -29,3 +29,19 @@ export function missionView(day:string,answer?:Decision){
  return {day,id:c.id,skill:c.skill,title:c.title,brief:c.brief,facts:c.facts,before:c.before,choices:c.choices.map(({id,label})=>({id,label})),
   reveal:chosen&&answer?{choice:chosen.label,reason:answer.reason,result:chosen.result,feedback:chosen.feedback,after:c.after,benchmark:c.benchmark,lesson:c.lesson}:null};
 }
+function streak(days:string[],today:string){
+ const step=86400000;let at=Date.parse(today+'T00:00:00Z'),n=0;
+ if(days[0]!==today)at-=step;// today is still open, so a run ending yesterday is unbroken
+ for(const d of days){const t=Date.parse(d+'T00:00:00Z');if(t>at)continue;if(t<at)break;n++;at-=step;}
+ return n;
+}
+// rows: one player's decisions, newest first.
+export function missionRecord(today:string,rows:Array<{day:string}&Decision>){
+ const open=forDay(today).id,locked=rows.some(r=>r.day===today);
+ const history=rows.filter(r=>r.day<today).flatMap(r=>{
+  const c=forDay(r.day),chosen=c.choices.find(x=>x.id===r.choice);
+  // Cases repeat every six days. Until today's decision is locked, an earlier run of today's case would give away its outcome.
+  return chosen&&(locked||c.id!==open)?[{day:r.day,skill:c.skill,title:c.title,choice:chosen.label,reason:r.reason,result:chosen.result}]:[];
+ }).slice(0,30);
+ return {streak:streak(rows.map(r=>r.day),today),history};
+}

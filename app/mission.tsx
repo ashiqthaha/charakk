@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import type {missionView} from '../lib/mission';
-type Mission=ReturnType<typeof missionView>;
+import type {missionRecord,missionView} from '../lib/mission';
+type Mission=ReturnType<typeof missionView>&ReturnType<typeof missionRecord>;
 function MiniChart({before,after}:{before:number[];after?:number[]}){
  const points=after?[...before,...after.slice(1)]:before;
  const min=Math.min(...points),spread=Math.max(.01,Math.max(...points)-min);
@@ -22,7 +22,7 @@ export default function MissionRoom({onDesk}:{onDesk:()=>void}){
  function refreshMission(){setError('');setMission(null);setOption('');setReason('');reload(n=>n+1);}
  if(!mission)return <section className="panel"><p role={error?'alert':'status'}>{error||'Loading today’s mission…'}</p>{error&&<button onClick={refreshMission}>Retry</button>}</section>;
  const done=mission.reveal;
- return <section className="dailyMission"><article className="panel dailyBrief"><div className="bar"><p className="eyebrow">TODAY’S MISSION</p><span className="quiet dailyTime">{mission.day} UTC · about 3 minutes</span></div>
+ return <section className="dailyMission"><article className="panel dailyBrief"><div className="bar"><p className="eyebrow">TODAY’S MISSION</p><span className="quiet dailyTime">{mission.streak>0&&<strong className="streak">{mission.streak}-day streak · </strong>}{mission.day} UTC · about 3 minutes</span></div>
   <p className="dailySkill">{mission.skill}</p><h2>{mission.title}</h2><p className="dailyLead">{mission.brief}</p>
   <ul className="dailyFacts">{mission.facts.map(f=><li key={f}>{f}</li>)}</ul>
   <MiniChart before={mission.before} after={done?.after}/>
@@ -34,5 +34,7 @@ export default function MissionRoom({onDesk}:{onDesk:()=>void}){
    <button className="primary" disabled={busy||!option||reason.trim().length<8}>Lock decision and reveal</button>
    <p className="quiet">One recorded decision each day. This never places an order or changes your practice balance.</p>
   </form>}
- </article></section>;
+ </article>
+ {mission.history.length>0&&<details className="panel pastDecisions"><summary>Past decisions <small>({mission.history.length})</small></summary>{mission.history.map(h=><article className="journalEntry" key={h.day}><small>{h.day} · {h.skill}</small><h3>{h.title}</h3><p><strong>You chose:</strong> {h.choice}</p><p className="quiet">{h.result}</p><p className="quiet">Your reason: “{h.reason}”</p></article>)}</details>}
+ </section>;
 }

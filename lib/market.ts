@@ -1,11 +1,12 @@
 import {dailySymbols,type Quote} from './lab.ts';
 type Settings = { ALPACA_DATA_KEY?:string; ALPACA_DATA_SECRET?:string; CHARAKK_MARKET_ENABLED?:string };
 let memo:{expires:number;quotes:Quote[]}|undefined;
+export const dailyConfigured=(env:Settings)=>env.CHARAKK_MARKET_ENABLED==='true'&&!!env.ALPACA_DATA_KEY&&!!env.ALPACA_DATA_SECRET;
 export function easternDay(date=new Date()) {
  return new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
 }
 export async function market(env:Settings):Promise<{quotes:Quote[];status:string}>{
- if(env.CHARAKK_MARKET_ENABLED!=='true'||!env.ALPACA_DATA_KEY||!env.ALPACA_DATA_SECRET)return {quotes:[],status:'Daily closes are not connected. Replay is ready now.'};
+ if(!dailyConfigured(env))return {quotes:[],status:'Daily closes are not connected. Replay is ready now.'};
  if(memo&&memo.expires>Date.now())return {quotes:memo.quotes,status:'Alpaca · completed daily bars · not real-time'};
  const keys=Object.keys(dailySymbols);
  const now=new Date();

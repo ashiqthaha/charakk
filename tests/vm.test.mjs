@@ -5,6 +5,8 @@ import {once} from 'node:events';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {missionView} from '../lib/mission.ts';
 test('VM serves the app and saves isolated trading accounts across restarts',{timeout:30000},async()=>{
  const dir=await mkdtemp(join(tmpdir(),'charakk-test-'));
  const env={...process.env,PORT:'0',CHARAKK_DB:join(dir,'db.sqlite'),CHARAKK_SIGNUPS:'open',CHARAKK_MARKET_ENABLED:'false'};
@@ -34,7 +36,7 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   const a=await signup('player_a'),b=await signup('player_b');
   assert.match(await (await get('/',a)).text(),/data-signed="1"/);
   assert.ok((await get('/assets/client.js')).ok);
-  const first=await (await get('/api/lab',a)).json();assert.equal(first.account.cash,50000);
+  const first=await (await get('/api/lab',a)).json();assert.equal(first.account.cash,50000);assert.equal(first.daily,false);
   const funded=await (await action(a,'deposit')).json();assert.equal(funded.account.cash,55000);
   assert.equal((await action(a,'deposit')).status,422);
   const quote=funded.quotes[0];
@@ -86,6 +88,13 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   const original=await (await decide(a,{...decision,choice:prompt.choices[1].id,reason:'This cannot overwrite the original.'})).json();
   assert.deepEqual(original.reveal,revealed.reveal);
   assert.equal((await mission(b)).reveal,null);
+  assert.deepEqual([revealed.streak,revealed.history],[1,[]]);
+  const yesterday=new Date(Date.parse(prompt.day)-864e5).toISOString().slice(0,10),earlier=missionView(yesterday).choices[0];
+  const direct=new DatabaseSync(env.CHARAKK_DB);
+  direct.prepare('INSERT INTO daily_decision(owner,day,choice,reason) SELECT id,?,?,? FROM users WHERE username=?').run(yesterday,earlier.id,'Yesterday I sized it first.','player_a');direct.close();
+  const record=await mission(a);
+  assert.equal(record.streak,2);assert.deepEqual(record.history.map(h=>[h.day,h.choice,h.reason]),[[yesterday,earlier.label,'Yesterday I sized it first.']]);
+  assert.deepEqual((await mission(b)).history,[]);
   await stop();await start();
   assert.deepEqual((await mission(a)).reveal,revealed.reveal);
   const restoredCourse=await (await get('/api/academy',a)).json();

@@ -5,10 +5,10 @@ import {promisify} from 'node:util';
 import {readFileSync,mkdirSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {apply,initial,replayQuotes} from '../lib/lab.ts';
-import {easternDay,market} from '../lib/market.ts';
+import {dailyConfigured,easternDay,market} from '../lib/market.ts';
 import {academyView,answer,blankAcademy,writeJournal} from '../lib/academy.ts';
 import {profileFields,worldRanking} from '../lib/profile.ts';
-import {missionView,todayKey,validateDecision} from '../lib/mission.ts';
+import {missionRecord,missionView,todayKey,validateDecision} from '../lib/mission.ts';
 const config=process.env, port=Number(config.PORT??8095);
 let origin=new URL(config.PUBLIC_ORIGIN??('http://127.0.0.1:'+port)).origin;
 const secure=origin.startsWith('https:');
@@ -74,7 +74,7 @@ function okAttempt(key,max){
 }
 function sameSite(req){return req.headers.origin===origin&&req.headers['sec-fetch-site']!=='cross-site';}
 async function show(a,mode){
- return {account:a,mode,today:easternDay(),...(mode==='replay'?{quotes:replayQuotes(a.day),status:'Synthetic prices · market replay · not live'}:await market(config))};
+ return {account:a,mode,today:easternDay(),daily:dailyConfigured(config),...(mode==='replay'?{quotes:replayQuotes(a.day),status:'Synthetic prices · market replay · not live'}:await market(config))};
 }
 const server=createServer(async(req,res)=>{
  const pathname=new URL(req.url,origin).pathname,method=req.method;
@@ -143,13 +143,12 @@ const server=createServer(async(req,res)=>{
    }
    const day=todayKey();
    const prior=db.prepare('SELECT choice,reason FROM daily_decision WHERE owner=? AND day=?').get(owner,day);
-   if(method==='GET')return response(res,200,missionView(day,prior));
-   if(prior)return response(res,200,missionView(day,prior));
+   const reply=saved=>response(res,200,{...missionView(day,saved),...missionRecord(day,db.prepare('SELECT day,choice,reason FROM daily_decision WHERE owner=? ORDER BY day DESC LIMIT 366').all(owner))});
+   if(method==='GET'||prior)return reply(prior);
    let decision;
    try{decision=validateDecision(day,input);}catch(e){return response(res,422,{error:e.message});}
    db.prepare('INSERT OR IGNORE INTO daily_decision(owner,day,choice,reason) VALUES (?,?,?,?)').run(owner,day,decision.choice,decision.reason);
-   const saved=db.prepare('SELECT choice,reason FROM daily_decision WHERE owner=? AND day=?').get(owner,day);
-   return response(res,200,missionView(day,saved));
+   return reply(db.prepare('SELECT choice,reason FROM daily_decision WHERE owner=? AND day=?').get(owner,day));
   }
   if(pathname==='/api/profile'&&(method==='GET'||method==='POST')){
    if(!session)return response(res,401,{error:'Sign in to edit your profile.'});
