@@ -454,7 +454,7 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
 .clockBar button{white-space:nowrap}
 .clockBar>div{flex:1;min-width:60px;display:grid;gap:3px}
 .clockBar progress{display:block;height:8px}
-.dayBar .toDeal{display:none}
+.clockBar .toDeal{display:none}
 .clockBar small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .report{display:grid;gap:16px}
 .stamp{border-radius:14px;padding:14px 16px;background:var(--panel);border:2px solid var(--line)}
@@ -506,7 +506,7 @@ body:has(.mobileOrder dialog[open]){overflow:hidden}
  .practice .clock p:not(.eyebrow){grid-column:2;margin:0;font-size:15px;line-height:1.3}
 }
 @media(max-width:959px){
- .dayBar .toDeal{display:block;flex:1;max-width:160px}
+ .clockBar .toDeal{display:block;flex:1;max-width:160px}
  .dayBar>div{position:absolute;top:-3px;left:0;right:0}
  .dayBar progress{height:5px}
  .dayBar small{display:none}

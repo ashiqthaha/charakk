@@ -1,7 +1,7 @@
 import {useLayoutEffect,useRef,useState} from 'react';
 import {usd} from './game';
 
-export type Point={at:number;label:string;open:number;high:number;low:number;close:number};
+export type Point={at:number;label:string;open:number;high:number;low:number;close:number;live?:boolean};
 export type Level={value:number;label:string;tone:'entry'|'exit'};
 export type Mark={at:number;kind:'buy'|'sell'|'news';label:string};
 const up='#087560',down='#b34a5c',ink='#245eaa';
@@ -21,9 +21,10 @@ export function useWidth(){
 export default function DayChart({name,points,slots,ticks,levels=[],marks=[],candles}:{
  name:string;points:Point[];slots:number;ticks:{at:number;label:string}[];levels?:Level[];marks?:Mark[];candles:boolean;
 }){
- const {box,width}=useWidth(),[picked,pick]=useState<number|null>(null);
+ const {box,width}=useWidth(),[picked,pick]=useState<Point|null>(null);
  const last=points.length-1,close=points[last].close;
- const index=picked===null?null:Math.min(picked,last),shown=points[index??last];
+ // A pick stays on its own moment while the chart rolls on. Once that moment leaves, follow the latest price.
+ const found=points.findIndex(p=>p.label===picked?.label&&p.live===picked.live),index=found<0?null:found,shown=points[index??last];
  const height=Math.round(Math.min(300,Math.max(200,width*.5))),right=62,bottom=height-24;
  const all=[...points.flatMap(p=>candles?[p.high,p.low]:[p.close]),...levels.map(l=>l.value)];
  // Never zoom in so far that an ordinary wobble looks like a storm.
@@ -49,10 +50,10 @@ export default function DayChart({name,points,slots,ticks,levels=[],marks=[],can
  const grid=[.75,0,-.75].map(k=>middle+half*k).filter(value=>taken.every(t=>Math.abs(t-y(value))>=15));
  function choose(e:{clientX:number;currentTarget:Element}){
   const at=(e.clientX-e.currentTarget.getBoundingClientRect().left)/slot-.5;
-  pick(points.reduce((best,p,i)=>Math.abs(p.at-at)<Math.abs(points[best].at-at)?i:best,0));
+  pick(points.reduce((best,p)=>Math.abs(p.at-at)<Math.abs(best.at-at)?p:best));
  }
  const here=marks.filter(m=>m.at===shown.at);
- const move=(n:number)=>pick(Math.max(0,Math.min(last,(index??last)+n)));
+ const move=(n:number)=>pick(points[Math.max(0,Math.min(last,(index??last)+n))]);
  return <figure className="dayChart">
   <figcaption><b>{shown.label}</b><span>{index===null?'Latest':candles?
    'Open '+usd(shown.open)+' · High '+usd(shown.high)+' · Low '+usd(shown.low):here.map(m=>m.label).join(' · ')}</span><b>{usd(shown.close)}</b></figcaption>

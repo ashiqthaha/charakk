@@ -1,70 +1,59 @@
-"""Real local HTTP/browser navigation and paper accounts; no live data."""
-import os, secrets, subprocess, tempfile, uuid
-from playwright.sync_api import sync_playwright
+"""One clear next step, an address for every screen, and three separate paper accounts."""
+import uuid
+from game_desk import click, desk, see, widths
 
-with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
-    proc = subprocess.Popen(['node','vm/server.mjs'], stdout=subprocess.PIPE,
-        env=dict(PATH=os.environ['PATH'], PORT='0', CHARAKK_DB=tmp+'/fixture.sqlite',
-            CHARAKK_SIGNUPS='open', CHARAKK_KALARI_V2='on',
-            CHARAKK_MARKET_ENABLED='false', CHARAKK_SYNTHETIC_ARENA='paper'))
-    try:
-        origin='http://127.0.0.1:'+proc.stdout.readline().decode().split()[-1]
-        for width in (360,1366):
-            browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM','/usr/bin/chromium'),
-                args=['--no-sandbox','--disable-gpu'])
-            p=browser.new_page(viewport={'width':width,'height':844}, has_touch=width<500,
-                is_mobile=width<500)
-            p.set_default_timeout(10000)
-            def click(name):p.get_by_role('button',name=name,exact=True).click()
-            def read(path):return p.request.get(origin+path).json()
-            def post(path,body):
-                r=p.request.post(origin+path,headers={'Origin':origin},data=body)
-                assert r.ok,r.text()
-                return r.json()
-            p.goto(origin+'/')
-            p.get_by_role('link',name='Create account').click()
-            p.locator('#username').fill('modes'+str(width))
-            p.locator('#password').fill(secrets.token_urlsafe())
-            p.locator('form button').click()
-            p.locator('.kalari .plot').wait_for()
-            state=read('/api/kalari')
-            post('/api/kalari',dict(kind='buy',run=state['run'],rev=state['rev'],symbol='KITE',shares=1))
-            legacy=post('/api/lab?mode=replay',dict(kind='buy',id=str(uuid.uuid4()),symbol='JOLT',quantity='0.5',quoteCents=next(q['cents'] for q in read('/api/lab?mode=replay')['quotes'] if q['symbol']=='JOLT')))['account']
-            assert legacy['positions']['JOLT']['units']==500
-            p.reload();p.locator('.kalari .plot').wait_for()
-            click('Portfolio')
-            p.get_by_role('heading',name='Kalari Thara portfolio').wait_for()
-            p.get_by_text('KITE · 1 share',exact=True).wait_for()
-            assert not p.get_by_text('JOLT',exact=True).count()
-            p.get_by_role('heading',name='Arena unlock').wait_for()
-            assert p.evaluate('document.documentElement.scrollWidth')==width
-            click('Markets');p.locator('.kalari .plot').wait_for()
-            p.reload();p.locator('.kalari .plot').wait_for()
-            click('Simulator');p.get_by_role('heading',name='Watchlist').wait_for()
-            click('Portfolio')
-            p.locator('.holdings [aria-label="JOLT holding"]').wait_for()
-            assert not p.get_by_text('KITE · 1 share',exact=True).count()
-            p.reload();p.get_by_role('heading',name='Watchlist').wait_for()
-            click('Kalari');p.locator('.kalari .plot').wait_for()
-            # Drive the funded-Arena path using only the ordinary synthetic APIs.
-            state=read('/api/kalari')
-            state=post('/api/kalari',dict(kind='restart',run=state['run'],rev=state['rev']))
-            state=post('/api/kalari',dict(kind='buy',run=state['run'],rev=state['rev'],symbol='COVE',shares=12))
-            while state['step']<state['length']:
-                state=post('/api/kalari',dict(kind='next',run=state['run'],rev=state['rev']))
-            history=read('/api/kalari/rounds')['rounds']
-            state=post('/api/kalari',dict(kind='arena',action=dict(kind='claim',choice='settle',run=state['run'],rev=state['arena']['rev'])))
-            p.reload();click('Open Ankathattu')
-            click('Portfolio')
-            p.get_by_role('heading',name='Ankathattu portfolio').wait_for()
-            p.get_by_text('Ankathattu funded. Its paper balance is separate.',exact=True).wait_for()
-            click('Markets')
-            p.get_by_role('heading',name='Arena portfolio').wait_for()
-            p.reload();p.get_by_role('heading',name='Arena portfolio').wait_for()
-            assert read('/api/lab?mode=replay')['account']==legacy
-            assert read('/api/kalari/rounds')['rounds']==history
-            assert read('/api/kalari')['arena']==state['arena']
-            print(f'{width}px: Kalari, Simulator, and funded Arena navigation passed')
-            browser.close()
-    finally:
-        proc.terminate();proc.wait()
+with desk() as d:
+    d.serve()
+    for width in widths:
+        p=d.signup('modes'+str(width),width)
+        link=lambda name:p.get_by_role('link',name=name,exact=True).click()
+        here=lambda place:p.wait_for_function('place=>location.hash===place',arg='#'+place)
+        # A new player sees one suggestion, a true story and the road ahead.
+        assert p.locator('.hero .primary').all_inner_texts()==['Start day 1']
+        see(p,'TODAY’S TRUE STORY');see(p,'3 more clean days to enter Ankathattu, the live arena.')
+        d.check(p,'today')
+        guesses=p.locator('.story .answers button')
+        guesses.first.click();p.locator('.story [role=status] a').wait_for()
+        told=p.locator('.story').inner_text()
+        p.reload();p.locator('.story [role=status] a').wait_for()
+        assert p.locator('.story').inner_text()==told and guesses.first.is_disabled()
+        # Back, forward and reload all keep the place.
+        click(p,'Start day 1');here('kalari');p.locator('.dayChart').wait_for()
+        assert p.get_by_role('link',name='Play',exact=True).get_attribute('aria-current')=='page'
+        d.act(p,'buy',symbol='KITE',shares=1,why='trend',exit=1900)
+        p.reload();p.locator('.dayChart').wait_for();see(p,'You own 1 KITE')
+        p.go_back();see(p,'market is waiting');p.go_forward();p.locator('.dayChart').wait_for()
+        link('Today');see(p,'market is waiting');assert p.locator('.hero .primary').all_inner_texts()==['Continue']
+        # The simulator is a different account with its own holdings.
+        link('Play');here('kalari');click(p,'More');click(p,'Simulator');here('simulator')
+        p.get_by_role('heading',name='Watchlist').wait_for()
+        lab=lambda:p.request.get(d.origin+'/api/lab?mode=replay').json()
+        quote=next(q for q in lab()['quotes'] if q['symbol']=='JOLT')
+        r=p.request.post(d.origin+'/api/lab?mode=replay',headers={'Origin':d.origin},
+            data=dict(kind='buy',id=str(uuid.uuid4()),symbol='JOLT',quantity='0.5',quoteCents=quote['cents']))
+        assert r.ok;held=lab()['account']
+        p.reload();p.locator('.holdings [aria-label="JOLT holding"]').wait_for()
+        assert not p.get_by_text('You own 1 KITE').count()
+        d.check(p,'simulator')
+        link('Learn');here('learn');see(p,'Every day you finish in the kalari reveals one.')
+        for shelf,wait in [('True stories','.story'),('Skills','.syllabus'),('Basics','.lessonGrid h2'),('Journal','.journal')]:
+            click(p,shelf);p.locator(wait).first.wait_for();d.check(p)
+        # Play returns to the desk that was open last.
+        link('Play');here('simulator')
+        # The arena says what it takes, and what is switched off says so.
+        d.open(p,'arena','.hero');see(p,'NOT YET OPEN TO YOU');click(p,'Train in the kalari');here('kalari')
+        d.open(p,'live','main');see(p,'This isn’t switched on here.')
+        link('Today');click(p,'Decide');here('mission');p.locator('.dailyMission').wait_for();d.check(p,'mission')
+        # Three clean days, counting the one already open, earn the seat.
+        d.act(p,'sell',symbol='KITE',shares=1)
+        while not d.state(p).get('final'):d.act(p,'next')
+        assert d.state(p)['final']['clean'];d.day(p);d.day(p)
+        link('Today');p.reload();see(p,'YOU EARNED A SEAT');click(p,'Go to the arena');here('arena')
+        p.locator('.hero .primary').click();p.locator('.trading').wait_for()
+        arena=d.state(p)['arena']
+        assert arena['cash']==arena['stake']['amount'] and lab()['account']==held
+        d.check(p,'arena')
+        link('Me');here('me');see(p,'3 of 3');click(p,'Sign out');p.wait_for_url('**/login')
+        assert p.request.get(d.origin+'/api/kalari').status==401
+        p.context.close()
+        print(width,'PASS one next step, addresses, reload, Back, separate accounts, arena entry and sign out')

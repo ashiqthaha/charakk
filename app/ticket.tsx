@@ -1,12 +1,11 @@
 import {useRef,useState,useEffect} from 'react';
 import {apply,type Account,type Quote,type Mode,type Action} from '../lib/lab';
+import {percent,signedUsd,tone,usd} from './game';
 
-const usd=(cents:number)=>(cents/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
-const signed=(v:number)=>(v>0?'+':'')+usd(v);
 export function Delta({now,base}:{now?:number;base?:number}){
  if(now===undefined||!base)return <>—</>;
- const d=now-base,pct=100*d/base;
- return <span className={d<0?'loss':d>0?'gain':'muted'}>{signed(d)} ({d>0?'+':''}{pct.toFixed(2)}%)</span>;
+ const d=now-base;
+ return <span className={tone(d)||'muted'}>{signedUsd(d)} ({percent(Math.round(d/base*10000))})</span>;
 }
 export function Quantity({qty,setQty,busy,id}:{id:string;qty:string;setQty:(v:string)=>void;busy:boolean}){
  const drag=useRef<{x:number;units:number}|null>(null);

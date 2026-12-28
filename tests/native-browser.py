@@ -159,8 +159,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             hasResidentKey=True,hasUserVerification=True,isUserVerified=True,automaticPresenceSimulation=True)})
         def click(label):a.get_by_role('button',name=label,exact=True).click()
         def desk():
-            a.wait_for_selector('.instrument .last strong')
+            a.wait_for_selector('.today')
             assert a.url==origin+'/' and a.evaluate('document.documentElement.scrollWidth')==360
+        def visit(place,wait):a.goto(origin+'/#'+place);a.wait_for_selector(wait)
+        def leave():
+            visit('me','.leave');click('Sign out');a.wait_for_url('**/login')
         def password_form(action='Sign in',name='pilot'):
             a.fill('#username',name);a.fill('#password',password);click(action)
         def anonymous():
@@ -183,9 +186,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         if pilot:
             anonymous();password_form();desk()
         else:a.goto(origin+'/');desk()
-        click('Next session →');a.locator('.alert').wait_for()
+        visit('simulator','.instrument .last strong');click('Next session');a.locator('.receipt').wait_for()
         click('Paper buy');a.fill('#qty','0.5');click('Review buy');click('Confirm paper buy')
-        a.get_by_text('Bought 0.5 JOLT',exact=True).wait_for()
+        a.locator('.receipt').get_by_text('Bought 0.5 JOLT',exact=True).wait_for()
         saved=a.request.get(origin+'/api/lab').json()['account']
         a.goto('about:blank')
         if pilot:
@@ -193,19 +196,19 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             a.goto(origin+'/');desk()
             assert a.request.get(origin+'/api/lab').json()['account']==saved
             assert a.request.get(origin+'/api/history?symbol=AAPL').status==403
-            click('Sign out');a.wait_for_url('**/login')
+            leave()
             anonymous();password_form();desk()
             start(stage=True,history=True)
             a.goto(origin+'/');desk()
-            click('US history');a.wait_for_selector('.historyView .plot')
+            visit('history','.historyView .plot')
             assert a.locator('.body').count()==16 and not a.locator('.sides,#qty').count()
-            click('Sign out');a.wait_for_url('**/login')
+            leave()
             password_form(name='other');desk()
             assert a.request.get(origin+'/api/history?symbol=AAPL').status==403
-            assert not a.get_by_text('US history',exact=True).count()
+            visit('history','main');a.get_by_text('This isn’t switched on here.').wait_for()
             start('setup')
             a.goto(origin+'/');desk()
-            click('Sign out');a.wait_for_url('**/login')
+            leave()
             for name,pwd in [('other',password),('pilot',secrets.token_urlsafe())]:
                 assert a.request.post(origin+'/login',headers={'Origin':origin},
                     form=dict(username=name,password=pwd,intent='manage')).status==401
@@ -215,7 +218,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 form=dict(username='pilot',password=password,intent='manage')).status==403
             password_form();desk()
             assert a.request.post(origin+'/auth/register',headers={'Origin':origin},data={}).status==403
-            click('Sign out');a.wait_for_url('**/login')
+            leave()
         else:
             start('setup')
             for token in (None,assertion(subject='another'),assertion(age=901)):
@@ -234,16 +237,16 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             a.goto(origin+'/')
         proof();click('Create a passkey');desk()
         assert a.request.get(origin+'/api/history?symbol=AAPL').status==403
-        click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
+        leave();a.wait_for_load_state('networkidle')
         proof();click('Link single sign-on');desk()
-        click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
+        leave();a.wait_for_load_state('networkidle')
         if pilot:
             for method in ('Continue with SSO','Use a passkey','Sign in'):
                 if method=='Sign in':password_form()
                 else:click(method)
                 desk()
                 assert a.request.get(origin+'/api/lab').json()['account']==saved
-                click('Sign out');a.wait_for_url('**/login')
+                leave()
         a.goto('about:blank')
         start('on')
         a.context.clear_cookies()
@@ -279,15 +282,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         assert a.request.get(origin+'/api/lab').status==401
         cdp.send('WebAuthn.setUserVerified',dict(authenticatorId=authenticator['authenticatorId'],isUserVerified=True))
         for method in ('Continue with SSO','Use a passkey'):
-            click(method);desk();a.wait_for_selector('.candles svg')
+            click(method);desk();visit('simulator','.candles svg')
             assert a.request.get(origin+'/api/lab').json()['account']==saved
-            assert a.get_by_text('Live market · Off').is_disabled()
+            assert not a.get_by_text('Live market').count()
             if os.getenv('CAPTURES'):a.screenshot(path=os.environ['CAPTURES']+'/owner.png')
-            click('US history');a.wait_for_selector('.historyView .plot')
+            visit('history','.historyView .plot')
             assert not a.locator('.sides,#qty').count()
             assert a.locator('.body').count()==16
             assert a.request.get(origin+'/api/lab').json()['account']==saved
-            click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
+            leave();a.wait_for_load_state('networkidle')
             assert a.request.get(origin+'/api/lab').status==401
         a.goto('about:blank')
         a.goto(origin+'/');click('Use a passkey');desk()
@@ -300,15 +303,15 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         a.get_by_text('Could not complete sign-in.',exact=False).wait_for()
         assert a.request.get(origin+'/api/lab').status==401
         click('Continue with SSO');desk()
-        click('Sign out');a.wait_for_url('**/login')
+        leave()
         cdp.send('WebAuthn.clearCredentials',dict(authenticatorId=authenticator['authenticatorId']))
         proof();click('Create a passkey');desk()
-        click('Sign out');a.wait_for_url('**/login')
+        leave()
         revoke('sso','single sign-on')
         click('Continue with SSO');a.wait_for_url('**/login?failed=1')
         assert a.request.get(origin+'/api/lab').status==401
         click('Use a passkey');desk()
-        click('Sign out');a.wait_for_url('**/login')
+        leave()
         Provider.subject='replacement'
         proof();click('Link single sign-on');desk()
         a.goto('about:blank')

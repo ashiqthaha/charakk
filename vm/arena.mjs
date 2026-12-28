@@ -89,7 +89,8 @@ export function arenaStore(db,verify){
   if(receipt&&book.clock!==clock&&!(book.clock&&book.order)){
    const held=Object.entries(book.positions);
    for(const [symbol,shares] of held)record(book,{symbol,shares,side:'sell',submittedMs:now},now,mark(book,symbol,now));
-   book.message=held.length?'The arena has new prices. Your shares were sold at their last old price.':'';
+   book.message=held.length?'The arena has new prices. Your shares were sold at their last old price.':
+    book.order?'The arena has new prices. Your waiting order was cancelled.':'';
    book.order=null;book.clock=clock;changed=true;
    delete book.tick;
    book.stake={run:receipt.run,after:latest.get(owner).n,amount:book.cash,...book.stake,atMs:now};

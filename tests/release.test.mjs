@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,sign} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {execFileSync,spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {cp,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {basename,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {approved,approvalText,candidate} from '../ops/release-policy.mjs';
 const old='a'.repeat(40), sha='b'.repeat(40),tag='charakk-v0.4.1';
@@ -53,4 +55,26 @@ test('SQLite preflight verifies a real WAL backup and blocks schema changes, mis
   await writeFile(join(dir,'invalid.db'),'not sqlite');
   assert.throws(()=>invoke('compare',join(dir,'invalid.db')));
  }finally{db.close();await rm(dir,{recursive:true,force:true});}
+});
+test('a release starts from nothing but the files it keeps',async t=>{
+ const root=fileURLToPath(new URL('..',import.meta.url)),folder=await mkdtemp(join(tmpdir(),'charakk-kept-'));
+ let server;
+ t.after(async()=>{
+  if(server?.exitCode===null){server.kill();await once(server,'exit');}
+  await rm(folder,{recursive:true,force:true});
+ });
+ const [,list]=(await readFile(root+'ops/release-runner.sh','utf8')).match(/^keep=\((.+)\)$/m),kept=list.split(' ');
+ // A first installation copies the same files.
+ const install=await readFile(root+'ops/install-vm.sh','utf8');
+ for(const file of kept){
+  assert.ok(install.includes(basename(file)),file+' is missing from install-vm.sh');
+  await cp(root+file,join(folder,file));
+ }
+ server=spawn(process.execPath,['vm/server.mjs'],{cwd:folder,stdio:['ignore','pipe','pipe'],
+  env:{PATH:process.env.PATH,PORT:'0',CHARAKK_DB:join(folder,'practice.sqlite'),CHARAKK_MARKET_ENABLED:'false',CHARAKK_SYNTHETIC_ARENA:'paper'}});
+ let trouble='';server.stderr.on('data',d=>{trouble+=d;});
+ const said=await Promise.race([once(server.stdout,'data').then(String),once(server,'exit').then(()=>'')]);
+ assert.match(said,/listening on loopback port/,trouble);
+ const answer=await fetch('http://127.0.0.1:'+said.trim().split(' ').at(-1)+'/health');
+ assert.deepEqual(await answer.json(),{ok:true,paperOnly:true});
 });

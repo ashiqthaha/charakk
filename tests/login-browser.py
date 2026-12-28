@@ -44,9 +44,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             a.keyboard.press('Enter');a.get_by_role('alert').wait_for()
             assert a.input_value('#password')=='' and a.request.get(origin+'/api/lab').status==401
             a.fill('#username','practice');a.fill('#password',password)
-            a.keyboard.press('Enter');a.wait_for_selector('.plot')
+            a.keyboard.press('Enter');a.wait_for_selector('.today')
             assert a.request.get(origin+'/api/lab').status==200
-            a.get_by_role('button',name='Sign out').click();a.wait_for_url('**/login')
+            a.goto(origin+'/#me');a.get_by_role('button',name='Sign out').click();a.wait_for_url('**/login')
             assert a.request.get(origin+'/api/lab').status==401
             a.close()
             print(w,'PASS assets, keyboard, feedback link, denied and valid login, logout')

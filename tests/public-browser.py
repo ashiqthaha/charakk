@@ -29,9 +29,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         a.fill('#username',name);a.fill('#password',secret)
     def account():return a.request.get(origin+'/api/lab').json()['account']
     def signin(name):
-        fill(name);click('Sign in');a.wait_for_selector('.plot')
+        fill(name);click('Sign in');a.wait_for_selector('.today')
     def logout():
-        click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
+        a.goto(origin+'/#me');click('Sign out');a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
         assert a.request.get(origin+'/api/lab').status==401
     def capture(label):
         assert a.evaluate('document.documentElement.scrollWidth')==w
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         salt=secrets.token_hex(16)
         digest=hashlib.scrypt(secret.encode(),salt=salt.encode(),n=32768,r=8,p=1,maxmem=67108864).hex()
         with sqlite3.connect(db) as c:c.execute("INSERT INTO users VALUES (?,'existing',?,?)",(str(uuid.uuid4()),salt,digest))
-        a.goto(origin+'/');signin('existing');click('Next session →');a.get_by_text('Advanced to session 2',exact=True).wait_for()
+        a.goto(origin+'/');signin('existing');a.goto(origin+'/#simulator');click('Next session');a.locator('.receipt').get_by_text('Advanced to session 2',exact=True).wait_for()
         prior=account();logout();assert not events
         a.close()
         start('open');page(390,844);a.goto(origin+'/');assert not events and not a.locator('script').count();a.close()
@@ -74,16 +74,16 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             invalid=a.request.post(origin+'/signup',headers={'Origin':origin},form={'username':'practice','password':'short'})
             assert invalid.status==400 and '12–128' in invalid.text() and 'login-view.js' not in invalid.text()
             name='trader'+str(w)
-            fill(name);click('Create practice account');a.wait_for_selector('.plot')
+            fill(name);click('Create practice account');a.wait_for_selector('.today')
             assert account()['positions']=={} and not a.locator('[src*="login-view"]').count()
-            click('Paper buy');a.fill('#qty','0.5');click('Review buy');click('Confirm paper buy')
-            a.get_by_text('Bought 0.5 JOLT',exact=True).wait_for()
+            a.goto(origin+'/#simulator');click('Paper buy');a.fill('#qty','0.5');click('Review buy');click('Confirm paper buy')
+            a.locator('.receipt').get_by_text('Bought 0.5 JOLT',exact=True).wait_for()
             saved=account();assert saved['positions']['JOLT']['units']==500 and not events
             logout();check_view()
             a.goto(origin+'/signup');fill(name.upper());click('Create practice account')
             assert 'unavailable' in a.get_by_role('alert').inner_text() and not a.input_value('#password')
             assert a.request.get(origin+'/api/lab').status==401
-            fill('other'+str(w));click('Create practice account');a.wait_for_selector('.plot')
+            fill('other'+str(w));click('Create practice account');a.wait_for_selector('.today')
             assert account()['positions']=={} and not events
             logout();check_view();signin(name);assert account()==saved and not events
             a.close();print(w,'PASS fixed anonymous view, signup, validation, duplicate, isolation, login and saved holdings')

@@ -13,6 +13,7 @@ function nextStep(v:Run):Step{
  const {arena,day,final,tomorrow,step,trades,brief,result}=v;
  if(arena?.offer)return {eyebrow:arena.down?'SECOND CHANCE':'YOU EARNED A SEAT',title:'Enter Ankathattu with '+usd(arena.offer.total),
   text:'The arena is live. Prices keep moving while you’re away.',label:'Go to the arena',place:'arena'};
+ if(!day&&final)return {eyebrow:'NEW IN THE KALARI',title:'Training days are here',text:'Every day is a different market with its own news. Your older results are safe under Me.',label:'Start day 1',place:'kalari',fresh:true};
  if(!day)return {eyebrow:'KALARI',title:'You left an older session open',text:'It stopped at '+clockAt(step)+'. Finish it, or begin the new training days.',label:'Open it',place:'kalari'};
  if(final&&tomorrow)return {eyebrow:'DAY '+tomorrow.day,title:'The next morning is ready',text:tomorrow.brief,label:'Start day '+tomorrow.day,place:'kalari',fresh:true};
  if(step>3||trades!.length)return {eyebrow:'DAY '+day,title:'It’s '+clockAt(step)+' and the market is waiting',

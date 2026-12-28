@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {limit,replayStart,type Account,type Action,type Mode,type Quote} from '../lib/lab';
 import Candles,{Change} from './candles';
 import DayChart from './chart';
-import {percent,signedUsd,tone,usd} from './game';
+import {percent,reveal,signedUsd,tone,usd} from './game';
 import Positions,{Level} from './positions';
 import {Duel} from './score';
 import Ticket from './ticket';
@@ -15,7 +15,7 @@ function remembered():Mode{try{return localStorage.getItem(modeKey)==='daily'?'d
 export default function Simulator(){
  const [mode,setMode]=useState(remembered),[view,setView]=useState<View|null>(null),[ticker,setTicker]=useState('');
  const [notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,reload]=useState(0),[sure,ask]=useState(false);
- const pending=useRef(false);
+ const pending=useRef(false),desk=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   try{localStorage.setItem(modeKey,mode);}catch{}
   const abort=new AbortController();setError('');setNotice('');
@@ -52,7 +52,7 @@ export default function Simulator(){
    {replay&&basket&&marked&&<Duel you={Math.round(net/a.deposits*10000)} cents={net} hold={Math.round((basket.cents/replayStart.WIDE-1)*10000)} note="Bought the basket, slept"/>}
   </header>
   {error&&<p className="alert error" role="alert">{error}</p>}
-  <div className="terminal">
+  <div className="terminal" ref={desk}>
    <section className="instrument" aria-label="Instrument">
     <div className="line"><h2>{q.symbol} <small>{q.name}</small></h2><span className="sourceTag">{replay?'MADE UP':'DAILY CLOSE'}</span></div>
     <div className="last"><strong>{usd(q.cents)}</strong><Change value={q.cents/100} previous={previous(q)?previous(q)!/100:undefined}/></div>
@@ -87,10 +87,11 @@ export default function Simulator(){
   </div>
   <details className="panel activity"><summary>Activity · {a.log.length}</summary>{a.log.length?<div className="tableWrap"><table><thead><tr><th>When</th><th>Event</th><th>Cash change</th><th>Cash balance</th></tr></thead>
    <tbody>{a.log.map(x=><tr key={x.id}><td>{x.date}</td><td>{x.label}</td><td>{usd(x.amount)}</td><td>{usd(x.balance)}</td></tr>)}</tbody></table></div>:<p className="quiet">No activity yet.</p>}</details></div>
+  {replay&&!over&&a.day>1&&<button className="plain" disabled={busy} onClick={()=>sure?act('restart'):ask(true)}>{sure?'Yes, reset to $500':'Start over'}</button>}
   {replay&&<div className="clockBar" role="group" aria-label="Year">
    {over?<button className="primary" disabled={busy} onClick={()=>act('restart')}>Start a new year</button>:<button className="primary" disabled={busy} onClick={()=>act('next')}>Next session</button>}
-   {!over&&a.day>1&&<button disabled={busy} onClick={()=>sure?act('restart'):ask(true)}>{sure?'Yes, reset to $500':'Start over'}</button>}
-   <div><progress aria-label="Year so far" value={a.day} max={limit}/><small>Session {a.day} of {limit}</small></div>
+   <button className="toDeal" onClick={()=>reveal(desk.current!.querySelector('.mobileOrder'),'center')}>Trade</button>
+   <div><progress aria-label="Year so far" value={a.day} max={limit}/><small>{a.day} of {limit}</small></div>
   </div>}
  </section>;
 }

@@ -55,8 +55,9 @@ with tempfile.TemporaryDirectory() as d:
   with sync_playwright() as p:
    b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
    a=b.new_page(ignore_https_errors=True)
-   a.goto(origin+'/');a.wait_for_selector('.plot')
-   assert a.get_by_text('Live market · Off').is_disabled()
+   a.goto(origin+'/');a.wait_for_selector('.today')
+   a.goto(origin+'/#live');a.get_by_text('This isn’t switched on here.').wait_for()
+   a.goto(origin+'/#simulator');a.wait_for_selector('.plot');assert not a.get_by_role('button',name='Live market').count()
    assert a.request.get(origin+'/api/iex?symbol=AAPL').status==403
    a.close();proc.terminate();proc.wait()
    proc=start(True)
@@ -72,11 +73,15 @@ with tempfile.TemporaryDirectory() as d:
      fit()
      if os.getenv('CAPTURES'):a.screenshot(path=os.path.join(os.getenv('CAPTURES'),f'{label}-{width}.png'))
     def account():return a.request.get(origin+'/api/lab').json()['account']
+    def visit(place,wait):a.goto(origin+'/#'+place);a.wait_for_selector(wait)
     assert a.goto(origin+'/').status==200
-    a.wait_for_selector('.candles svg')
+    a.wait_for_selector('.today');visit('simulator','.candles svg')
     capture('desk')
     assert a.locator('.body').count()==16
-    if width<=768:assert a.get_by_text('Paper buy',exact=True).bounding_box()['y']+46<=800
+    # On a phone the order buttons sit below the chart, one tap away.
+    if width<=768:
+     trade=a.get_by_role('button',name='Trade',exact=True);assert trade.bounding_box()['y']+44<=800
+     trade.click();a.wait_for_function("()=>{const r=document.querySelector('.mobileOrder').getBoundingClientRect();return r.top>0&&r.bottom<700}")
     plot=a.get_by_role('slider')
     plot.press('Home');assert plot.get_attribute('aria-valuenow')=='1'
     plot.press('ArrowRight');assert plot.get_attribute('aria-valuenow')=='2'
@@ -91,13 +96,13 @@ with tempfile.TemporaryDirectory() as d:
     assert account()==before
     capture('review')
     click('Edit quantity');click('Review buy');click('Confirm paper buy')
-    a.get_by_text('Bought 0.5 LUMA',exact=True).wait_for()
+    a.locator('.receipt').get_by_text('Bought 0.5 LUMA',exact=True).wait_for()
     assert account()['positions']['LUMA']['units']==500
-    click('Paper sell');a.fill('#qty','0.5');click('Review sell');click('Confirm paper sell')
-    a.get_by_text('Sold 0.5 LUMA',exact=True).wait_for()
+    a.locator('.terminal').get_by_role('button',name='Paper sell',exact=True).click();a.fill('#qty','0.5');click('Review sell');click('Confirm paper sell')
+    a.locator('.receipt').get_by_text('Sold 0.5 LUMA',exact=True).wait_for()
     assert not account()['positions']
-    click('Next session →')
-    a.get_by_text('Advanced to session '+str(before['day']+1),exact=True).wait_for()
+    click('Next session')
+    a.locator('.receipt').get_by_text('Advanced to session '+str(before['day']+1),exact=True).wait_for()
     after=account()
     click('US history');a.wait_for_selector('.historyView .plot')
     assert 'Market History' in a.locator('figcaption').inner_text()
@@ -114,7 +119,7 @@ with tempfile.TemporaryDirectory() as d:
     for _ in range(15):click('Next day')
     assert not a.locator('#qty,.sides').count()
     capture('synthetic-history')
-    click('Live market');a.wait_for_selector('.plot')
+    click('Live market');a.wait_for_function("()=>document.querySelector('figcaption')?.innerText.includes('IEX')")
     assert '51.55' in a.locator('.last').inner_text() and 'IEX' in a.locator('figcaption').inner_text()
     assert 'IEX only' in a.locator('.imported').inner_text() and not a.locator('#qty,.sides').count()
     fit()
@@ -124,24 +129,22 @@ with tempfile.TemporaryDirectory() as d:
     assert a.request.post(origin+'/api/iex?symbol=AAPL',data={}).status==405
     assert a.request.post(origin+'/api/lab?mode=live',headers={'Origin':origin},data={}).status==400
     assert account()==after
-    click('Mission');a.wait_for_selector('.dailyMission')
+    visit('mission','.dailyMission')
     if width==360:
      a.locator('[name=daily-choice]').first.check();a.fill('#mission-reason','Follow a synthetic plan.')
      click('Lock decision and reveal')
     a.wait_for_selector('.debrief')
-    click('More +');click('Academy');a.wait_for_selector('.academy')
-    click('Decision journal');a.wait_for_selector('#note-title')
+    visit('skills','.academy');click('Journal');a.wait_for_selector('#note-title')
     if width==360:
      a.fill('#note-title','Synthetic plan');a.fill('#note-body','Test my fictional entry before the session.')
      click('Save note')
     a.locator('.journalEntry').first.wait_for()
-    click('Portfolio');a.wait_for_selector('.accountSummary')
-    click('Markets');a.wait_for_selector('.plot')
+    visit('simulator','.holdings')
     Proxy.active=False
     assert a.request.get(origin+'/api/iex?symbol=AAPL').status==403
     assert a.request.get(origin+'/api/history?symbol=AAPL').status==403
     Proxy.active=True
-    print(width,'PASS paper review and fills, keyboard, source isolation, mock IEX, mission and portfolio')
+    print(width,'PASS paper review and fills, keyboard, source isolation, mock IEX, mission, journal and holdings')
     a.close()
    b.close()
  finally:proc.terminate();proc.wait();h.shutdown()

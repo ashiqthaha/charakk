@@ -98,7 +98,7 @@ export default function Ankathattu({game,go}:{game:Game;go:Go}){
  const cost=book.last?.review?.costs[symbol]??null,exit=book.exits?.[symbol]?.exit??null;
  const first=q.bars[0].endMs-slotMs,slot=(ms:number)=>Math.floor((ms-first)/slotMs),now=slot(market.nowMs);
  const points=[...q.bars.map(b=>({...b,at:slot(b.endMs)-1,label:when(b.endMs)})),
-  ...(open?[{at:now,label:when(market.nowMs),open:q.lastCents,high:q.lastCents,low:q.lastCents,close:q.lastCents}]:[])];
+  ...(open?[{at:now,live:true,label:when(market.nowMs),open:q.lastCents,high:q.lastCents,low:q.lastCents,close:q.lastCents}]:[])];
  const levels:Level[]=shares?[...(cost?[{value:cost/shares,label:'You paid',tone:'entry' as const}]:[]),...(exit?[{value:exit,label:'Your exit',tone:'exit' as const}]:[])]:[];
  const marks:Mark[]=[...(market.news??[]).filter(e=>e.symbol===symbol&&e.atMs>=first).map(e=>({at:slot(e.atMs),kind:'news' as const,label:e.text})),
   ...(book.log??[]).filter(t=>t.symbol===symbol&&t.atMs>=first).map(t=>({at:slot(t.atMs),kind:t.side,label:(t.side==='buy'?'Bought ':'Sold ')+t.shares}))];
@@ -123,7 +123,8 @@ export default function Ankathattu({game,go}:{game:Game;go:Go}){
     <small>The last six hours. Gains and losses count from {when(midnight(market.nowMs))}.</small>
    </div>
    <aside>{book.order?<section className="deal" aria-label="Waiting order"><h3>{book.order.side==='buy'?'Buying ':'Selling '}{book.order.shares} {book.order.symbol}</h3>
-     <p role="status">Waiting for the next trade. This takes up to 30 seconds, and the price may move a little.</p>
+     <p role="status">{open?'Waiting for the next trade. This takes up to 30 seconds, and the price may move a little.':
+      'The market is resting. Your order goes in when it opens at '+when(reopens(market))+'.'}</p>
      <button disabled={busy} onClick={()=>send('arena',{action:{kind:'cancel',rev:book.rev}})}>Cancel</button></section>:
     !open?<p className="wait">Orders open again at {when(reopens(market))}.</p>:
     <Order key={symbol+shares} mode="live" symbol={symbol} price={q.lastCents} cash={book.cash} busy={busy||offline} act={act} holding={shares?{shares,cost,exit}:undefined}/>}</aside>

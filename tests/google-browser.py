@@ -70,10 +70,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         a.fill('#username',name);a.fill('#password',pw);a.locator('form button').click()
     def lab(a):return a.request.get(origin+'/api/lab')
     def desk(a):
-        a.wait_for_selector('.plot')
+        a.wait_for_selector('.practice')
         return lab(a).json()['account']
     def logout(a):
-        a.get_by_role('button',name='Sign out',exact=True).click()
+        a.goto(origin+'/#me');a.get_by_role('button',name='Sign out',exact=True).click()
         a.wait_for_url('**/login');a.wait_for_load_state('networkidle')
         assert lab(a).status==401
     def google(a,who,where='/auth/choose',error='',claims=None):
@@ -91,8 +91,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         start(False);a=page();a.goto(origin+'/')
         assert not a.locator('[data-auth=google]').count()
         a.get_by_text('Create account',exact=True).click();submit(a,'first');desk(a)
-        a.get_by_text('Next session →',exact=True).click()
-        a.get_by_text('Advanced to session 2',exact=True).wait_for()
+        a.goto(origin+'/#simulator');a.get_by_text('Next session',exact=True).click()
+        a.locator('.receipt').get_by_text('Advanced to session 2',exact=True).wait_for()
         prior=desk(a);logout(a)
         start(True);offline.touch();a.goto(origin+'/login')
         a.locator('[data-auth=google]').click();a.get_by_text('Google is unavailable.',exact=False).wait_for()

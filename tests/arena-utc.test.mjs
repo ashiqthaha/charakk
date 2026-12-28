@@ -154,6 +154,9 @@ test('accounts from older clocks finish their old business, then join the live m
  assert.equal(b.clock,clock);assert.deepEqual(b.positions,{});
  assert.equal(b.cash,50000-bought+sold);
  assert.deepEqual(b.log.map(x=>[x.side,x.price]),[['sell',sold],['buy',bought]]);
+ // Nothing disappears without a word, not even an order that never went in.
+ old('a',{tick:8,positions:{},order:{...buy,submittedMs:7}});
+ assert.equal(s.book('a').message,'The arena has new prices. Your waiting order was cancelled.');
  // Nothing else is worth guessing about.
  old('c',{clock:'utc-v9',positions:{},order:null});
  assert.throws(()=>s.read('c'),/Unsupported simulation clock/);

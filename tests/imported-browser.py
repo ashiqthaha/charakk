@@ -30,12 +30,12 @@ with sync_playwright() as pw:
         a.set_default_timeout(5000)
         def click(s):a.get_by_text(s,exact=True).click()
         def fit():assert a.evaluate('document.documentElement.scrollWidth')==width
-        a.goto(origin+'/')
+        a.goto(origin+'/#simulator')
         a.wait_for_selector('.candles svg')
         fit()
         requests=[]
-        a.on("request",lambda req:requests.append(req.url))
-        click('CSV replay');fit()
+        a.on('request',lambda req:requests.append((req.method,req.url)))
+        click('CSV replay');a.locator('#bars').wait_for();fit()
         assert not a.locator('.candles,.rail,#qty').count()
         csv='symbol,date,open,high,low,close,volume\nFIX.TST,2020-01-02,10,10,10,10,42\nFIX.TST,2020-01-06,11,88888,7,8,12345'
         def load(text):
@@ -56,10 +56,11 @@ with sync_playwright() as pw:
         assert a.locator('.candles tbody tr').count()==2
         click('Restart');assert '88888' not in a.locator('.imported').inner_html()
         click('Clear file');load(csv);a.wait_for_selector('.candles svg')
-        click('Simulator');assert 'Simulated' in a.locator('.candles').inner_text()
-        click('CSV replay');assert a.locator('#bars').count()==1
-        click('Simulator');fit()
-        assert requests==[],requests
-        print(width,'PASS isolated synthetic CSV, invalid bars, no lookahead, clear, no requests')
+        click('Simulator');a.locator('.simulator .candles').wait_for();assert 'Simulated' in a.locator('.candles').inner_text()
+        click('CSV replay');a.locator('#bars').wait_for();assert not a.locator('.candles').count()
+        click('Simulator');a.locator('.simulator .candles').wait_for();fit()
+        # Opening the simulator again reads its own account. Nothing about the file is ever sent.
+        assert set(requests)=={('GET',origin+'/api/lab?mode=replay')},requests
+        print(width,'PASS isolated synthetic CSV, invalid bars, no lookahead, clear, nothing uploaded')
         a.close()
     browser.close()
