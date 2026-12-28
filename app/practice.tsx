@@ -17,7 +17,7 @@ import Profiles from './profiles';
 import MissionRoom from './mission';
 type TradingDesk='kalari'|'desk';
 type MarketTab=TradingDesk|'import'|'live'|'us'|'reference';
-type Tab=MarketTab|'mission'|'history'|'academy'|'learn'|'profile';
+type Tab=MarketTab|'mission'|'history'|'academy'|'profile';
 const tradingKey='charakk.trading-desk.v1';
 const quoteModeKey='charakk.simulator-mode.v1';
 function stored(key:string){try{return typeof window==='undefined'?null:window.localStorage.getItem(key);}catch{return null;}}
@@ -27,20 +27,16 @@ function startingDesk(local:boolean):TradingDesk{
  if(typeof window!=='undefined'&&window.location.hash==='#kalari')return 'kalari';
  return stored(tradingKey)==='desk'?'desk':'kalari';
 }
-type View={account:Account;mode:Mode;quotes:Quote[];status:string;today:string};
+type View={account:Account;mode:Mode;quotes:Quote[];status:string;today:string;daily:boolean};
 const usd=(value:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(value/100);
+// Gains green, losses red, zero and unknown neutral.
+const tone=(n:number|null|undefined)=>n!=null&&n>0?'gain':n!=null&&n<0?'loss':'';
 function Spark({values}:{values:number[]}){
- if(values.length<2)return <div className="emptyChart">Advance the replay to draw the price history.</div>;
+ if(values.length<2)return <div className="emptyChart">Not enough price history for a chart yet.</div>;
  const min=Math.min(...values),span=Math.max(1,Math.max(...values)-min);
  const p=values.map((v,i)=>[10+(i/(values.length-1))*580,135-(v-min)*107/span].join(',')).join(' ');
  return <svg viewBox="0 0 600 160" className="chart" role="img" aria-label="Recent closing price trend"><defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#a2e57f" stopOpacity=".29"/><stop offset="1" stopColor="#a2e57f" stopOpacity="0"/></linearGradient></defs>{[27,54,81,108,135].map(y=><path key={y} d={'M10 '+y+'H590'} stroke="#263c34" strokeDasharray="3 7"/>)}<polygon points={'10,149 '+p+' 590,149'} fill="url(#fill)"/><polyline points={p} stroke="#a2e57f" strokeWidth="2.5" strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke"/></svg>;
 }
-const lessons=[
- ['01','Read the price','A daily close is the final price for a session, not a live bid. Charakk fills practice trades at the displayed price and does not model fees, spreads or slippage.'],
- ['02','Separate deposits from returns','Adding $50 increases the account but isn’t a gain. Net result is cash plus marked holdings, minus loan balance and all contributions.'],
- ['03','See what borrowing costs','The virtual bank charges 0.2% of the remaining loan each replay session, rounded up to a cent. Debt lowers your equity even if positions rise. No borrowing in Daily closes.'],
- ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
-];
 function HistoricalEntry({label,start,reopen,resume}:{resume?:()=>void;label:string;start:()=>void;reopen:(item:KeptSession)=>void}){
  const book=usePracticeNotebook();
  return <section className="historicalEntry" aria-label="Learn with historical sessions">
@@ -115,7 +111,7 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false,h
     <button aria-pressed={tab==='history'} onClick={()=>{setTab('history');setMore(false)}}>Portfolio</button>
     <button aria-pressed={tab==='mission'} onClick={()=>{setTab('mission');setMore(false)}}>Mission</button>
     <button aria-expanded={more} onClick={()=>setMore(!more)}>More {more?'−':'+'}</button>
-    {more&&<div className="extras">{([['academy','Academy'],['profile','Profile'],['learn','Learn']] as const).map(([k,label])=><button key={k} onClick={()=>{setTab(k);setMore(false)}}>{label}</button>)}</div>}
+    {more&&<div className="extras">{([['academy','Academy'],['profile','Profile']] as const).map(([k,label])=><button key={k} onClick={()=>{setTab(k);setMore(false)}}>{label}</button>)}</div>}
    </nav>
    {desk&&<div className="sourceBar" role="group" aria-label="Chart source">
     <button disabled={busy} aria-pressed={tab==='desk'} onClick={()=>openMarket('desk')}>{mode==='replay'?'Simulator':'Daily closes'}</button>
@@ -173,13 +169,13 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false,h
    {tab==='history'&&!kalariPortfolio&&<>
     <details className="accountSummary" key={tab} open={tab==='history'}>
      <summary>{mode==='replay'?'Simulator':'Daily closes'} · Cash {a?usd(a.cash):'…'} · Account</summary>
-     <div className="mode" aria-label="Practice mode"><button disabled={busy} data-on={mode==='replay'} onClick={()=>setMode('replay')}>Market replay</button><button disabled={busy} data-on={mode==='daily'} onClick={()=>setMode('daily')}>Daily closes</button><button disabled={busy} onClick={()=>reload(n=>n+1)}>Refresh</button></div>
+     <div className="mode" aria-label="Practice mode">{(view?.daily||mode==='daily')&&<><button disabled={busy} data-on={mode==='replay'} onClick={()=>setMode('replay')}>Market replay</button><button disabled={busy} data-on={mode==='daily'} onClick={()=>setMode('daily')}>Daily closes</button></>}<button disabled={busy} onClick={()=>reload(n=>n+1)}>Refresh</button></div>
      <div className="status"><span>{active?.status??'Loading practice account…'}</span></div>
    <div className="metrics">
     <div><small>VIRTUAL CASH</small><strong>{a?usd(a.cash):'—'}</strong></div>
     <div><small>NET EQUITY</small><strong>{equity!==null?usd(equity):'—'}</strong></div>
     <div><small>CONTRIBUTIONS</small><strong>{a?usd(a.deposits):'—'}</strong></div>
-    <div><small>NET RESULT</small><strong className={net!=null?(net<0?'down':'up'):''}>{net!==null?(net>0?'+':'')+usd(net):'—'}</strong></div>
+    <div><small>NET RESULT</small><strong className={tone(net)}>{net!==null?(net>0?'+':'')+usd(net):'—'}</strong></div>
    </div>
     </details>
      <div className="portfolioGrid"><div>
@@ -194,7 +190,6 @@ export default function Lab({signed,signIn,local=false,iex=false,history=false,h
    <section className="panel"><h2>Practice activity</h2><p className="quiet">Contributions, simulated orders and bank activity are recorded separately.</p>{a?.log.length?<div className="tableWrap"><table><thead><tr><th>When</th><th>Event</th><th>Cash change</th><th>Cash balance</th></tr></thead><tbody>{a.log.map(x=><tr key={x.id}><td>{x.date}</td><td>{x.label}</td><td>{usd(x.amount)}</td><td>{usd(x.balance)}</td></tr>)}</tbody></table></div>:<p className="quiet">No activity yet. Your account starts with $500 in practice cash.</p>}</section></div></>}
    {tab==='academy'&&<Academy onDesk={()=>openMarket(marketTab)}/>}
    {tab==='profile'&&<Profiles/>}
-   {tab==='learn'&&<section className="lessonGrid">{lessons.map(([n,title,body])=><article className="panel" key={n}><p className="eyebrow">{n}</p><h2>{title}</h2><p className="quiet">{body}</p></article>)}</section>}
   </>}
   <footer>CHARAKK / PRACTICE LAB <span>Education only. No brokerage connection. No real money.</span></footer>
  </main>

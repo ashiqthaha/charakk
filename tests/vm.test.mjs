@@ -5,6 +5,8 @@ import {once} from 'node:events';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {missionView} from '../lib/mission.ts';
 test('VM serves the app and saves isolated trading accounts across restarts',{timeout:30000},async t=>{
  const dir=await mkdtemp(join(tmpdir(),'charakk-test-'));
  const env={...process.env,PORT:'0',CHARAKK_DB:join(dir,'db.sqlite'),CHARAKK_SIGNUPS:'open',CHARAKK_MARKET_ENABLED:'false'};
@@ -34,6 +36,9 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
    assert.deepEqual(await (await get('/health')).json(),{ok:true,paperOnly:true});
   });
   assert.deepEqual(await (await get('/health')).json(),{ok:true,paperOnly:true});
+  // Browsers send `Origin: null` on form posts from a no-referrer page, which the same-origin check rejects.
+  assert.equal((await get('/login')).headers.get('referrer-policy'),'same-origin');
+  assert.equal((await fetch(origin+'/login',{method:'POST',headers:{origin:'null'},body:new URLSearchParams({username:'player_a',password:'a separate practice password!'}),redirect:'manual'})).status,403);
   assert.equal((await get('/api/lab')).status,401);
   for(const path of ['/signup','/login']){
    assert.equal((await get(path)).headers.get('referrer-policy'),'same-origin');
@@ -51,7 +56,7 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   assert.equal(home.headers.get('referrer-policy'),'same-origin');
   assert.match(await home.text(),/data-signed="1"/);
   assert.ok((await get('/assets/client.js')).ok);
-  const first=await (await get('/api/lab',a)).json();assert.equal(first.account.cash,50000);
+  const first=await (await get('/api/lab',a)).json();assert.equal(first.account.cash,50000);assert.equal(first.daily,false);
   const funded=await (await action(a,'deposit')).json();assert.equal(funded.account.cash,55000);
   assert.equal((await action(a,'deposit')).status,422);
   const quote=funded.quotes[0];
@@ -80,7 +85,7 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   assert.equal((await board()).total,0);
   const pa=await (await profile(a,'Night Finch',true)).json();
   assert.deepEqual([pa.mastered,pa.firstPass,pa.rank],[1,0,1]);
-  assert.deepEqual((await board()).rows,[{displayName:'Night Finch',mastered:1,firstPass:0,rank:1}]);
+  assert.deepEqual((await board()).rows,[{displayName:'Night Finch',mastered:1,firstPass:0,days:0,rank:1}]);
   assert.equal((await profile(b,'night finch',true)).status,409);
   await profile(b,'Market Fern',true);
   assert.equal((await board()).total,1);
@@ -103,6 +108,19 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   const original=await (await decide(a,{...decision,choice:prompt.choices[1].id,reason:'This cannot overwrite the original.'})).json();
   assert.deepEqual(original.reveal,revealed.reveal);
   assert.equal((await mission(b)).reveal,null);
+  assert.equal(revealed.reveal.others.length,prompt.choices.length-1);
+  assert.deepEqual([revealed.streak,revealed.history],[1,[]]);
+  const yesterday=new Date(Date.parse(prompt.day)-864e5).toISOString().slice(0,10),earlier=missionView(yesterday).choices[0];
+  const direct=new DatabaseSync(env.CHARAKK_DB);
+  direct.prepare('INSERT INTO daily_decision(owner,day,choice,reason) SELECT id,?,?,? FROM users WHERE username=?').run(yesterday,missionView(yesterday).id+':'+earlier.id,'Yesterday I sized it first.','player_a');direct.close();
+  const record=await mission(a);
+  assert.equal(record.streak,2);assert.deepEqual(record.history.map(h=>[h.day,h.choice,h.reason]),[[yesterday,earlier.label,'Yesterday I sized it first.']]);
+  assert.deepEqual((await mission(b)).history,[]);
+  assert.equal((await (await get('/api/profile',a)).json()).days,2);
+  // Days practiced break a tie in Academy scores, but rank after first-try answers.
+  await profile(c,'Chart Owl',true);await decide(c,decision);
+  assert.deepEqual((await board()).rows.map(x=>[x.displayName,x.firstPass,x.days,x.rank]),[['Chart Owl',1,1,1],['Market Fern',1,0,2],['Night Finch',0,2,3]]);
+  await profile(c,'Chart Owl',false);
   await stop();await start();
   assert.deepEqual((await mission(a)).reveal,revealed.reveal);
   const restoredCourse=await (await get('/api/academy',a)).json();

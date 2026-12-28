@@ -2,9 +2,15 @@
 import {useEffect,useState,useRef,type FormEvent} from 'react';
 import type {academyView} from '../lib/academy';
 type Model=ReturnType<typeof academyView>;
+const lessons=[
+ ['01','Read the price','A daily close is the final price for a session, not a live bid. Charakk fills practice trades at the displayed price and does not model fees, spreads or slippage.'],
+ ['02','Separate deposits from returns','Adding $50 increases the account but isn’t a gain. Net result is cash plus marked holdings, minus loan balance and all contributions.'],
+ ['03','See what borrowing costs','The virtual bank charges 0.2% of the remaining loan each replay session, rounded up to a cent. Debt lowers your equity even if positions rise. No borrowing in Daily closes.'],
+ ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
+];
 export default function Academy({onDesk}:{onDesk:()=>void}){
  const [data,setData]=useState<Model|null>(null),[picked,setPicked]=useState(''),[selected,setSelected]=useState<number|null>(null);
- const [panel,setPanel]=useState<'missions'|'journal'>('missions'),[kind,setKind]=useState<'plan'|'review'>('plan');
+ const [panel,setPanel]=useState<'missions'|'lessons'|'journal'>('missions'),[kind,setKind]=useState<'plan'|'review'>('plan');
  const [title,setTitle]=useState(''),[note,setNote]=useState(''),[error,setError]=useState(''),[saved,setSaved]=useState(''),[busy,setBusy]=useState(false);
  const pending=useRef(false);
  useEffect(()=>{
@@ -29,7 +35,7 @@ export default function Academy({onDesk}:{onDesk:()=>void}){
  return <section className="academy">
   <header className="academyHero"><div><p className="eyebrow">CHARAKK ACADEMY</p><h2>Build the habit, not the hype.</h2><p>Six short challenges for reading a portfolio, sizing risk, and reviewing decisions.</p></div>
    {data&&<div className="mastery"><strong>{data.mastered}/{data.missions.length} mastered</strong><progress value={data.mastered} max={data.missions.length} aria-label="Skills mastered"/><small>{data.firstPass} on the first attempt</small></div>}</header>
-  <nav className="tabs academyTabs" aria-label="Academy sections"><button data-on={panel==='missions'} onClick={()=>setPanel('missions')}>Missions</button><button data-on={panel==='journal'} onClick={()=>setPanel('journal')}>Decision journal</button><button onClick={onDesk}>Open trade desk</button></nav>
+  <nav className="tabs academyTabs" aria-label="Academy sections"><button data-on={panel==='missions'} onClick={()=>setPanel('missions')}>Missions</button><button data-on={panel==='lessons'} onClick={()=>setPanel('lessons')}>Lessons</button><button data-on={panel==='journal'} onClick={()=>setPanel('journal')}>Decision journal</button></nav>
   {error&&<p className="alert error" role="alert">{error}</p>}{saved&&<p className="alert" role="status">{saved}</p>}
   {!data&&!error&&<p role="status">Loading your progress…</p>}
   {data&&panel==='missions'&&current&&<div className="academyGrid">
@@ -38,11 +44,12 @@ export default function Academy({onDesk}:{onDesk:()=>void}){
      <fieldset disabled={busy||score?.right}><legend>{current.question}</legend>
       <div className="choices">{current.choices.map((choice,i)=><label key={choice} data-picked={(selected??score?.lastChoice)===i}><input type="radio" name={'answer-'+current.id} checked={(selected??score?.lastChoice)===i} onChange={()=>setSelected(i)}/><span>{choice}</span></label>)}</div>
      </fieldset>
-     {score&&<div className={score.right?'feedback success':'feedback'} role="status"><strong>{score.right?'Skill mastered':'Try another answer'}</strong><p>{score.why}</p>{score.right&&<p><strong>Try it at the desk:</strong> {current.practice}</p>}</div>}
+     {score&&<div className={score.right?'feedback success':'feedback'} role="status"><strong>{score.right?'Skill mastered':'Try another answer'}</strong><p>{score.why}</p>{score.right&&<><p><strong>Try it at the desk:</strong> {current.practice}</p><button onClick={onDesk}>Open the trade desk</button></>}</div>}
      {!score?.right?<button className="primary" disabled={busy||selected===null||selected===score?.lastChoice} onClick={()=>{setPicked(current.id);write({action:'answer',mission:current.id,choice:selected});}}>Check answer</button>:
       next?<button className="primary" onClick={()=>{setPicked(next.id);setSelected(null);}}>Next mission</button>:<button className="primary" onClick={()=>setPanel('journal')}>Review a decision</button>}
    </article>
   </div>}
+  {panel==='lessons'&&<section className="lessonGrid">{lessons.map(([n,title,body])=><article className="panel" key={n}><p className="eyebrow">{n}</p><h2>{title}</h2><p className="quiet">{body}</p></article>)}</section>}
   {data&&panel==='journal'&&<div className="academyGrid journalGrid">
    <form className="panel journal" onSubmit={log}><h2>Write a decision note</h2><p className="quiet">Name the reason before you trade, then review what actually happened. Don’t enter personal or brokerage details.</p>
     <div className="mode"><button type="button" data-on={kind==='plan'} onClick={()=>setKind('plan')}>Plan before a trade</button><button type="button" data-on={kind==='review'} onClick={()=>setKind('review')}>Review after a trade</button></div>

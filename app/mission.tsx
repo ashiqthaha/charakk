@@ -1,8 +1,8 @@
 'use client';
 import {estimateRisk,sizingExample} from '../lib/sizing';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import type {missionView} from '../lib/mission';
-type Mission=ReturnType<typeof missionView>;
+import type {missionRecord,missionView} from '../lib/mission';
+type Mission=ReturnType<typeof missionView>&ReturnType<typeof missionRecord>;
 const lossFormat=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:4});
 function SizingLesson({sameCase}:{sameCase:boolean}){
  const [values,setValues]=useState(sizingExample);
@@ -53,7 +53,9 @@ function MissionDebrief({before,done,onDesk}:{before:number[];done:NonNullable<M
     {step<last?<button onClick={()=>setStep(step+1)}>Next step</button>:<button onClick={()=>setStep(0)}>Replay again</button>}
    </>}
   </div>
-  {showOutcome&&<><dl><dt>Outcome of your choice</dt><dd>{done.result}</dd><dt>Benchmark</dt><dd>{done.benchmark}</dd>
+  {showOutcome&&<><dl><dt>Outcome of your choice</dt><dd>{done.result}</dd>
+   <dt>The other choices</dt><dd><ul className="otherChoices">{done.others.map(o=><li key={o.label}><strong>{o.label}:</strong> {o.result}</li>)}</ul></dd>
+   <dt>Benchmark</dt><dd>{done.benchmark}</dd>
    <dt>Risk lesson</dt><dd>{done.lesson}</dd></dl><p>{done.feedback}</p>
    <button className="primary" onClick={onDesk}>Open free practice</button></>}
  </section>;
@@ -72,7 +74,7 @@ export default function MissionRoom({onDesk}:{onDesk:()=>void}){
  function refreshMission(){setError('');setMission(null);setOption('');setReason('');reload(n=>n+1);}
  if(!mission)return <section className="panel"><p role={error?'alert':'status'}>{error||'Loading today’s mission…'}</p>{error&&<button onClick={refreshMission}>Retry</button>}</section>;
  const done=mission.reveal;
- return <section className="dailyMission"><article className="panel dailyBrief"><div className="bar"><p className="eyebrow">SIMULATED MISSION</p><span className="quiet dailyTime">{mission.day} UTC · about 3 minutes</span></div>
+ return <section className="dailyMission"><article className="panel dailyBrief"><div className="bar"><p className="eyebrow">TODAY’S MISSION</p><span className="quiet dailyTime">{mission.streak>0&&<strong className="streak">{mission.streak}-day streak · </strong>}{mission.day} UTC · about 3 minutes</span></div>
   <p className="dailySkill">{mission.skill}</p><h2>{mission.title}</h2><p className="dailyLead">{mission.brief}</p>
   <ul className="dailyFacts">{mission.facts.map(f=><li key={f}>{f}</li>)}</ul>
   {done?<MissionDebrief key={mission.day} before={mission.before} done={done} onDesk={onDesk}/>:<>
@@ -85,5 +87,7 @@ export default function MissionRoom({onDesk}:{onDesk:()=>void}){
    <button className="primary" disabled={busy||!option||reason.trim().length<8}>Lock decision and reveal</button>
    <p className="quiet">One recorded decision each day. This never places an order or changes your practice balance.</p>
   </form></>}
- </article></section>;
+ </article>
+ {mission.history.length>0&&<details className="panel pastDecisions"><summary>Past decisions <small>({mission.history.length})</small></summary>{mission.history.map(h=><article className="journalEntry" key={h.day}><small>{h.day} · {h.skill}</small><h3>{h.title}</h3><p><strong>You chose:</strong> {h.choice}</p><p className="quiet">{h.result}</p><p className="quiet">Your reason: “{h.reason}”</p></article>)}</details>}
+ </section>;
 }

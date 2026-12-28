@@ -11,6 +11,13 @@ test('virtual contribution is separate from returns and can only be made once a 
  assert.throws(()=>run(a,'deposit'),/already/);
  const b=run(run(a,'next'),'deposit');assert.equal(b.cash,60000);
 });
+test('replay opens with a full chart without moving any session price',()=>{
+ for(const [day,cents] of [[1,[9170,14046,3846,5200,9994]],[2,[9134,13979,3874,5144,10098]],[40,[9412,14031,3706,5029,10382]],[252,[13497,18059,4299,5566,12824]]]){
+  const quotes=replayQuotes(day);
+  assert.deepEqual(quotes.map(q=>q.cents),cents);
+  for(const q of quotes){assert.equal(q.history.length,32);assert.equal(q.history.at(-1),q.cents);assert.ok(q.history.every(p=>p>=400));}
+ }
+});
 test('fractional trades and basis, plus cash and short limits',()=>{
  const a=initial(), q=replayQuotes(1)[0], order={symbol:q.symbol,quantity:'0.5',quoteCents:q.cents};
  const b=run(a,'buy',order);assert.equal(b.positions[q.symbol].units,500);assert.equal(b.cash,50000-Math.ceil(q.cents/2));

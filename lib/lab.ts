@@ -9,15 +9,15 @@ export const initial = ():Account => ({cash:50000,deposits:50000,debt:0,interest
 export const limit=252;
 const replayKeys=Object.keys(replaySymbols);
 export const replayStart:Record<string,number>={JOLT:8875,LUMA:14245,ROOT:3840,BOND:5200,WIDE:10100};
+// Price multiplier for symbol i in session k. Keep the sum's order: it fixes every replay price.
+const factor=(i:number,k:number)=>1+Math.sin(k*(1.73+i*.11)+i*2.31)*[.028,.019,.013,.008,.011][i]+(k>=9&&k<=13?-.018:k>=29&&k<=31?.021:Math.cos(k*.36+i)*.004)+[.0018,.0013,.0008,.0005,.001][i];
 export function replayQuotes(day:number):Quote[] {
  return replayKeys.map((symbol,i)=>{
-  const history=[];
+  // 30 sessions before the replay starts, worked backwards from the opening price, so session 1 already has a chart.
   let p=replayStart[symbol];
-  for(let k=1;k<=day;k++){
-   const noise=Math.sin(k*(1.73+i*.11)+i*2.31)*[.028,.019,.013,.008,.011][i];
-   const phase=k>=9&&k<=13?-.018:k>=29&&k<=31?.021:Math.cos(k*.36+i)*.004;
-   p=Math.max(400,Math.round(p*(1+noise+phase+[.0018,.0013,.0008,.0005,.001][i]))); history.push(p);
-  }
+  const history=[p];
+  for(let k=0;history.length<31;k--)history.unshift(Math.max(400,Math.round(history[0]/factor(i,k))));
+  for(let k=1;k<=day;k++){p=Math.max(400,Math.round(p*factor(i,k)));history.push(p);}
   return {symbol,name:replaySymbols[symbol as keyof typeof replaySymbols],cents:p,history:history.slice(-32),date:'Session '+String(day).padStart(3,'0')};
  });
 }

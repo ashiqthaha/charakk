@@ -28,6 +28,8 @@ export function Quantity({qty,setQty,busy,id}:{id:string;qty:string;setQty:(v:st
    onClick={e=>{if(!e.detail)document.getElementById(id)?.focus()}}>‹ Drag by 0.1 ›</button>
  </div>;
 }
+// Most thousandths of a share the cash covers at this price. Buys round up to the next cent.
+function affordable(cash:number,cents:number){let u=Math.min(10000000,Math.floor(cash*1000/cents));while(u>0&&Math.ceil(cents*u/1000)>cash)u--;return u;}
 type Side='buy'|'sell';
 export default function Ticket({account,q,mode,busy,act,error,compact=false,notice}:{compact?:boolean;notice?:string;account:Account;q:Quote;mode:Mode;busy:boolean;act:(kind:string,extra:Partial<Action>)=>Promise<boolean>;error:string}){
  const [side,setSide]=useState<Side>('buy'),[qty,setQty]=useState('0.5'),[review,setReview]=useState(false);
@@ -54,7 +56,9 @@ export default function Ticket({account,q,mode,busy,act,error,compact=false,noti
   projected=after.positions[q.symbol];
   total=Math.abs(after.cash-account.cash);
  }catch(e){problem=(e as Error).message;}
- const held=(account.positions[q.symbol]?.units??0)/1000;
+ const held=(account.positions[q.symbol]?.units??0)/1000,most=affordable(account.cash,q.cents)/1000;
+ if(problem.startsWith('Not enough'))problem=most?'Not enough virtual cash. You can buy up to '+most+' '+q.symbol+'.':'Not enough virtual cash for any '+q.symbol+'.';
+ else if(problem.startsWith('You don’t own'))problem=held?'You own '+held+' '+q.symbol+'.':'You don’t own any '+q.symbol+' to sell.';
  function choose(s:Side){scroll.current=window.scrollY;setSide(s);setReview(false);if(!wide)dialog.current?.showModal();}
  const actions=<div className="sides">{(['buy','sell'] as const).map(s=><button type="button" key={s} className={s} disabled={busy}
   aria-pressed={wide?side===s:undefined} onClick={()=>choose(s)}>Paper {s}</button>)}</div>;

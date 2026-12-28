@@ -9,10 +9,10 @@ import {promisify} from 'node:util';
 import {readFileSync,mkdirSync,unlinkSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {apply,initial,replayQuotes} from '../lib/lab.ts';
-import {easternDay,market,privateIex,privateHistory} from '../lib/market.ts';
+import {dailyConfigured,easternDay,market,privateIex,privateHistory} from '../lib/market.ts';
 import {academyView,answer,blankAcademy,writeJournal,notebookAction,changeKeptSession} from '../lib/academy.ts';
 import {profileFields,worldRanking} from '../lib/profile.ts';
-import {missionView,todayKey,validateDecision} from '../lib/mission.ts';
+import {missionRecord,missionView,todayKey,validateDecision} from '../lib/mission.ts';
 const config=process.env, port=Number(config.PORT??8095);
 let origin=new URL(config.PUBLIC_ORIGIN??('http://127.0.0.1:'+port)).origin;
 const secure=origin.startsWith('https:');
@@ -185,7 +185,7 @@ function okAttempt(key,max){
 }
 function sameSite(req){return req.headers.origin===origin&&req.headers['sec-fetch-site']!=='cross-site';}
 async function show(a,mode){
- return {account:a,mode,today:easternDay(),...(mode==='replay'?{quotes:replayQuotes(a.day),status:'Synthetic prices · market replay · not live'}:await market(config))};
+ return {account:a,mode,today:easternDay(),daily:dailyConfigured(config),...(mode==='replay'?{quotes:replayQuotes(a.day),status:'Synthetic prices · market replay · not live'}:await market(config))};
 }
 const kalari=kalariStore(db,config);
 // Pending UTC orders also settle without an attached browser. Reads and
@@ -325,7 +325,7 @@ const server=createServer(async(req,res)=>{
    return html(res,'<div id="root" data-view="leaderboard"></div><script defer src="/assets/client.js"></script>');
   }
   if(method==='GET'&&pathname==='/api/leaderboard'){
-   const rows=db.prepare(worldRanking+'SELECT displayName,mastered,firstPass,rank FROM ranked ORDER BY rank, displayName COLLATE NOCASE, displayName LIMIT 50').all();
+   const rows=db.prepare(worldRanking+'SELECT displayName,mastered,firstPass,days,rank FROM ranked ORDER BY rank, displayName COLLATE NOCASE, displayName LIMIT 50').all();
    return response(res,200,{rows,total:db.prepare('SELECT count(*) AS n FROM player_profile WHERE visible=1 AND mastered>0').get().n,missionTotal:academyView(blankAcademy()).missions.length});
   }
   const enroll=pathname==='/enroll';
@@ -412,13 +412,12 @@ const server=createServer(async(req,res)=>{
    }
    const day=todayKey();
    const prior=db.prepare('SELECT choice,reason FROM daily_decision WHERE owner=? AND day=?').get(owner,day);
-   if(method==='GET')return response(res,200,missionView(day,prior));
-   if(prior)return response(res,200,missionView(day,prior));
+   const reply=saved=>response(res,200,{...missionView(day,saved),...missionRecord(day,db.prepare('SELECT day,choice,reason FROM daily_decision WHERE owner=? ORDER BY day DESC LIMIT 366').all(owner))});
+   if(method==='GET'||prior)return reply(prior);
    let decision;
    try{decision=validateDecision(day,input);}catch(e){return response(res,422,{error:e.message});}
    db.prepare('INSERT OR IGNORE INTO daily_decision(owner,day,choice,reason) VALUES (?,?,?,?)').run(owner,day,decision.choice,decision.reason);
-   const saved=db.prepare('SELECT choice,reason FROM daily_decision WHERE owner=? AND day=?').get(owner,day);
-   return response(res,200,missionView(day,saved));
+   return reply(db.prepare('SELECT choice,reason FROM daily_decision WHERE owner=? AND day=?').get(owner,day));
   }
   if(pathname==='/api/profile'&&(method==='GET'||method==='POST')){
    if(!session)return response(res,401,{error:'Sign in to edit your profile.'});
@@ -428,7 +427,8 @@ const server=createServer(async(req,res)=>{
     const a=db.prepare('SELECT saved FROM academy_account WHERE owner=?').get(owner);
     const {mastered,firstPass,missions}=academyView(a?JSON.parse(a.saved):blankAcademy());
     const standing=p?.visible===1&&mastered>0?db.prepare(worldRanking+'SELECT rank FROM ranked WHERE owner=?').get(owner):null;
-    return {displayName:p?.displayName??'',visible:p?.visible===1,mastered,firstPass,missionTotal:missions.length,rank:standing?.rank??null};
+    const days=db.prepare('SELECT count(*) AS n FROM daily_decision WHERE owner=?').get(owner).n;
+    return {displayName:p?.displayName??'',visible:p?.visible===1,mastered,firstPass,days,missionTotal:missions.length,rank:standing?.rank??null};
    };
    if(method==='GET')return response(res,200,readProfile());
    if(!req.headers['content-type']?.startsWith('application/json'))return response(res,415,{error:'JSON required.'});
