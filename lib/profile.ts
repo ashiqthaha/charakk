@@ -8,10 +8,14 @@ export function profileFields(data:unknown){
  if(input.visible&&!displayName)throw Error('Choose a display name before joining the leaderboard.');
  return {displayName,key:displayName?displayName.toLowerCase():null,visible:input.visible};
 }
+// Academy scores top out once every skill is mastered. Days practiced (daily decisions
+// locked) keep growing, so they separate players whose Academy scores tie.
 export const worldRanking=`
 WITH ranked AS (
- SELECT owner, display_name AS displayName, mastered, first_pass AS firstPass,
-  RANK() OVER (ORDER BY mastered DESC, first_pass DESC) AS rank
- FROM player_profile WHERE visible=1 AND mastered>0
+ SELECT owner, displayName, mastered, firstPass, days,
+  RANK() OVER (ORDER BY mastered DESC, firstPass DESC, days DESC) AS rank
+ FROM (SELECT p.owner, p.display_name AS displayName, p.mastered, p.first_pass AS firstPass,
+   (SELECT count(*) FROM daily_decision d WHERE d.owner=p.owner) AS days
+  FROM player_profile p WHERE p.visible=1 AND p.mastered>0)
 )
 `;

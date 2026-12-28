@@ -65,7 +65,7 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   assert.equal((await board()).total,0);
   const pa=await (await profile(a,'Night Finch',true)).json();
   assert.deepEqual([pa.mastered,pa.firstPass,pa.rank],[1,0,1]);
-  assert.deepEqual((await board()).rows,[{displayName:'Night Finch',mastered:1,firstPass:0,rank:1}]);
+  assert.deepEqual((await board()).rows,[{displayName:'Night Finch',mastered:1,firstPass:0,days:0,rank:1}]);
   assert.equal((await profile(b,'night finch',true)).status,409);
   await profile(b,'Market Fern',true);
   assert.equal((await board()).total,1);
@@ -88,13 +88,19 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   const original=await (await decide(a,{...decision,choice:prompt.choices[1].id,reason:'This cannot overwrite the original.'})).json();
   assert.deepEqual(original.reveal,revealed.reveal);
   assert.equal((await mission(b)).reveal,null);
+  assert.equal(revealed.reveal.others.length,prompt.choices.length-1);
   assert.deepEqual([revealed.streak,revealed.history],[1,[]]);
   const yesterday=new Date(Date.parse(prompt.day)-864e5).toISOString().slice(0,10),earlier=missionView(yesterday).choices[0];
   const direct=new DatabaseSync(env.CHARAKK_DB);
-  direct.prepare('INSERT INTO daily_decision(owner,day,choice,reason) SELECT id,?,?,? FROM users WHERE username=?').run(yesterday,earlier.id,'Yesterday I sized it first.','player_a');direct.close();
+  direct.prepare('INSERT INTO daily_decision(owner,day,choice,reason) SELECT id,?,?,? FROM users WHERE username=?').run(yesterday,missionView(yesterday).id+':'+earlier.id,'Yesterday I sized it first.','player_a');direct.close();
   const record=await mission(a);
   assert.equal(record.streak,2);assert.deepEqual(record.history.map(h=>[h.day,h.choice,h.reason]),[[yesterday,earlier.label,'Yesterday I sized it first.']]);
   assert.deepEqual((await mission(b)).history,[]);
+  assert.equal((await (await get('/api/profile',a)).json()).days,2);
+  // Days practiced break a tie in Academy scores, but rank after first-try answers.
+  await profile(c,'Chart Owl',true);await decide(c,decision);
+  assert.deepEqual((await board()).rows.map(x=>[x.displayName,x.firstPass,x.days,x.rank]),[['Chart Owl',1,1,1],['Market Fern',1,0,2],['Night Finch',0,2,3]]);
+  await profile(c,'Chart Owl',false);
   await stop();await start();
   assert.deepEqual((await mission(a)).reveal,revealed.reveal);
   const restoredCourse=await (await get('/api/academy',a)).json();

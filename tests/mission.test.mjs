@@ -14,15 +14,30 @@ test('the daily case rotates on UTC and withholds results until a decision is lo
  assert.throws(()=>validateDecision(a,{day:a,choice:'fake',reason:'A real explanation.'}),/listed/);
 });
 test('past decisions show with a streak, but never spoil a repeat of today\'s case',()=>{
- const today='2026-12-14',row=day=>({day,choice:missionView(day).choices[0].id,reason:'My reason at the time.'});
- assert.equal(missionView('2026-12-08').id,missionView(today).id);
- const open=missionRecord(today,[row('2026-12-13'),row('2026-12-12'),row('2026-12-08')]);
+ const today='2026-12-14',back=n=>new Date(Date.parse(today)-n*864e5).toISOString().slice(0,10);
+ const row=day=>({day,...validateDecision(day,{day,choice:missionView(day).choices[0].id,reason:'My reason at the time.'})});
+ const repeat=back(14);assert.equal(missionView(repeat).id,missionView(today).id);
+ const open=missionRecord(today,[row(back(1)),row(back(2)),row(repeat)]);
  assert.equal(open.streak,2);
- assert.deepEqual(open.history.map(h=>h.day),['2026-12-13','2026-12-12']);
- assert.equal(open.history[0].choice,missionView('2026-12-13').choices[0].label);
- const locked=missionRecord(today,[row(today),row('2026-12-13'),row('2026-12-12'),row('2026-12-08')]);
+ assert.deepEqual(open.history.map(h=>h.day),[back(1),back(2)]);
+ assert.equal(open.history[0].choice,missionView(back(1)).choices[0].label);
+ const locked=missionRecord(today,[row(today),row(back(1)),row(back(2)),row(repeat)]);
  assert.equal(locked.streak,3);
- assert.deepEqual(locked.history.map(h=>h.day),['2026-12-13','2026-12-12','2026-12-08']);
- assert.equal(missionRecord(today,[row('2026-12-11')]).streak,0);
+ assert.deepEqual(locked.history.map(h=>h.day),[back(1),back(2),repeat]);
+ assert.equal(missionRecord(today,[row(back(3))]).streak,0);
  assert.deepEqual(missionRecord(today,[]),{streak:0,history:[]});
+});
+test('fourteen cases rotate, choices are stored with their case, and older rows keep their meaning',()=>{
+ const ids=new Set(Array.from({length:14},(_,i)=>missionView(new Date(Date.parse('2027-01-01')+i*864e5).toISOString().slice(0,10)).id));
+ assert.equal(ids.size,14);
+ const day='2027-01-05',view=missionView(day),d=validateDecision(day,{day,choice:view.choices[1].id,reason:'Stored with its case.'});
+ assert.equal(d.choice,view.id+':'+view.choices[1].id);
+ const reveal=missionView(day,d).reveal;
+ assert.equal(reveal.choice,view.choices[1].label);
+ assert.deepEqual(reveal.others.map(o=>o.label),[view.choices[0].label,view.choices[2].label]);
+ assert.ok(reveal.others.every(o=>o.result));
+ // Saved before cases were named in the row: 2026-12-27 showed the $50 contribution case.
+ const legacy=missionRecord('2027-01-05',[{day:'2026-12-27',choice:'adjust',reason:'Older row.'}]).history[0];
+ assert.deepEqual([legacy.title,legacy.choice],['Up $40. Did you actually make money?','Subtract contributions first']);
+ assert.equal(missionView('2026-12-27',{choice:'adjust',reason:'Older row.'}).reveal.choice,'Subtract contributions first');
 });

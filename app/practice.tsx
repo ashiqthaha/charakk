@@ -13,22 +13,16 @@ function Spark({values}:{values:number[]}){
  const p=values.map((v,i)=>[10+(i/(values.length-1))*580,135-(v-min)*107/span].join(',')).join(' ');
  return <svg viewBox="0 0 600 160" className="chart" role="img" aria-label="Recent closing price trend"><defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#a2e57f" stopOpacity=".29"/><stop offset="1" stopColor="#a2e57f" stopOpacity="0"/></linearGradient></defs>{[27,54,81,108,135].map(y=><path key={y} d={'M10 '+y+'H590'} stroke="#263c34" strokeDasharray="3 7"/>)}<polygon points={'10,149 '+p+' 590,149'} fill="url(#fill)"/><polyline points={p} stroke="#a2e57f" strokeWidth="2.5" strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke"/></svg>;
 }
-const lessons=[
- ['01','Read the price','A daily close is the final price for a session, not a live bid. Charakk fills practice trades at the displayed price and does not model fees, spreads or slippage.'],
- ['02','Separate deposits from returns','Adding $50 increases the account but isn’t a gain. Net result is cash plus marked holdings, minus loan balance and all contributions.'],
- ['03','See what borrowing costs','The virtual bank charges 0.2% of the remaining loan each replay session, rounded up to a cent. Debt lowers your equity even if positions rise. No borrowing in Daily closes.'],
- ['04','Compare decisions over time','Before each trade, name why you’re entering and what would change your mind. In replay, compare your result to the fictional Wide Market Basket. A good replay result is not evidence of real-world skill.']
-];
 // Most thousandths of a share the cash covers at this price; buys round up to the next cent.
 function affordable(cash:number,cents:number){let u=Math.min(10000000,Math.floor(cash*1000/cents));while(u>0&&Math.ceil(cents*u/1000)>cash)u--;return u;}
-const sections=[['mission','Today’s Mission'],['desk','Trade desk'],['academy','Academy'],['history','Activity'],['profile','Profile'],['learn','Learn']] as const;
+const sections=[['today','Today'],['practice','Practice'],['academy','Academy'],['profile','Profile']] as const;
 type Tab=typeof sections[number][0];
 // The open section lives in the URL hash, so reload, Back and shared links keep it.
-const tabFromUrl=():Tab=>sections.find(([k])=>'#'+k===location.hash)?.[0]??'mission';
-const openDesk=()=>{location.hash='desk';};
+const tabFromUrl=():Tab=>sections.find(([k])=>'#'+k===location.hash)?.[0]??'today';
+const openDesk=()=>{location.hash='practice';};
 export default function Lab({signed,signIn,local=false}:{signed:boolean;signIn:string;local?:boolean}){
  const [mode,setMode]=useState<Mode>('replay'),[tab,setTab]=useState<Tab>(tabFromUrl),[view,setView]=useState<View|null>(null);
- const [ticker,setTicker]=useState(''),[shares,setShares]=useState('0.5'),[side,setSide]=useState<'buy'|'sell'>('buy'),[note,setNote]=useState<{spot:Spot;text:string;bad:boolean}|null>(null),[busy,setBusy]=useState(false),[revision,reload]=useState(0);
+ const [ticker,setTicker]=useState(''),[shares,setShares]=useState('0.5'),[side,setSide]=useState<'buy'|'sell'>('buy'),[note,setNote]=useState<{spot:Spot;text:string;bad:boolean}|null>(null),[busy,setBusy]=useState(false),[revision,reload]=useState(0),[fullLog,setFullLog]=useState(false);
  const pending=useRef(false),nav=useRef<HTMLElement>(null),shown=useRef(tab);
  useEffect(()=>{const sync=()=>setTab(tabFromUrl());window.addEventListener('hashchange',sync);return()=>window.removeEventListener('hashchange',sync);},[]);
  useEffect(()=>{
@@ -75,7 +69,7 @@ export default function Lab({signed,signIn,local=false}:{signed:boolean;signIn:s
   <header className="mast"><div className="brand"><span aria-hidden="true">C</span><div>Charakk<small>PAPER MONEY ONLY</small></div></div>{signed&&local&&<form method="post" action="/logout"><button>Sign out</button></form>}</header>
   {!signed?<><div className="intro"><div><p className="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Build a portfolio, make mistakes, and see what your decisions cost.</p></div></div><section className="panel signin"><h2>Open a practice account</h2><p>Start with $500 in virtual cash. Sign in to keep your trades and balances across devices.</p><a href={signIn} target="_top" className="primary">{local?'Open account or sign in':'Sign in with ChatGPT'}</a></section></>:<>
    <nav ref={nav} className="appTabs" aria-label="Sections">{sections.map(([k,label])=><a key={k} href={'#'+k} aria-current={tab===k?'page':undefined}>{label}</a>)}</nav>
-   {(tab==='desk'||tab==='history')&&<><div className="status">{(view?.daily||mode==='daily')&&<div className="mode" role="group" aria-label="Practice mode"><button disabled={busy} data-on={mode==='replay'} onClick={()=>setMode('replay')}>Market replay</button><button disabled={busy} data-on={mode==='daily'} onClick={()=>setMode('daily')}>Daily closes</button></div>}<p className="statusText"><span>{active?.status??'Loading practice account…'}</span>{a&&mode==='replay'&&<span>Session {a.day} / 252</span>}</p><button disabled={busy} onClick={()=>reload(n=>n+1)}>Refresh</button></div>
+   {tab==='practice'&&<><div className="status">{(view?.daily||mode==='daily')&&<div className="mode" role="group" aria-label="Practice mode"><button disabled={busy} data-on={mode==='replay'} onClick={()=>setMode('replay')}>Market replay</button><button disabled={busy} data-on={mode==='daily'} onClick={()=>setMode('daily')}>Daily closes</button></div>}<p className="statusText"><span>{active?.status??'Loading practice account…'}</span>{a&&mode==='replay'&&<span>Session {a.day} / 252</span>}</p><button disabled={busy} onClick={()=>reload(n=>n+1)}>Refresh</button></div>
    {say('top')}
    <div className="metrics">
     <div><small>VIRTUAL CASH</small><strong>{a?usd(a.cash):'—'}</strong></div>
@@ -84,8 +78,8 @@ export default function Lab({signed,signIn,local=false}:{signed:boolean;signIn:s
     <div><small>NET RESULT</small><strong className={net!=null?(net<0?'down':'up'):''}>{net!==null?(net>0?'+':'')+usd(net):'—'}</strong></div>
    </div>
    </>}
-   {tab==='mission'&&<MissionRoom onDesk={openDesk}/>}
-   {tab==='desk'&&<div className="desk"><div className="deskMain">
+   {tab==='today'&&<MissionRoom onDesk={openDesk}/>}
+   {tab==='practice'&&<div className="desk"><div className="deskMain">
     <section className="panel deskMarket"><div className="bar"><h2>{mode==='replay'?'Market replay':'Daily closes'}</h2>{mode==='replay'&&<button className="primary" disabled={busy||!a||a.day>=252} onClick={()=>act('market','next')}>Next session</button>}</div>
      {say('market')}
      {q?<><div className="symbols" aria-label="Watchlist">{active?.quotes.map(x=><button key={x.symbol} data-on={q.symbol===x.symbol} onClick={()=>setTicker(x.symbol)}>{x.symbol}</button>)}</div>
@@ -97,14 +91,13 @@ export default function Lab({signed,signIn,local=false}:{signed:boolean;signIn:s
      {a&&Object.keys(a.positions).length>0?<div className="tableWrap"><table><thead><tr><th>Symbol</th><th>Shares</th><th>Cost</th><th>Value</th></tr></thead><tbody>{Object.entries(a.positions).map(([s,p])=>{const k=active?.quotes.find(x=>x.symbol===s);return <tr key={s}><th scope="row">{s}</th><td>{p.units/1000}</td><td>{usd(p.cost)}</td><td>{k?usd(Math.floor(k.cents*p.units/1000)):'—'}</td></tr>})}</tbody></table></div>:<p className="quiet">No holdings yet. Pick a symbol and place a practice order.</p>}
      {largest!==null&&<div className="riskRead" aria-label="Largest position as a percent of gross account assets"><span>Largest holding</span><progress value={largest} max={100}/><strong>{largest.toFixed(0)}%</strong><small>Share of cash plus holdings. A few holdings can still share the same risk.</small></div>}
     </section>
+    <section className="panel deskActivity"><div className="bar"><h2>Activity</h2>{a&&a.log.length>8&&<button onClick={()=>setFullLog(x=>!x)}>{fullLog?'Show recent':'Show all '+a.log.length}</button>}</div><p className="quiet">Contributions, simulated orders and bank activity, newest first.</p>{a?.log.length?<div className="tableWrap"><table><thead><tr><th>When</th><th>Event</th><th>Cash change</th><th>Cash balance</th></tr></thead><tbody>{(fullLog?a.log:a.log.slice(0,8)).map(x=><tr key={x.id}><td>{x.date}</td><td>{x.label}</td><td>{usd(x.amount)}</td><td>{usd(x.balance)}</td></tr>)}</tbody></table></div>:<p className="quiet">No activity yet. Your account starts with $500 in practice cash.</p>}</section>
    </div><div className="deskSide">
     <form className="panel deskOrder" onSubmit={submit}><h2>Practice order</h2><p className="quiet">{q?q.symbol+' · '+usd(q.cents)+' per share':'Choose an available symbol.'}</p><div className="mode trade"><button type="button" data-on={side==='buy'} onClick={()=>setSide('buy')}>Buy</button><button type="button" data-on={side==='sell'} onClick={()=>setSide('sell')}>Sell</button></div><label htmlFor="qty">Shares <small>Up to three decimals</small></label><input id="qty" inputMode="decimal" autoComplete="off" value={shares} onChange={e=>setShares(e.target.value)} aria-invalid={!!problem} aria-describedby={problem?'qty-problem':undefined}/><p className="estimate">Estimated {side==='buy'?'cost':'proceeds'} <strong>{fill!==null?usd(fill):'—'}</strong></p>{problem&&<p className="orderProblem" id="qty-problem">{problem}</p>}<button className="primary full" disabled={busy||!q||!fill||!!problem} type="submit">Simulate {side}</button>{say('order')}</form>
     <section className="panel deskBank"><h2>Virtual bank</h2><p className="quiet">No real deposits, loans, or payments.</p><button className="full" disabled={busy||!a||a.lastDeposit===(mode==='daily'?active?.today:q?.date)} onClick={()=>act('bank','deposit')}>Add virtual $50</button>{mode==='replay'&&<><div className="estimate">Practice debt <strong>{a?usd(a.debt):'—'}</strong></div><div className="loan"><button disabled={busy||!a||a.debt>0} onClick={()=>act('bank','borrow')}>Borrow virtual $100</button><button disabled={busy||!a||!a.debt||!a.cash} onClick={()=>act('bank','repay')}>Repay</button></div><small className="quiet loanNote">0.2% interest per advanced session.</small></>}{say('bank')}</section>
    </div></div>}
-   {tab==='history'&&<section className="panel"><h2>Practice activity</h2><p className="quiet">Contributions, simulated orders and bank activity are recorded separately.</p>{a?.log.length?<div className="tableWrap"><table><thead><tr><th>When</th><th>Event</th><th>Cash change</th><th>Cash balance</th></tr></thead><tbody>{a.log.map(x=><tr key={x.id}><td>{x.date}</td><td>{x.label}</td><td>{usd(x.amount)}</td><td>{usd(x.balance)}</td></tr>)}</tbody></table></div>:<p className="quiet">No activity yet. Your account starts with $500 in practice cash.</p>}</section>}
    {tab==='academy'&&<Academy onDesk={openDesk}/>}
    {tab==='profile'&&<Profiles/>}
-   {tab==='learn'&&<section className="lessonGrid">{lessons.map(([n,title,body])=><article className="panel" key={n}><p className="eyebrow">{n}</p><h2>{title}</h2><p className="quiet">{body}</p></article>)}</section>}
   </>}
   <footer>CHARAKK / PRACTICE LAB <span>Education only. No brokerage connection. No real money.</span></footer>
  </main>

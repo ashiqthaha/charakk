@@ -1,8 +1,8 @@
 'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-type Row={displayName:string;mastered:number;firstPass:number;rank:number};
+type Row={displayName:string;mastered:number;firstPass:number;days:number;rank:number};
 type Rankings={rows:Row[];total:number;missionTotal:number};
-type Profile={displayName:string;visible:boolean;mastered:number;firstPass:number;missionTotal:number;rank:number|null};
+type Profile={displayName:string;visible:boolean;mastered:number;firstPass:number;days:number;missionTotal:number;rank:number|null};
 async function json<T>(url:string,options?:RequestInit):Promise<T>{
  const r=await fetch(url,{cache:'no-store',...options});
  const result=await r.json();if(!r.ok)throw Error(result.error||'The request could not be completed.');return result;
@@ -10,9 +10,9 @@ async function json<T>(url:string,options?:RequestInit):Promise<T>{
 export function WorldScores({scores,error}:{scores:Rankings|null;error:string}){
  return <section className="panel leaderboard">
   <p className="eyebrow">CHARAKK COMMUNITY</p><h2>World leaderboard</h2>
-  <p className="quiet">Ranked by skills mastered, then correct first attempts. Equal scores share a rank. Portfolio returns do not count.</p>
+  <p className="quiet">Ranked by skills mastered, then correct first attempts, then days practiced (daily decisions locked). Equal scores share a rank. Portfolio returns do not count.</p>
   {error?<p className="alert error" role="alert">{error}</p>:!scores?<p role="status">Loading global standings…</p>:scores.rows.length===0?<p className="quiet">No ranked players yet. Opt in and master one Academy skill to appear.</p>:<>
-    <div className="tableWrap"><table><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Mastered</th><th scope="col">First try</th></tr></thead><tbody>{scores.rows.map(r=><tr key={r.displayName}><td>#{r.rank}</td><th scope="row">{r.displayName}</th><td>{r.mastered}/{scores.missionTotal}</td><td>{r.firstPass}</td></tr>)}</tbody></table></div>
+    <div className="tableWrap"><table><thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Mastered</th><th scope="col">First try</th><th scope="col">Days</th></tr></thead><tbody>{scores.rows.map(r=><tr key={r.displayName}><td>#{r.rank}</td><th scope="row">{r.displayName}</th><td>{r.mastered}/{scores.missionTotal}</td><td>{r.firstPass}</td><td>{r.days}</td></tr>)}</tbody></table></div>
     <small className="quiet">{scores.total>scores.rows.length?'Showing '+scores.rows.length+' of ':''}{scores.total} ranked {scores.total===1?'player':'players'} worldwide</small>
   </>}
  </section>;
@@ -39,7 +39,7 @@ export default function Profiles(){
  }
  return <div className="profileGrid"><form onSubmit={save} className="panel">
   <p className="eyebrow">YOUR ACCOUNT</p><h2>Player profile</h2>
-  {profile&&<div className="profileStats"><div><strong>{profile.mastered}/{profile.missionTotal}</strong><small>Skills mastered</small></div><div><strong>{profile.firstPass}</strong><small>First-try answers</small></div><div><strong>{profile.rank===null?'—':'#'+profile.rank}</strong><small>World rank</small></div></div>}
+  {profile&&<div className="profileStats"><div><strong>{profile.mastered}/{profile.missionTotal}</strong><small>Skills mastered</small></div><div><strong>{profile.firstPass}</strong><small>First-try answers</small></div><div><strong>{profile.days}</strong><small>Days practiced</small></div><div><strong>{profile.rank===null?'—':'#'+profile.rank}</strong><small>World rank</small></div></div>}
   <fieldset disabled={busy||!profile} className="profileForm">
    <legend className="quiet">Choose how other players see you.</legend>
    <label htmlFor="public-name">Display name</label><input id="public-name" value={name} onChange={e=>setName(e.target.value)} maxLength={48} autoComplete="off" aria-describedby="public-name-help"/>
