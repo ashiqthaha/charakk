@@ -18,6 +18,33 @@ test('replay opens with a full chart without moving any session price',()=>{
   for(const q of quotes){assert.equal(q.history.length,32);assert.equal(q.history.at(-1),q.cents);assert.ok(q.history.every(p=>p>=400));}
  }
 });
+test('each new year draws its own prices, and starting over is one clean step',()=>{
+ // Accounts from before years existed stay on the first published prices.
+ assert.deepEqual(replayQuotes(40),replayQuotes(40,0));
+ for(const [season,day,cents] of [[1,1,[8729,13789,3866,5203,10119]],[1,252,[12420,9347,4972,7201,11648]],[2,60,[8297,16333,4120,5335,11121]],[3,252,[5581,13947,3088,5566,10153]]])
+  assert.deepEqual(replayQuotes(day,season).map(q=>q.cents),cents);
+ const a=initial(),quotes=replayQuotes(1,a.season);
+ assert.equal(a.season,1);
+ const played=run(run(run(a,'buy',{symbol:'JOLT',quantity:'2',quoteCents:quotes[0].cents},'one','replay',quotes),'borrow'),'next');
+ const fresh=run(played,'restart',{},'again');
+ assert.deepEqual({...fresh,log:[]},{...initial(2),ids:['again']});
+ // A double click, or a retry, does not skip a year.
+ assert.equal(run(fresh,'restart',{},'again'),fresh);
+ const {season,...old}=initial();
+ assert.equal(run(old,'restart').season,1);
+ assert.throws(()=>run(a,'restart',{},'abc','daily',[]),/simulator/);
+});
+test('a drawn year hides no pattern: yesterday says nothing about tomorrow',()=>{
+ let same=0,all=0;
+ for(let season=1;season<=12;season++)for(let day=30;day<=250;day+=30){
+  for(const {history} of replayQuotes(day,season))for(let i=2;i<history.length;i++){
+   const before=history[i-1]-history[i-2],after=history[i]-history[i-1];
+   all++;same+=Number(before*after>0);
+  }
+ }
+ // Prices drift up a little, so slightly more than half is honest.
+ assert.ok(same/all>.45&&same/all<.57,same/all);
+});
 test('fractional trades and basis, plus cash and short limits',()=>{
  const a=initial(), q=replayQuotes(1)[0], order={symbol:q.symbol,quantity:'0.5',quoteCents:q.cents};
  const b=run(a,'buy',order);assert.equal(b.positions[q.symbol].units,500);assert.equal(b.cash,50000-Math.ceil(q.cents/2));

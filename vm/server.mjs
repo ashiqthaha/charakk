@@ -10,7 +10,7 @@ import {readFileSync,mkdirSync,unlinkSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
 import {apply,initial,replayQuotes} from '../lib/lab.ts';
 import {dailyConfigured,easternDay,market,privateIex,privateHistory} from '../lib/market.ts';
-import {academyView,answer,blankAcademy,writeJournal,notebookAction,changeKeptSession} from '../lib/academy.ts';
+import {academyView,answer,blankAcademy,guess,writeJournal,notebookAction,changeKeptSession} from '../lib/academy.ts';
 import {profileFields,worldRanking} from '../lib/profile.ts';
 import {missionRecord,missionView,todayKey,validateDecision} from '../lib/mission.ts';
 const config=process.env, port=Number(config.PORT??8095);
@@ -185,7 +185,7 @@ function okAttempt(key,max){
 }
 function sameSite(req){return req.headers.origin===origin&&req.headers['sec-fetch-site']!=='cross-site';}
 async function show(a,mode){
- return {account:a,mode,today:easternDay(),daily:dailyConfigured(config),...(mode==='replay'?{quotes:replayQuotes(a.day),status:'Synthetic prices · market replay · not live'}:await market(config))};
+ return {account:a,mode,today:easternDay(),daily:dailyConfigured(config),...(mode==='replay'?{quotes:replayQuotes(a.day,a.season),status:'Synthetic prices · market replay · not live'}:await market(config))};
 }
 const kalari=kalariStore(db,config);
 // Pending UTC orders also settle without an attached browser. Reads and
@@ -485,6 +485,7 @@ const server=createServer(async(req,res)=>{
      next=changeKeptSession(state,sha256,manifest,verified);
     }else if(notebook)next=notebookAction(state,input);
     else if(input.action==='answer')next=answer(state,input.mission,input.choice);
+    else if(input.action==='story')next=guess(state,input.story,input.choice);
     else if(input.action==='journal'){
      const replay=db.prepare("SELECT saved FROM practice_account WHERE owner=? AND mode='replay'").get(owner);
      const day=replay?JSON.parse(replay.saved).day:1;
@@ -515,6 +516,10 @@ const server=createServer(async(req,res)=>{
    const before=Number(new URL(req.url,origin).searchParams.get('before')??Number.MAX_SAFE_INTEGER);
    if(!Number.isSafeInteger(before)||before<1)return response(res,400,{error:'Invalid round.'});
    return response(res,200,kalari.rounds(session.owner,before));
+  }
+  if(pathname==='/api/kalari/record'&&method==='GET'){
+   if(!session)return response(res,401,{error:'Sign in to practice.'});
+   return response(res,200,kalari.record(session.owner));
   }
   if(pathname==='/api/kalari'&&(method==='GET'||method==='POST')){
    if(!session)return response(res,401,{error:'Sign in to practice.'});

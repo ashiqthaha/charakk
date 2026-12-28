@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             p.goto(origin+'/signup')
             password=secrets.token_urlsafe();username='repeat'+str(width)
             p.locator('#username').fill(username);p.locator('#password').fill(password)
-            p.locator('form button').click();p.locator('.kalari .plot').wait_for()
+            p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
             assert 'Synthetic archive & "demo"' in entry.inner_text() and 'simulated prices' in entry.inner_text()
             assert not history() and not p.get_by_role('region',name='Historical paper exercise').count()
             saved=storage()
@@ -110,7 +110,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 assert p.get_by_role('group',name='Historical source and terms').is_visible()
                 assert p.evaluate('document.documentElement.scrollWidth')==width
                 assert [u for u in history() if 'steps=' in u]==[origin+'/api/history-reference?sha='+sha(tape)+'&steps=0&repeat=1']
-            p.reload();p.locator('.kalari .plot').wait_for()
+            p.reload();p.locator('.dayChart').wait_for()
             assert not p.get_by_text('Reopen session').count()
             reopen();zero()
             assert snapshot()==after
@@ -127,7 +127,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             q.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') else r.abort())
             q.goto(origin+'/signup')
             q.locator('#username').fill('other'+str(width));q.locator('#password').fill(secrets.token_urlsafe())
-            q.locator('form button').click();q.locator('.kalari .plot').wait_for()
+            q.locator('form button').click();q.locator('.today').wait_for();q.goto(origin+'/#kalari');q.locator('.dayChart').wait_for()
             q.get_by_role('button',name='Practice notebook').click()
             q.get_by_text('No saved observations yet.',exact=False).wait_for()
             assert not q.get_by_text('Reopen session').count()
@@ -150,27 +150,26 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             reopen();zero()
             # Logout in another tab while this page is still open.
             other=context.new_page()
-            other.goto(origin+'/');other.locator('.kalari .plot').wait_for()
-            other.locator('form[action="/logout"]').evaluate('form=>form.requestSubmit()')
+            other.goto(origin+'/#me');other.locator('form[action="/logout"]').evaluate('form=>form.requestSubmit()')
             other.wait_for_url(origin+'/login');other.close()
             click('Reveal next 10 min')
             p.get_by_text('Kept session unavailable.',exact=False).wait_for()
             assert read(p).status==401
             p.goto(origin+'/login')
             p.locator('#username').fill(username);p.locator('#password').fill(password)
-            p.locator('form button').click();p.locator('.kalari .plot').wait_for()
+            p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
         with serve('on',True):
             # Same tape and same labels, new manifest digest.
-            p.reload();p.locator('.kalari .plot').wait_for()
+            p.reload();p.locator('.dayChart').wait_for()
             reopen()
             p.get_by_text('Kept session unavailable in this archive.',exact=False).wait_for()
             assert history()==[origin+'/api/history-reference']
             assert not read(p).ok
         with serve('off'):
-            p.reload();p.locator('.kalari .plot').wait_for()
+            p.reload();p.locator('.dayChart').wait_for()
             assert not p.get_by_text('Practice notebook').count() and read(p).status==404
         with serve('on'):
-            p.reload();p.locator('.kalari .plot').wait_for()
+            p.reload();p.locator('.dayChart').wait_for()
             reopen();zero()
             click('Practice notebook');click('Forget');click('Cancel')
             click('Forget');click('Confirm forget')

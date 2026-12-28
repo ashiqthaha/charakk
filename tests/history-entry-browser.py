@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             p.goto(origin+'/signup')
             password=secrets.token_urlsafe();username='learner'+str(width)
             p.locator('#username').fill(username);p.locator('#password').fill(password)
-            p.locator('form button').click();p.locator('.kalari .plot').wait_for()
+            p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
             assert 'Synthetic archive & "demo"' in entry.inner_text() and 'simulated prices' in entry.inner_text()
             assert not history() and not p.get_by_role('region',name='Historical paper exercise').count()
             capture('landing')
@@ -96,15 +96,16 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             p.get_by_label('What did you notice? (optional)').fill('Volume stayed steady.')
             click('Reveal instrument and date');click('Save observation')
             p.get_by_text('Saved to your practice notebook.').wait_for()
-            click('Portfolio');p.get_by_role('heading',name='Kalari Thara portfolio').wait_for()
-            click('Markets');click('Simulator');p.locator('.terminal').wait_for()
-            assert p.evaluate("localStorage.getItem('charakk.trading-desk.v1')")=='desk'
+            p.get_by_role('link',name='Me',exact=True).click();p.get_by_role('heading',name='How you trade').wait_for()
+            p.goto(origin+'/#simulator');p.locator('.terminal').wait_for()
+            assert entry.is_visible()
             stored=storage()
-            p.locator('form[action="/logout"]').evaluate('form=>form.requestSubmit()')
+            p.goto(origin+'/#me');p.locator('form[action="/logout"]').evaluate('form=>form.requestSubmit()')
             p.wait_for_url(origin+'/login')
             calls.clear()
             p.locator('#username').fill(username);p.locator('#password').fill(password)
-            p.locator('form button').click();p.locator('.terminal').wait_for()
+            p.locator('form button').click();p.locator('.today').wait_for()
+            p.goto(origin+'/#simulator');p.locator('.terminal').wait_for()
             assert not history() and storage()==stored
             state=snapshot();calls.clear()
             click('Practice notebook')
@@ -153,7 +154,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert query.input_value()=='' and notes.all_inner_texts()==original
             # Simulate an independent tab making an intentional, revision-checked edit.
             other=p.context.new_page()
-            other.goto(origin+'/');other.locator('.terminal').wait_for()
+            other.goto(origin+'/#simulator');other.locator('.terminal').wait_for()
             for label in ['Practice notebook','Remove observation 1','Confirm removal']:
                 other.get_by_role('button',name=label,exact=True).click()
             expect(other.locator('.practiceBook article')).to_have_count(1)
@@ -166,8 +167,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             p.get_by_text('No verified candle revealed yet.').wait_for()
             assert not history() and calls[-2:]==[('POST',origin+'/api/history-blind')]*2
             assert stored==storage() and snapshot()==state
-            p.reload();p.locator('.terminal').wait_for()
-            assert stored==storage()
+            # A reload leaves the drill closed. Reading history again takes a click.
+            calls.clear()
+            p.reload();p.locator('.dayChart').wait_for()
+            assert p.url==origin+'/#kalari' and stored==storage() and not any('/api/history-' in u for m,u in calls)
+            p.goto(origin+'/#simulator');p.locator('.terminal').wait_for()
         with serve('off'):
             calls.clear()
             p.reload();p.locator('.terminal').wait_for()
@@ -175,7 +179,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert not p.get_by_role('button',name='Historical practice').count()
             assert not p.get_by_role('button',name='Practice notebook').count()
             assert not p.locator('[data-historical-label]').count()
-            click('Kalari');p.locator('.kalari .plot').wait_for()
+            p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
             assert not entry.count() and not history()
             context.close()
         print('PASS',width,'new Kalari, two dates, pair review, local filters, stale removal, returning simulator, inline notebook, unchanged storage and DB, chart off')

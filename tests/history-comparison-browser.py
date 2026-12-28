@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.get_by_role('link',name='Create account').click()
             password=secrets.token_urlsafe()
             p.locator('#username').fill('history'+str(width));p.locator('#password').fill(password);p.locator('form button').click()
-            p.locator('.kalari .plot').wait_for()
+            p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
             before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
             kalari=p.request.get(origin+'/api/kalari').json()
             p.get_by_role('button',name='Historical practice').click()
@@ -263,9 +263,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 print('PASS',width,'three blind objectives, no prediction required, observed-only review, rewind, reset and new drill')
             assert p.request.get(origin+'/api/lab?mode=replay').json()['account']==before
             assert p.request.get(origin+'/api/kalari').json()==kalari
-            click('Portfolio');p.get_by_role('heading',name='Kalari Thara portfolio').wait_for()
-            click('Markets');view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
-            p.reload();p.locator('.kalari .plot').wait_for()
+            p.get_by_role('link',name='Me',exact=True).click();p.get_by_role('heading',name='How you trade').wait_for()
+            p.get_by_role('link',name='Play',exact=True).click();view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
+            p.reload();p.locator('.dayChart').wait_for()
             click('Historical practice');view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
             if not genuine:
                 p.get_by_text('No verified candle revealed yet.').wait_for()
@@ -290,15 +290,15 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 click('Close notebook')
                 # A new login in another tab must not swap notebooks under this page.
                 other=p.context.new_page()
-                other.goto(origin+'/');other.locator(".kalari .plot").wait_for()
+                other.goto(origin+'/#kalari');other.locator('.dayChart').wait_for()
                 def signout(page):
-                    page.locator('form[action="/logout"]').evaluate('form => form.requestSubmit()')
+                    page.goto(origin+'/#me');page.locator('form[action="/logout"]').evaluate('form => form.requestSubmit()')
                     page.wait_for_url(origin+'/login')
                 signout(other)
                 assert p.request.post(origin+'/api/academy/notebook',headers={'Origin':origin},data={'action':'notebook-list'}).status==401
                 other.get_by_role('link',name='Create account').click()
                 other.locator('#username').fill('reader'+str(width));other.locator('#password').fill(secrets.token_urlsafe())
-                other.locator('form button').click();other.locator('.kalari .plot').wait_for()
+                other.locator('form button').click();other.locator('.today').wait_for();other.goto(origin+'/#kalari');other.locator('.dayChart').wait_for()
                 click('Practice notebook')
                 book.get_by_text('Reopen practice in your current session.').wait_for()
                 assert book.get_by_role('article').count()==0
@@ -309,7 +309,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 signout(other);other.close()
                 p.goto(origin+'/login')
                 p.locator('#username').fill('history'+str(width));p.locator('#password').fill(password)
-                p.locator('form button').click();p.locator('.kalari .plot').wait_for()
+                p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
                 click('Historical practice');click('Practice notebook')
                 expect(book.get_by_role('article')).to_have_count(1)
                 assert 'Private volume observation' in book.inner_text()

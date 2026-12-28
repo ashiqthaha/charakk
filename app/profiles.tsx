@@ -1,5 +1,5 @@
-'use client';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
+import Brand from './brand';
 type Row={displayName:string;mastered:number;firstPass:number;days:number;rank:number};
 type Rankings={rows:Row[];total:number;missionTotal:number};
 type Profile={displayName:string;visible:boolean;mastered:number;firstPass:number;days:number;missionTotal:number;rank:number|null};
@@ -20,7 +20,7 @@ export function WorldScores({scores,error}:{scores:Rankings|null;error:string}){
 export function PublicLeaderboard(){
  const [scores,setScores]=useState<Rankings|null>(null),[error,setError]=useState('');
  useEffect(()=>{const c=new AbortController();json<Rankings>('/api/leaderboard',{signal:c.signal}).then(setScores).catch(e=>{if(!c.signal.aborted)setError(e.message);});return()=>c.abort();},[]);
- return <main><header className="mast"><div className="brand"><span aria-hidden="true">C</span>Charakk</div><a href="/" className="primary">Open practice lab</a></header><div className="publicBoard"><WorldScores scores={scores} error={error}/></div></main>;
+ return <main><header className="mast"><Brand/><a href="/" className="primary">Start trading</a></header><div className="publicBoard"><WorldScores scores={scores} error={error}/></div></main>;
 }
 export default function Profiles(){
  const [profile,setProfile]=useState<Profile|null>(null),[scores,setScores]=useState<Rankings|null>(null),[boardError,setBoardError]=useState('');

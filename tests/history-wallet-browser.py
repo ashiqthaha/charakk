@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.goto(origin+'/')
             p.get_by_role('link',name='Create account').click()
             p.locator('#username').fill('wallet'+str(width));p.locator('#password').fill(secrets.token_urlsafe())
-            p.locator('form button').click();p.locator('.kalari .plot').wait_for()
+            p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
             def account():return p.request.get(origin+'/api/lab').json()['account']
             q=p.request.get(origin+'/api/lab').json()['quotes'][0]
             qty='1' if width==360 else '2'

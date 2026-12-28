@@ -12,7 +12,7 @@ export type Attempt={tries:number;right:boolean;first:boolean;lastChoice:number}
 export type Progress=Record<string,Attempt>;
 export type JournalEntry={id:string;day:number;kind:'plan'|'review';title:string;note:string};
 export type KeptSession={sha256:string;manifest:string;sourceId:string;symbol:string;exchange:string;openMs:number;closeMs:number};
-export type AcademyState={keptSessions?:KeptSession[];progress:Progress;journal:JournalEntry[];observations?:Observation[];notebookRevision?:number};
+export type AcademyState={stories?:Record<string,number>;keptSessions?:KeptSession[];progress:Progress;journal:JournalEntry[];observations?:Observation[];notebookRevision?:number};
 export const blankAcademy=():AcademyState=>({progress:{},journal:[]});
 export const curriculum=()=>missions.map(({correct,hints,why,...publicMission})=>publicMission);
 export function academyView(state:AcademyState){
@@ -20,7 +20,7 @@ export function academyView(state:AcademyState){
   const attempt=state.progress[m.id];
   return [m.id,{...attempt,why:attempt.right?m.why:m.hints[attempt.lastChoice]||'Review the numbers and try again. You can still master this skill.'}];
  }));
- return {missions:curriculum(),progress:feedback,journal:state.journal,mastered:Object.values(state.progress).filter(x=>x.right).length,firstPass:Object.values(state.progress).filter(x=>x.first).length};
+ return {missions:curriculum(),progress:feedback,journal:state.journal,stories:state.stories??{},mastered:Object.values(state.progress).filter(x=>x.right).length,firstPass:Object.values(state.progress).filter(x=>x.first).length};
 }
 export function answer(state:AcademyState,id:unknown,choice:unknown):AcademyState{
  const mission=missions.find(m=>m.id===id);
@@ -30,6 +30,15 @@ export function answer(state:AcademyState,id:unknown,choice:unknown):AcademyStat
  if(old?.lastChoice===choice)return state;
  const right=mission.correct===choice;
  return {...state,progress:{...state.progress,[mission.id]:{tries:(old?.tries??0)+1,right,first:!old&&right,lastChoice:choice}}};
+}
+// The first guess for each true story stands. The stories themselves live in the browser bundle.
+export function guess(state:AcademyState,id:unknown,choice:unknown):AcademyState{
+ const stories=state.stories??{};
+ if(typeof id!=='string'||!/^[a-z][a-z-]{1,23}$/.test(id)||typeof choice!=='number'||!Number.isInteger(choice)||choice<0||choice>3)
+  throw Error('Pick a listed answer.');
+ if(Object.hasOwn(stories,id))return state;
+ if(Object.keys(stories).length>=100)throw Error('No room for another guess.');
+ return {...state,stories:{...stories,[id]:choice}};
 }
 export function writeJournal(state:AcademyState,entry:{id:unknown;kind:unknown;title:unknown;note:unknown},day:number):AcademyState{
  if(typeof entry.id!=='string'||!/^[a-f\d-]{36}$/i.test(entry.id))throw Error('Invalid journal entry.');

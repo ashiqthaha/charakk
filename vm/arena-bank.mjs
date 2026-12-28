@@ -44,10 +44,12 @@ export function syntheticArenaBank(db,verify=()=>null) {
     const row=round.get(owner,run);
     if(!row) return {ok:false,reason:'round-unavailable'};
     const v=JSON.parse(row.saved);
-    if(!v.result||v.result.eligible!==true||!Array.isArray(v.missing)||v.missing.length||
+    // Clean days qualify by discipline. Rounds from before clean days needed 10%.
+    const earned=v.clean===undefined?v.result?.eligible===true:v.clean===true&&v.practice!==true;
+    if(!v.result||!earned||!Array.isArray(v.missing)||v.missing.length||
        !cents(v.cash)||v.withdrawn!==0) return {ok:false,reason:'round-not-qualified'};
     const marks=verify(v);
-    if(Object.keys(v.positions??{}).length&&!marks)return {ok:false,reason:'unverified-close'};
+    if((v.clean||Object.keys(v.positions??{}).length)&&!marks)return {ok:false,reason:'unverified-close'};
     if(liquidate&&(!marks?.length||amount!==v.equity))return {ok:false,reason:'invalid-settlement'};
     if(!liquidate&&amount>v.cash) return {ok:false,reason:'insufficient-cash'};
     const next=cash(owner)+amount;

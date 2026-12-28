@@ -75,8 +75,13 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
   assert.equal(learned.mastered,1);assert.equal(learned.firstPass,0);assert.match(learned.progress['cash-flow'].why,/550/);
   const note=await (await academy(a,{action:'journal',id:crypto.randomUUID(),kind:'plan',title:'Wait before buying',note:'Write a risk limit and wait one session.'})).json();
   assert.equal(note.journal[0].day,2);
+  for(const choice of [2,0])assert.deepEqual((await (await academy(a,{action:'story',story:'oil',choice})).json()).stories,{oil:2});
+  assert.equal((await academy(a,{action:'story',story:'oil!',choice:0})).status,422);
   const otherCourse=await (await get('/api/academy',b)).json();
-  assert.equal(otherCourse.mastered,0);assert.deepEqual(otherCourse.journal,[]);
+  assert.equal(otherCourse.mastered,0);assert.deepEqual(otherCourse.journal,[]);assert.deepEqual(otherCourse.stories,{});
+  assert.equal((await get('/api/kalari/record')).status,401);
+  const diary=await (await get('/api/kalari/record',a)).json();
+  assert.deepEqual([diary.days,diary.clean,diary.kinds,diary.recent],[0,0,{},[]]);
   assert.match(await (await get('/leaderboard')).text(),/data-view="leaderboard"/);
   const board=async()=> (await get('/api/leaderboard')).json();
   const profile=async(session,displayName,visible)=>fetch(origin+'/api/profile',{method:'POST',headers:{origin,cookie:session,'Content-Type':'application/json'},body:JSON.stringify({displayName,visible,rank:1,mastered:1000})});
@@ -141,6 +146,10 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
    assert.deepEqual((await mission(a)).reveal,revealed.reveal);
    assert.deepEqual((await (await get('/api/lab',a)).json()).account,before.account);
   });
+
+  const again=await (await action(b,'restart')).json();
+  assert.deepEqual([again.account.season,again.account.day,again.account.cash],[2,1,50000]);
+  assert.notDeepEqual(again.quotes.map(q=>q.cents),other.quotes.map(q=>q.cents));
 
   const saved=await (await get('/api/lab',a)).json();assert.equal(saved.account.day,2);assert.equal(saved.account.positions[quote.symbol].units,500);
   const logout=await fetch(origin+'/logout',{method:'POST',headers:{origin,cookie:a},redirect:'manual'});assert.equal(logout.status,303);assert.equal((await get('/api/lab',a)).status,401);

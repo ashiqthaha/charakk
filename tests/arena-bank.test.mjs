@@ -41,6 +41,24 @@ test('below threshold, missing marks, legacy withdrawals and excessive amounts c
   assert.equal(bank.claim('a','qualified',55001,ready).reason,'insufficient-cash');
   assert.equal(bank.cash('a'),0); db.close();
 });
+test('a clean day qualifies without a profit, practice never does, and shares need a verified close',()=>{
+  const {db}=setup();
+  const save=(run,n,extra)=>db.prepare('INSERT INTO kalari_rounds VALUES(?,?,?,?)').run('a',n,run,JSON.stringify({run,cash:20000,equity:49000,
+    positions:{KITE:{units:10000}},missing:[],withdrawn:0,practice:false,clean:true,result:{netCents:49000,eligible:false},...extra}));
+  save('careless',1,{clean:false,result:{netCents:60000,eligible:true}});
+  save('practice',2,{practice:true});
+  save('clean',3,{});
+  const marks=[{symbol:'KITE',price:2900,shares:10}],settle={...ready,liquidate:true};
+  const trusted=syntheticArenaBank(db,()=>marks);
+  for(const run of ['careless','practice'])assert.equal(trusted.claim('a',run,49000,settle).reason,'round-not-qualified');
+  // Without a server-side price for every share there is nothing to pay out.
+  assert.equal(syntheticArenaBank(db).claim('a','clean',49000,settle).reason,'unverified-close');
+  assert.equal(trusted.claim('a','clean',50000,settle).reason,'invalid-settlement');
+  assert.equal(trusted.claim('a','clean',49000,settle).repeated,false);
+  assert.equal(trusted.cash('a'),49000);
+  assert.deepEqual(trusted.last('a').settlement,marks);
+  db.close();
+});
 test('a failed credit rolls back the receipt so a retry can complete exactly once',()=>{
   const {db,add,bank}=setup();add('retry',55000);
   db.exec("CREATE TRIGGER fail_credit BEFORE INSERT ON arena_sample_balance BEGIN SELECT RAISE(ABORT,'credit failed'); END;");

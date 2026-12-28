@@ -4,20 +4,42 @@ export type Mode = 'replay'|'daily';
 export type Quote = { symbol:string; name:string; cents:number; history:number[]; date:string };
 type Entry = {id:string; label:string; amount:number; date:string; balance:number};
 export type Position={units:number;cost:number;buys?:{units:number;price:number;date:string}[];incomplete?:boolean;plan?:{stop?:number;target?:number}};
-export type Account = { cash:number; deposits:number; debt:number; interest:number; day:number; positions:Record<string,Position>; log:Entry[]; ids:string[]; realized:number; lastDeposit:string };
-export const initial = ():Account => ({cash:50000,deposits:50000,debt:0,interest:0,day:1,positions:{},log:[],ids:[],realized:0,lastDeposit:''});
+export type Account = { season?:number; cash:number; deposits:number; debt:number; interest:number; day:number; positions:Record<string,Position>; log:Entry[]; ids:string[]; realized:number; lastDeposit:string };
+// A year without a season replays the first published prices. Every later year draws its own.
+export const initial = (season=1):Account => ({season,cash:50000,deposits:50000,debt:0,interest:0,day:1,positions:{},log:[],ids:[],realized:0,lastDeposit:''});
 export const limit=252;
 const replayKeys=Object.keys(replaySymbols);
 export const replayStart:Record<string,number>={JOLT:8875,LUMA:14245,ROOT:3840,BOND:5200,WIDE:10100};
 // Price multiplier for symbol i in session k. Keep the sum's order: it fixes every replay price.
 const factor=(i:number,k:number)=>1+Math.sin(k*(1.73+i*.11)+i*2.31)*[.028,.019,.013,.008,.011][i]+(k>=9&&k<=13?-.018:k>=29&&k<=31?.021:Math.cos(k*.36+i)*.004)+[.0018,.0013,.0008,.0005,.001][i];
-export function replayQuotes(day:number):Quote[] {
+// Integer-seeded generator. No Math.sin, so every engine draws the same numbers.
+export function seeded(...parts:number[]){
+ let h=2166136261;
+ for(const p of parts)h=Math.imul(h^p,16777619)>>>0;
+ return ()=>{
+  h=(h+0x6D2B79F5)>>>0;
+  let t=Math.imul(h^h>>>15,1|h);
+  t=t+Math.imul(t^t>>>7,61|t)^t;
+  return ((t^t>>>14)>>>0)/4294967296;
+ };
+}
+const normal=(r:()=>number)=>(r()+r()+r()+r()-2)*1.7320508;
+// One session of a drawn year: a shared market mood, each company's own noise, rare shocks,
+// and one slump that nobody announces. Yesterday says nothing about tomorrow.
+function drawn(season:number,i:number,k:number){
+ const mood=normal(seeded(211,season,k+100)),own=seeded(223,season,k+100,i),noise=normal(own),shock=own();
+ const start=40+Math.floor(seeded(227,season)()*150),slump=k>=start&&k<start+14?-.011:0;
+ const jump=shock<.014?(own()<.5?-1:1)*[.11,.09,.06,.03,.02][i]*(.6+own()):0;
+ return 1+[.0014,.0012,.001,.0005,.001][i]+mood*[.009,.008,.006,.004,.007][i]+noise*[.022,.016,.011,.006,.003][i]+slump*[1.4,1.2,.8,.5,1][i]+jump;
+}
+export function replayQuotes(day:number,season=0):Quote[] {
+ const step=(i:number,k:number)=>season?drawn(season,i,k):factor(i,k);
  return replayKeys.map((symbol,i)=>{
   // 30 sessions before the replay starts, worked backwards from the opening price, so session 1 already has a chart.
   let p=replayStart[symbol];
   const history=[p];
-  for(let k=0;history.length<31;k--)history.unshift(Math.max(400,Math.round(history[0]/factor(i,k))));
-  for(let k=1;k<=day;k++){p=Math.max(400,Math.round(p*factor(i,k)));history.push(p);}
+  for(let k=0;history.length<31;k--)history.unshift(Math.max(400,Math.round(history[0]/step(i,k))));
+  for(let k=1;k<=day;k++){p=Math.max(400,Math.round(p*step(i,k)));history.push(p);}
   return {symbol,name:replaySymbols[symbol as keyof typeof replaySymbols],cents:p,history:history.slice(-32),date:'Session '+String(day).padStart(3,'0')};
  });
 }
@@ -25,6 +47,11 @@ export type Action={kind:string;symbol?:string;quantity?:unknown;quoteCents?:unk
 function requireThat(ok:unknown,msg:string):asserts ok {if(!ok)throw new Error(msg);}
 export function apply(account:Account, mode:Mode, action:Action, quotes:Quote[], today:string):Account {
  if(account.ids.includes(action.id))return account;
+ if(action.kind==='restart'){
+  requireThat(mode==='replay','Only the simulator can start over.');
+  const fresh=initial((account.season??0)+1);
+  return {...fresh,ids:[action.id],log:[{id:action.id,label:'Started a new year with new prices',amount:0,date:'Session 001',balance:fresh.cash}]};
+ }
  const a=structuredClone(account);
  const symbol=String(action.symbol??'');
  let label='',amount=0;

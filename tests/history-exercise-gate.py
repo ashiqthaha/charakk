@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             p.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') else r.abort())
             p.goto(origin+'/signup')
             p.locator('#username').fill('gate'+str(width));p.locator('#password').fill(secrets.token_urlsafe())
-            p.locator('form button').click();p.locator('.kalari .plot').wait_for()
+            p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
             assert not p.get_by_role('button',name='Historical practice').count()
             assert p.request.get(asset).status==404
         if prior:
@@ -91,7 +91,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 click('Historical practice')
                 p.get_by_text('Historical reference is unavailable.').wait_for()
                 absent()
-            p.goto(origin+'/?historicalExercise=1')
+            p.goto(origin+'/?historicalExercise=1#kalari')
             p.evaluate("localStorage.setItem('historicalExercise','1')")
             page=p.reload()
             assert 'no-store' in page.headers['cache-control']

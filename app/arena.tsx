@@ -1,136 +1,134 @@
-import {CandlePlot} from './candles';
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
+import DayChart,{type Level,type Mark} from './chart';
+import Order,{Companies,type OrderKind} from './desk';
+import {percent,plural,signedUsd,tone,usd,type Game,type Run} from './game';
+import {Duel,Path} from './score';
+import type {Go} from './practice';
 
-type Mark={symbol:string;shares:number;price:number};
-type Order={symbol:string;shares:number;side:string;submittedMs:number};
+type Settled={symbol:string;shares:number;price:number};
 type Candle={endMs:number;open:number;high:number;low:number;close:number};
-type Market={version:string;nowMs:number;status:string;asOfMs:number|null;
- quotes:{symbol:string;cents:number|null;bars:Candle[]}[]};
-export const utc=(ms:number)=>new Date(ms).toISOString().replace('T',' ').replace('Z',' UTC');
+type Fill={side:'buy'|'sell';symbol:string;shares:number;price:number;atMs:number;auto?:boolean;profit?:number|null};
+type Market={version:string;nowMs:number;status:'open'|'gap'|'closed';asOfMs:number|null;news?:{atMs:number;symbol:string;text:string}[];
+ quotes:{symbol:string;name:string;cents:number|null;lastCents:number;openCents:number;bars:Candle[]}[]};
 export type Book={
- market?:Market;
- rev:number;tick:number;cash:number;message:string;
- positions:Record<string,number>;order:Order|null;
- last:(Order&{price:number;filledMs:number;review?:Review})|null;
- receipt:{run:string;amount:number;settlement:Mark[]|null}|null;
- offer:{cash:number;total:number;marks:Mark[]}|null;
+ rev:number;cash:number;message:string;positions:Record<string,number>;exits?:Record<string,{exit:number;from:number}>;
+ order:{symbol:string;shares:number;side:'buy'|'sell';submittedMs:number;exit?:number}|null;
+ last:{review?:{costs:Record<string,number>}}|null;log?:Fill[];
+ receipt:{run:string;amount:number;settlement:Settled[]|null}|null;
+ offer:{run:string;round:number;day:number|null;cash:number;marks:Settled[];total:number}|null;
+ stake?:{run:string;after:number;amount:number;atMs:number};falls?:number;
+ equity:number;down:boolean;hold:number|null;market?:Market;
 };
-type Props={book:Book;busy:boolean;send:(kind:string,values?:object)=>void};
-const money=(n:number)=>'$'+(n/100).toFixed(2);
 
-export type Review={costs:Record<string,number>;exit?:{cost:number;proceeds:number;realized:number}};
-const signed=(n:number)=>(n<0?'−':n>0?'+':'')+money(Math.abs(n));
+const seenKey='charakk.arena-seen.v1';
+function lastSeen(){try{return Number(localStorage.getItem(seenKey)??0);}catch{return 0;}}
+// Fills this browser has not shown yet.
+export const missedFills=(book:Book)=>(book.log??[]).filter(t=>t.atMs>lastSeen());
 
-export function Holding({symbol,shares,cost,mark,stamp}:{
- symbol:string;shares:number;cost?:number;mark?:number|null;stamp?:string
-}){
- const gain=cost!==undefined&&mark?shares*mark-cost:null;
- return <div>
-  <strong>{symbol} · {shares} {shares===1?'share':'shares'}</strong>
-  <div>Average entry {cost===undefined?'unavailable':money(cost/shares)}{cost!==undefined&&' · Basis '+money(cost)}</div>
-  <div>{mark?'Synthetic '+money(mark)+' · '+stamp:'Synthetic quote unavailable'}</div>
-  <div>Unrealized paper P/L {gain===null?'unavailable':signed(gain)}</div>
+const when=(ms:number)=>new Date(ms).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+const dated=(ms:number)=>new Date(ms).toLocaleString([],{weekday:'short',hour:'2-digit',minute:'2-digit'});
+const hour=(ms:number)=>new Date(ms).toLocaleTimeString([],{hour:'numeric'});
+const day=86400000,slotMs=600000,midnight=(ms:number)=>Math.floor(ms/day)*day;
+// The market rests twice a day: ten minutes at noon and at midnight, UTC.
+const reopens=(m:Market)=>midnight(m.nowMs)+(m.status==='gap'?day/2+slotMs:day);
+const about:Record<string,string>={KITE:'Delivery drones',COVE:'Ferries and harbours',MOSS:'Medicine from plants',LUME:'Solar glass'};
+
+function Fills({fills}:{fills:Fill[]}){
+ return <ul className="deeds">{fills.map(t=><li key={t.atMs+t.symbol+t.side}><time>{dated(t.atMs)}</time>
+  <div>{t.auto?'Your exit sold ':t.side==='buy'?'Bought ':'Sold '}{t.shares} {t.symbol} at {usd(t.price)}</div>
+  {t.profit!=null&&<b className={tone(t.profit)}>{signedUsd(t.profit)}</b>}</li>)}</ul>;
+}
+// The way in, and the way back in.
+function Entry({book,busy,enter}:{book:Book;busy:boolean;enter:()=>void}){
+ const {offer,down,equity}=book;
+ return <section className="hero" aria-label="Enter Ankathattu">
+  <p className="eyebrow">{down?'SECOND CHANCE':'YOU EARNED A SEAT'}</p>
+  <h1>{down?'Back on your feet':'Step onto the platform'}</h1>
+  <p>{down?'You were down to '+usd(equity)+'. A clean day earned you a fresh start.':'Ankathattu was the raised platform where Kerala’s champions fought their duels. This one is a live market: prices keep moving while you’re away.'}</p>
+  <p>You enter with <strong>{usd(offer!.total)}</strong>{offer!.day?', from your best clean day (day '+offer!.day+').':'.'}
+   {offer!.marks.length>0&&' Shares you still held are sold at that day’s closing price.'}</p>
+  <button className="primary" disabled={busy} onClick={enter}>Enter with {usd(offer!.total)}</button>
+ </section>;
+}
+function Outside({v,go}:{v:Run;go:Go}){
+ const down=v.arena!.down;
+ return <div className="stack">
+  <section className="hero" aria-label="Ankathattu">
+   <p className="eyebrow">{down?'KNOCKED DOWN':'NOT YET OPEN TO YOU'}</p>
+   <h1>{down?'Down to '+usd(v.arena!.equity)+'. It happens.':'The live arena'}</h1>
+   <p>{down?'Every trader gets knocked down. One clean day in the kalari earns you a fresh start.':
+    'Ankathattu was the raised platform where Kerala’s champions fought their duels. Yours is a live market: prices keep moving while you’re away, and your exits work while you sleep.'}</p>
+   <button className="primary" onClick={()=>go('kalari')}>Train in the kalari</button>
+  </section>
+  {!down&&<Path v={v} explain/>}
  </div>;
 }
-export function ExitReview({review}:{review?:Review}){
- const sale=review?.exit;
- return sale?<p>Sale proceeds {money(sale.proceeds)} · Average cost of shares sold {money(sale.cost)}<br/>
-  <strong>Realized paper P/L on this sale {signed(sale.realized)}</strong></p>:
-  <p>Realized paper P/L unavailable · Entry cost unknown</p>;
-}
-export function ArenaPositions({book,offline}:{book:Book;offline:boolean}){
- const market=book.market;
- const asOf=!offline&&market?.status==='open'?market.asOfMs:null;
- return <>{Object.entries(book.positions).map(([symbol,shares])=>
-  <Holding key={symbol} symbol={symbol} shares={shares} cost={book.last?.review?.costs[symbol]}
-   mark={asOf?market?.quotes.find(q=>q.symbol===symbol)?.cents:null} stamp={asOf?utc(asOf):undefined}/>)}
-  {!Object.keys(book.positions).length&&<p>No open positions.</p>}</>;
-}
 
-export function Transfer({book,busy,send,open}:{open:()=>void}&Props){
- const [choice,pick]=useState('');
- const {receipt,offer}=book;
- if(receipt)return <section className="arenaCredit">
-  <h3>Ankathattu funded · Synthetic</h3>
-  <p>Transferred {money(receipt.amount)} once · {receipt.settlement?'Settled at the close':'Cash only'}</p>
-  <button disabled={busy} onClick={open}>Open Ankathattu</button>
- </section>;
- if(!offer)return null;
- const settle=choice==='settle';
- return <section className="arenaCredit" id="transferOffer" tabIndex={-1} aria-labelledby="transferTitle">
-  <h3 id="transferTitle">Transfer to synthetic Ankathattu</h3>
-  <p>One optional transfer per account. Claim before retrying or starting a new session. Your score and holdings stay in history.</p>
-  <p>Available cash <b>{money(offer.cash)}</b></p>
-  {offer.marks.map(m=><p key={m.symbol}>{m.shares} {m.symbol} × {money(m.price)} final close = {money(m.shares*m.price)}</p>)}
-  {!choice?<div>
-   <button disabled={busy||!offer.cash} onClick={()=>pick('cash')}>Cash only · {money(offer.cash)}</button>
-   {!!offer.marks.length&&<button disabled={busy} onClick={()=>pick('settle')}>Settle all · {money(offer.total)}</button>}
-  </div>:<div className="kReview">
-   <p>{settle?'Settle every holding at the final synthetic prices shown above.':'Leave all holdings unsettled. You cannot transfer their value later.'} Move {money(settle?offer.total:offer.cash)} in virtual cash? This is permanent and only usable here.</p>
-   <button disabled={busy} onClick={()=>send('claim',{choice})}>Confirm transfer</button>
-   <button disabled={busy} onClick={()=>pick('')}>Decline</button>
-  </div>}
- </section>;
-}
-
-export function Arena({book,busy,send,symbol,back,offline}:Props&{offline:boolean;symbol:string;back:()=>void}){
- const {order,last,positions,cash,market}=book;
- const quote=market?.quotes.find(q=>q.symbol===symbol);
- const bars=quote?.bars.map(b=>({endMs:b.endMs,date:utc(b.endMs).slice(0,16),open:b.open/100,
-  close:b.close/100,high:b.high/100,low:b.low/100}))??[];
- const stamp=(ms:number)=>market?utc(ms):'+'+ms/1000+'s';
- const blocked=!!market&&(!quote?.cents||market.status!=='open');
- const held=positions[symbol]??0;
- return <div className="kGrid arenaDesk">
-  <div className="instrument">
-   <div className="line"><h2>Ankathattu</h2><span className="sourceTag">SYNTHETIC</span></div>
-   {market&&<>
-    <p>Simulated prices · Real-time server clock · No brokerage</p>
-    <div className="line"><strong>{symbol} · {quote?.cents?money(quote.cents):'No quote'}</strong>
-     <b>{market.status==='gap'?'Data gap':market.status==='open'?'Open':'Closed'}</b></div>
-    <p>{market.asOfMs?'Print '+utc(market.asOfMs):utc(market.nowMs)}</p>
-    {bars.length>0&&<CandlePlot utcNow={market.nowMs} bars={bars} label="Simulated · 10 min UTC"/>}
-    <p>Completed bars only. Fictional daily session 00:00–23:50 UTC, with a gap from 12:00 to 12:10. Pending orders expire at the close.</p>
-   </>}
-   <p>Paper cash · USD</p><div className="last"><strong>{money(cash)}</strong></div>
-   <h3>{symbol} · {held} {held===1?'share':'shares'} held</h3>
-   {!book.receipt?<p>Qualify and confirm a transfer from Kalari to trade here.</p>:<>
-    {!market&&<p>Manual simulated clock +{book.tick*10}s. Each step publishes another print. Orders wait for a later eligible trade. Prices can change.</p>}
-    <div className="arenaStatus" role="status">{book.message||'Ready for your first paper order.'}</div>
-    {order?<><p>Pending {order.side} · {order.shares} {order.symbol} · submitted {stamp(order.submittedMs)}</p>
-     <div className="kModes">{!market&&<button disabled={busy} onClick={()=>send('print')}>Next print</button>}
-     <button disabled={busy} onClick={()=>send('cancel')}>Cancel order</button></div></>:<>
-     <Ticket key={book.rev} {...{symbol,held,cash,busy,blocked,send}}/>
-    </>}
-   </>}
+export default function Ankathattu({game,go}:{game:Game;go:Go}){
+ const {v,busy,error,send,refresh}=game,book=v?.arena;
+ const [symbol,select]=useState('KITE'),[offline,lose]=useState(false),[missed,miss]=useState<Fill[]>([]);
+ const live=!!book?.receipt,waiting=!!book?.order,opened=useRef(false);
+ useEffect(()=>{
+  if(!live)return;
+  const abort=new AbortController();
+  let timer=0,running=false;
+  async function tick(){
+   if(running)return;
+   running=true;clearTimeout(timer);
+   if(!document.hidden)try{await refresh(abort.signal);lose(false);}catch{if(!abort.signal.aborted)lose(true);}
+   running=false;
+   if(!abort.signal.aborted)timer=window.setTimeout(tick,waiting?2000:6000);
+  }
+  tick();
+  document.addEventListener('visibilitychange',tick);window.addEventListener('online',tick);
+  return ()=>{abort.abort();clearTimeout(timer);document.removeEventListener('visibilitychange',tick);window.removeEventListener('online',tick);};
+ },[live,waiting]);
+ // Show what happened since the last visit once, then remember it as seen.
+ const newest=book?.log?.[0]?.atMs??0;
+ useEffect(()=>{
+  if(!live)return;
+  if(!opened.current){opened.current=true;miss(missedFills(book!));}
+  if(newest)try{localStorage.setItem(seenKey,String(newest));}catch{}
+ },[live,newest]);
+ if(!v||!book)return error?<div role="alert"><p>{error}</p><button onClick={()=>send()}>Try again</button></div>:<p role="status">Opening the arena…</p>;
+ const enter=()=>{miss([]);send('arena',{action:{kind:'claim',run:book.offer!.run}});};
+ if(book.offer)return <>{error&&<p className="alert error" role="alert">{error}</p>}<Entry {...{book,busy,enter}}/></>;
+ if(!live||book.down)return <Outside v={v} go={go}/>;
+ const market=book.market!,open=market.status==='open',q=market.quotes.find(x=>x.symbol===symbol)!,shares=book.positions[symbol]??0;
+ const cost=book.last?.review?.costs[symbol]??null,exit=book.exits?.[symbol]?.exit??null;
+ const first=q.bars[0].endMs-slotMs,slot=(ms:number)=>Math.floor((ms-first)/slotMs),now=slot(market.nowMs);
+ const points=[...q.bars.map(b=>({...b,at:slot(b.endMs)-1,label:when(b.endMs)})),
+  ...(open?[{at:now,label:when(market.nowMs),open:q.lastCents,high:q.lastCents,low:q.lastCents,close:q.lastCents}]:[])];
+ const levels:Level[]=shares?[...(cost?[{value:cost/shares,label:'You paid',tone:'entry' as const}]:[]),...(exit?[{value:exit,label:'Your exit',tone:'exit' as const}]:[])]:[];
+ const marks:Mark[]=[...(market.news??[]).filter(e=>e.symbol===symbol&&e.atMs>=first).map(e=>({at:slot(e.atMs),kind:'news' as const,label:e.text})),
+  ...(book.log??[]).filter(t=>t.symbol===symbol&&t.atMs>=first).map(t=>({at:slot(t.atMs),kind:t.side,label:(t.side==='buy'?'Bought ':'Sold ')+t.shares}))];
+ const act=(kind:OrderKind,values:object)=>send('arena',{action:{rev:book.rev,...values,...(kind==='exit'?{kind}:{kind:'submit',side:kind})}});
+ return <section className="trading" aria-label="Ankathattu">
+  <header className="dayHead">
+   <div><p className="eyebrow">ANKATHATTU · {open?'LIVE':'RESTING'}</p><h1>{usd(book.equity)}</h1>
+    <p>{usd(book.cash)} in cash. {open?'Prices move every 30 seconds, day and night.':'The market opens again at '+when(reopens(market))+'.'}</p></div>
+   <Duel you={Math.round((book.equity/book.stake!.amount-1)*10000)} cents={book.equity-book.stake!.amount} hold={book.hold!} note="Bought all four, then slept"/>
+  </header>
+  {offline&&<p className="alert error" role="alert">No connection. Your exits still work on the server.</p>}
+  {error&&<p className="alert error" role="alert">{error}</p>}
+  {missed.length>0&&<section className="ask news" role="group" aria-label="While you were away"><p className="eyebrow">WHILE YOU WERE AWAY</p><Fills fills={missed.slice(0,5)}/><button onClick={()=>miss([])}>Got it</button></section>}
+  {!missed.length&&book.message&&<p className="tip" role="status">{book.message}</p>}
+  <div className="dayGrid">
+   <div className="floor">
+    <Companies symbol={symbol} select={select} tiles={market.quotes.map(x=>({symbol:x.symbol,name:x.name,about:about[x.symbol],cents:x.lastCents,openCents:x.openCents,
+     closes:x.bars.map(b=>b.close),shares:book.positions[x.symbol]??0}))}/>
+    <h2>{q.name} <small>{about[symbol]}</small></h2>
+    <DayChart name={q.name} points={points} slots={Math.max(37,now+1)} levels={levels} marks={marks} candles={false}
+     ticks={points.map(p=>({at:p.at,end:first+(p.at+1)*slotMs})).filter(p=>new Date(p.end).getMinutes()<10).map(p=>({at:p.at,label:hour(p.end)}))}/>
+    <small>The last six hours. Gains and losses count from {when(midnight(market.nowMs))}.</small>
+   </div>
+   <aside>{book.order?<section className="deal" aria-label="Waiting order"><h3>{book.order.side==='buy'?'Buying ':'Selling '}{book.order.shares} {book.order.symbol}</h3>
+     <p role="status">Waiting for the next trade. This takes up to 30 seconds, and the price may move a little.</p>
+     <button disabled={busy} onClick={()=>send('arena',{action:{kind:'cancel',rev:book.rev}})}>Cancel</button></section>:
+    !open?<p className="wait">Orders open again at {when(reopens(market))}.</p>:
+    <Order key={symbol+shares} mode="live" symbol={symbol} price={q.lastCents} cash={book.cash} busy={busy||offline} act={act} holding={shares?{shares,cost,exit}:undefined}/>}</aside>
+   <div className="paper"><h3>News from the last day</h3>{market.news?.length?<ul className="headlines">{market.news.map(e=><li key={e.atMs+e.symbol}><time>{dated(e.atMs)}</time><div>{e.text}</div></li>)}</ul>:<p>No news. Quiet days are normal.</p>}
+    {!!book.log?.length&&<details><summary>Your last {plural(book.log.length,'trade')}</summary><Fills fills={book.log}/></details>}</div>
   </div>
-  <aside>
-   <h3>Arena portfolio</h3>
-   <ArenaPositions book={book} offline={offline}/>
-   {last&&<><h3>Last fill</h3><p>{last.side} · {last.shares} {last.symbol} at {money(last.price)}</p>
-    <p>Submitted {stamp(last.submittedMs)} · Filled {stamp(last.filledMs)}</p>{last.side==='sell'&&<ExitReview review={last.review}/>}</>}
-   <p>Fictional trades only. This balance stays separate from Kalari and the main portfolio.</p>
-   <button onClick={back}>Return to Kalari</button>
-  </aside>
- </div>;
-}
-
-// Reset stale ticket input on a book revision without unmounting the chart.
-function Ticket({symbol,held,cash,busy,blocked,send}:Omit<Props,'book'>&{
- symbol:string;held:number;cash:number;blocked:boolean;
-}){
- const [side,review]=useState(''),[qty,edit]=useState('1');
- const shares=Number(qty);
- const invalid=busy||blocked||!/^[1-9]\d{0,3}$/.test(qty);
- return <>
-     <label>Whole shares<input disabled={busy||!!side} inputMode="numeric" value={qty} onChange={e=>edit(e.target.value)}/></label>
-     {side?<div className="kReview">
-      <p>Paper {side} {shares} {symbol} at the next eligible synthetic trade? A buy above your balance will cancel.</p>
-      <button disabled={busy||blocked} onClick={()=>{send('submit',{side,shares,symbol});review('');edit('1')}}>Submit paper order</button>
-      <button disabled={busy} onClick={()=>review('')}>Back</button>
-     </div>:<div className="kModes">
-      <button disabled={invalid||!cash} onClick={()=>review('buy')}>Paper buy</button>
-      <button disabled={invalid||shares>held} onClick={()=>review('sell')}>Paper sell</button>
-     </div>}
- </>;
+ </section>;
 }

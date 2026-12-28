@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 page.goto(origin+'/signup')
                 page.locator('#username').fill(prefix+str(width))
                 page.locator('#password').fill(secrets.token_urlsafe())
-                page.locator('form button').click();page.locator('.kalari .plot').wait_for()
+                page.locator('form button').click();page.locator('.today').wait_for();page.goto(origin+'/#kalari');page.locator('.dayChart').wait_for()
                 return page
             p=signup('learner');q=signup('reader')
             def post(page,action,token,path=url,**fields):
@@ -93,10 +93,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             def landing(expected):
                 requests.clear();responses.clear()
                 page=p.reload()
-                p.locator('.kalari .plot').wait_for()
+                p.locator('.dayChart').wait_for()
                 assert page.headers['cache-control']=='no-store'
                 assert not any('/api/history-' in req.url for req in requests)
-                assert p.url==origin+'/' and p.evaluate('document.documentElement.scrollWidth')==width
+                assert p.url==origin+'/#kalari' and p.evaluate('document.documentElement.scrollWidth')==width
                 ticket=p.locator('#root').get_attribute('data-resume-drill')
                 assert bool(ticket)==expected and bool(p.get_by_role('button',name='Resume blind drill').count())==expected
                 return ticket
@@ -122,14 +122,16 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 assert saved.value.ok
                 data=saved.value.request.post_data_json
                 assert data['draft']['levels']==[{'step':2,'field':'close'}]
-                p.locator('.kalari .plot').wait_for()
+                p.locator('.today').wait_for()
+                expect(p.get_by_role('region',name='Paused drill').get_by_role('button',name='Resume blind drill')).to_be_visible()
+                assert p.url==origin+'/' and note not in p.content()
                 assert not post(p,'pause',priorToken,steps=3,draft=data['draft']).ok
                 assert not post(q,'pause',priorToken,steps=3,draft=data['draft']).ok
                 other.get_by_role('button',name='Resume blind drill').click()
                 other.get_by_text('This paused drill is unavailable',exact=False).wait_for()
                 assert note not in other.content()
                 other.close()
-                click('Portfolio');click('Markets')
+                p.goto(origin+'/#me');p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
                 ticket=landing(True)
                 assert oldTicket!=ticket and note not in p.content()
                 assert not q.request.post(url,data=dict(action='resume',ticket=ticket),headers={
@@ -152,7 +154,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 assert p.get_by_role('button',name='Pause and keep draft').is_disabled()
                 click('Restart');zero()
                 assert not line.count() and p.get_by_label('Practice objective').input_value()=='trend'
-                p.reload();p.locator('.kalari .plot').wait_for()
+                p.reload();p.locator('.dayChart').wait_for()
                 requests.clear();responses.clear()
                 print('PASS',width,'paused draft, stale tab, owner isolation, exact prefix, rewind, reset')
             click('Start guided drill');zero()
@@ -185,7 +187,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             ticket=landing(True)
             other=p.context.new_page()
             other.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') else r.abort())
-            other.goto(origin+'/')
+            other.goto(origin+'/#kalari')
             other.get_by_role('button',name='Start guided drill').click()
             other.get_by_text('No verified candle revealed yet.').wait_for()
             click('Resume blind drill')
@@ -266,14 +268,14 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             click('New blind drill');zero()
             last=responses[-2].json()['token']
             retired=landing(True)
-            p.locator('form[action="/logout"]').evaluate('form=>form.requestSubmit()')
+            p.goto(origin+'/#me');p.locator('form[action="/logout"]').evaluate('form=>form.requestSubmit()')
             p.wait_for_url(origin+'/login')
             assert p.request.post(url,data=dict(action='reveal',token=last),headers={'Origin':origin}).status==401
             assert not post(q,'reveal',last).ok
             assert p.request.post(url,data=dict(action='resume',ticket=retired),headers={'Origin':origin}).status==401
         with serve('off'):
             assert post(q,'draw',None).status==404
-            q.reload();q.locator('.kalari .plot').wait_for()
+            q.reload();q.locator('.dayChart').wait_for()
             assert not q.get_by_text('Start guided drill').count()
         p.context.close();q.context.close()
         print('PASS',width,'opaque wire inventory, prefix only, rewind, token rotation, reveal, guest, cross-owner, logout and off')

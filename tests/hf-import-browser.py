@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.goto(origin+'/')
             p.get_by_role('link',name='Create account').click()
             p.locator('#username').fill('history'+str(width));p.locator('#password').fill(secrets.token_urlsafe());p.locator('form button').click()
-            p.locator('.kalari .plot').wait_for()
+            p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
             before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
             kalari=p.request.get(origin+'/api/kalari').json()
             p.get_by_role('button',name='Historical practice').click()
@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             click('Reveal next 10 min');p.get_by_text('50.00',exact=True).wait_for()
             assert p.request.get(origin+'/api/lab?mode=replay').json()['account']==before
             assert p.request.get(origin+'/api/kalari').json()==kalari
-            click('Portfolio');p.get_by_role('heading',name='Kalari Thara portfolio').wait_for()
+            p.get_by_role('link',name='Me',exact=True).click();p.get_by_role('heading',name='How you trade').wait_for()
             assert not errors,errors
             p.close();print('PASS',width,'authentication, no future prices, gaps, source switch, unchanged books')
         browser.close()

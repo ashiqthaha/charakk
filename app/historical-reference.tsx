@@ -328,7 +328,7 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
   </div>
   {concealed&&!revealing&&resumed?.resumable!==false&&<div>
    <button type="button" disabled={!v||playing||steps<furthest.current} onClick={pauseDraft}>Pause and keep draft</button>
-   <p className="quiet">Return to Markets with your focus, first impression, marked levels and reflection kept privately until 20 minutes from the start. Predictions reset. Only saved notebook entries last longer.</p>
+   <p className="quiet">Your focus, first impression, marked levels and reflection stay private and wait until 20 minutes from the start. Predictions reset. Only saved notebook entries last longer.</p>
    {saveError&&<p role="alert">Could not confirm pause. Keep this page open to review your notes.</p>}
   </div>}
   <p className="quiet">Playback reveals one completed interval at a time and pauses at the last interval. Pause to make a prediction.</p>
