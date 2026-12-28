@@ -1,31 +1,44 @@
-# Kalari paper sample
+# Kalari and Ankathattu: game notes
 
-Use the signed-in VM app, then Markets → Kalari. Choose one of four fictional companies. The account starts with $500 and three completed ten-minute intervals. Play advances one interval every two seconds at 1×, plus request time. Pause to review whole-share orders at the latest complete close. At the final step, the server saves a read-only result and closes orders. Open Finished rounds to see private results, newest first, in pages of five. Returning to the tab loads the persisted cursor paused.
+How the training days, the live arena and older accounts work, for whoever runs or changes them. Everything here is fictional: no licensed prices, no market feed, no exchange connection.
 
-Retry Same Session creates a fresh run with identical synthetic prices. New Session alternates between two server-defined fictional tapes. A runs from 09:30 to 16:00 Eastern and B has a different price path and closes at 13:00. Each starts at 10:00 with $500 and no holdings. Confirming either option during playback requires pausing first and discards unfinished progress. Finished results remain available.
+## Kalari: training days
 
-Lume Glass has an intentional reporting gap at 10:10 in A and at the closing interval in B. Holding LUME at the B close exercises incomplete valuation. The last available price never substitutes for a missing closing quote. The chart labels intervals by end time. There is no licensed historical universe or market feed. The dated ranking and history helper from the market branch is tested independently and is not a source of orders. By default Ankathattu keeps the same company selector with quotes and orders locked.
+- Every player gets the same endless road of days. Day n is generated once and saved under the key `V3-n`, which pins its prices, headlines and lesson. **Never edit a published day.** Accounts and finished days settle on it long after the fact. To change the days, add a new generation beside it. The tests hold hashes of published days.
+- A day starts at 10:00 with $500 and runs in ten-minute steps to 16:00, or 13:00 on a half day. The browser only ever receives what is already known at that step. The kind of day, its lesson and its key stay on the server until the close.
+- An order needs a reason. An exit is optional, but a day without one isn't clean. When an exit is reached, time stops until the player sells or openly breaks the promise.
+- A clean day keeps all four habits: an exit on every buy, at most $10 at risk in one company, no broken promises, and no "just a feeling". Profit never matters. A day without a trade isn't clean, but it isn't a mistake either.
+- Going back over a day is practice: same prices, new money, never counted.
+- The close and its result commit in one SQLite transaction. Finished days are immutable: triggers refuse updates and deletes.
 
-## Sample accounting
+## Ankathattu: the live arena
 
-The server stores one versioned SQLite row per user in kalari_sample_v1. A random run ID and monotonically increasing revision within that run bind every action to the reviewed state. The last advancement and the insert into kalari_rounds share a SQLite transaction. Each owner and run has one immutable record. Existing final-step runs from the earlier sample are archived at first access using the saved state with an unknown finish time. Previously discarded rounds cannot be reconstructed. Existing simulator and daily balances, profiles and journals are separate.
+Set `CHARAKK_SYNTHETIC_ARENA=paper` to open it. Real market and IEX flags, private history, owner access and native owner mode keep it closed. `CHARAKK_KALARI_V2` and `CHARAKK_ARENA_CLOCK` are no longer read. Remove them when convenient.
 
-- Net return uses marked holdings plus cash less debt and contributions, divided by contributions. A withdrawal is added back only to measure that run’s performance. The sample offers no borrowing or extra deposits.
-- Qualification requires at least 10% net return. The locked market accepts no new transfers. A legacy receipt remains credited once across restarts. Only the originating run adds the withdrawn cash back when computing performance. There is no automatic liquidation.
-- A missing price on a holding blocks valuation and qualification. A stale action requires a reload. Playback stops on a hidden page or failure. An already submitted step can complete.
+- Three clean days earn a seat. One +10% round under the first rules still counts too. The offer stays open until it is used, and the best qualifying day sets the stake. Shares still held are sold at that day's verified close.
+- Prices print every 30 seconds on a fictional UTC clock (`utc-v2`) that is the same for everyone. The market rests from 12:00 to 12:10 and from 23:50 to midnight. An order fills at the next fair print after it, never at the price on screen, and expires at the close of its day.
+- Exits sell at the first print that reaches them, also while nobody is looking. A price can jump past an exit, so the fill can be worse than the exit. Looking often or not at all gives the same result.
+- Below $250 with nothing pending, a player is knocked down. One clean day finished after entering earns a fresh stake.
 
-## Optional synthetic paper Arena
+## Older accounts
 
-Set CHARAKK_SYNTHETIC_ARENA=paper on the normal authenticated VM runtime after reviewing the additive schema. Install only the keep list. Never include a preview proxy or demo provisioning. The previous preview flag value on does not activate this release. Real market and IEX flags, private history, owner access and native owner mode disable the Arena. The synthetic account has no real-feed destination. Remove the flag to disable the feature. Keep production data separate.
+No schema change and nothing to migrate. On first visit:
 
-1. In synthetic A at 10:00 buy 20 KITE at $21.22. Play at 4× to the final interval. The sample ends at $574.80 in equity, +14.96%, with 20 shares still held.
-2. Decline to leave the result untouched, or explicitly confirm one transfer. Cash only moves $75.60. Settle all includes $499.20 for the 20 shares at the verified $24.96 close. The server checks each final mark and the archived equity. Missing prices prevent either choice. Cash and holdings on the immutable scorecard are historical. No residual value can be claimed a second time. An earlier withdrawal blocks new credits.
-3. Open Ankathattu and submit a paper buy. Each Next print advances this separate fictional clock ten seconds. The first event is ineligible, the second stale and the third eligible. A one-share KITE order fills at $18.45 on that third event. Cancellation, insufficient funds or a missing eligible event cannot produce a holding. The sample accepts one pending order per user. Only simulated prints determine fills. This is a manually stepped demonstration with no real exchange connection.
+- A round in progress can be finished on its original prices, or left for day 1. An untouched one becomes day 1. Finished rounds stay listed under Me.
+- An arena account from an earlier clock settles its waiting order on that clock, sells its shares at that clock's last price and joins the live market. A message says so.
+- Simulator accounts keep the first published prices until they start over. Only new years draw their own.
 
-Run python tests/arena-browser.py for the opt-in flow with the same staged runtime. The test creates its own temporary SQLite database. It exercises both transfer choices, rejection, idempotent retries and the separate ledger through the signed-in VM routes.
+**Going back is not safe once people have played.** Older releases cannot read `V3-n` days or the `utc-v2` clock, and they show simulator years at the wrong prices. Fix forward, or restore the database snapshot that the release script takes before each switch. Restoring loses everything played since.
 
 ## Local verification
 
-Use Node 24, npm ci --ignore-scripts, npm run build and npm test. Copy the 15 paths listed in the keep array of ops/release-runner.sh into an empty staging directory, including vm/dist/kalari.mjs. Set DESK_STAGE to its absolute path and run python tests/kalari-browser.py using Python Playwright and Chromium. CAPTURES optionally names an output folder. No external data, provider credentials or production account are needed. The older 14-file manifest lacks the required server module.
+Use Node 24, `npm ci --ignore-scripts`, `npm run build` and `npm test`. The browser tests need Python Playwright and Chromium, and create their own temporary databases:
 
-This is a feature branch for review only. The preceding Kalari runtime does not understand tape B or enforce the final-step lock. Do not run it against upgraded sample state. A rollback needs a version that can read both tapes and preserve completed rounds, or a runtime with Kalari disabled. Do not overwrite the current database.
+```sh
+python tests/mode-navigation-browser.py   # one next step, addresses, separate accounts
+python tests/kalari-browser.py            # a training day from headline to report
+python tests/arena-browser.py             # the live arena on a clock the test moves
+OLD_STAGE=/path/to/built/51d695c python tests/upgrade-browser.py   # accounts made by the previous release
+```
+
+Set `DESK_STAGE` to test an assembled release: copy the keep list in `ops/release-runner.sh` into an empty folder. `CAPTURES` names a folder for screenshots, `WIDTHS=360` runs one screen size, and `CHROMIUM` overrides the browser. No external data, credentials or production account are needed.

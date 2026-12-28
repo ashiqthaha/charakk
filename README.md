@@ -1,23 +1,33 @@
 # Charakk — Paper Trading Lab
-An educational web app, not a brokerage or lender. No real money, deposits, securities orders, or payments.
+An educational web app, not a brokerage or lender. No real money, deposits, securities orders, or payments. The game's companies and prices are made up. The true stories are real and link to their sources.
 
-- Sign up with a username. The server saves each user’s practice accounts separately. Profiles start private. An opt-in nickname and Academy score can appear on the public world leaderboard at `/leaderboard`. No account identifiers, balances, trades or journals are included. A learner qualifies after mastering one mission; ranking uses mastery, then first-try answers, then days practiced (daily decisions locked), and ties share ranks. Players can leave the board immediately in Profile.
-- **Today’s Mission:** scenario first, write a reason, lock one choice per UTC day, and reveal the hypothetical outcome, what each other choice would have led to, and a benchmark. Replay the fictional observations one at a time, then compare your saved plan and reason with the outcome and its risk lesson. Decisions persist privately and never place simulated or real orders. Fourteen fictional scenarios rotate. Past decisions and a day streak appear under the mission; an earlier run of today’s scenario stays hidden until today’s choice is locked.
-- **Market replay:** synthetic quotes across 252 sessions; fractional buy/sell orders, holdings, and a ledger. Start with $500 virtual cash and add $50 once per session.
-- **Virtual bank:** borrow a fictional $100 in replay and repay any time with available practice cash. The debt accrues 0.2% per advanced session, rounded up to a cent. Borrowing does not increase net equity.
-- **Academy:** six interactive missions on contributions, position sizing, concentration, execution, leverage, and reviewing decisions. Tracks first-pass answers separately from mastery so retries are encouraged; a wrong answer gets a hint about that choice. Short lessons sit alongside the missions. Private, session-tagged plan/review notes help you learn from both trades and skipped trades.
-- **Risk check:** the desk shows the largest holding as a percentage of cash plus positions, not a recommendation or a complete diversification measure.
-- **Daily closes:** separate account, optional Alpaca completed U.S. bars, not intraday quotes. With no configured feed, the Daily closes option is hidden. If a configured feed is unavailable, the mode refuses price-dependent orders and offers replay instead. Fees, slippage, dividends and corporate actions are not modeled.
+## How it plays
 
-## Paper desk
+The app opens on **Today**, which always suggests exactly one next step.
 
-Markets opens on simulated instruments. Select a watchlist row, inspect a candle by touch or with arrow keys, then choose Paper buy or Paper sell. Review uses the simulator’s quantity, holdings and cash checks. Only explicit confirmation sends the paper action. The server validates the order again. Portfolio contains balances, positions, activity, daily-close mode and virtual bank controls. The decision journal is under More → Academy.
+- **Kalari, the training ring.** One made-up trading day at a time: $500, four companies, a few headlines. Guess what the news will do, say why you buy, pick an exit, then read what the day was really about. There are 21 kinds of days, from a quiet climb to a trapdoor, and they never run out.
+- **A clean day** is four habits: plan an exit, risk at most $10, keep your word when the exit is reached, and have a reason. Profit isn't one of them. Replaying a day is practice and never counts.
+- **Ankathattu, the live arena.** Three clean days earn a seat. The best of them sets the starting money. Prices move every 30 seconds, and exits sell by themselves while you're away. Fall below $250 and one new clean day earns a second chance.
+- **The Sleeper** is the rival in both: someone who bought everything at the start and went to sleep. Beating them is harder than it sounds.
+- **Learn** has 29 true stories from market history, an album of the kinds of days you've met, six skills, the basics and a private journal.
+- **Me** shows how you trade: which of your reasons pay, how good your guesses are, and every finished day.
+
+Every screen has its own address, so Back, reload and bookmarks work. How the days, the arena clock and older accounts behave is in the [game notes](ops/KALARI-SAMPLE.md).
+
+## Also in the app
+
+- **Accounts:** sign up with a username. The server saves each user's practice accounts separately. Profiles start private. An opt-in nickname and Academy score can appear on the public world leaderboard at `/leaderboard`. No account identifiers, balances, trades or journals are included. A learner qualifies after mastering one skill; ranking uses mastery, then first-try answers, then days practiced (daily decisions locked), and ties share ranks. Players can leave the board immediately under Me.
+- **Daily decision:** scenario first, write a reason, lock one choice per UTC day, and reveal the hypothetical outcome, what each other choice would have led to, and a benchmark. Replay the fictional observations one at a time, then compare your saved plan and reason with the outcome and its risk lesson. Decisions persist privately and never place simulated or real orders. Fourteen fictional scenarios rotate. Past decisions and a day streak appear under the scenario; an earlier run of today's scenario stays hidden until today's choice is locked.
+- **Simulator (Play → More):** the long game. One made-up year of 252 sessions with fractional buy/sell orders, holdings and a ledger. Start with $500 virtual cash and add $50 once per session. Starting over draws a new year with new prices. Select a watchlist row, inspect a candle by touch or with arrow keys, then choose Paper buy or Paper sell. Only explicit confirmation sends the paper action, and the server validates the order again.
+- **Virtual bank:** borrow a fictional $100 in the simulator and repay any time with available practice cash. The debt accrues 0.2% per advanced session, rounded up to a cent. Borrowing does not increase net equity.
+- **Skills:** six interactive missions on contributions, position sizing, concentration, execution, leverage, and reviewing decisions. Tracks first-pass answers separately from mastery so retries are encouraged; a wrong answer gets a hint about that choice. Private, session-tagged plan/review notes help you learn from both trades and skipped trades.
+- **Daily closes:** separate account in the simulator, optional Alpaca completed U.S. bars, not intraday quotes. With no configured feed, the option is hidden. If a configured feed is unavailable, the mode refuses price-dependent orders and offers the made-up year instead. Fees, slippage, dividends and corporate actions are not modeled.
 
 Session steps illustrate fictional prices without invented timestamps or volume. Imported daily candles and private IEX minute candles are separate, read-only views. Every candle and its volume come from one source. No fallback combines feeds.
 
 ## Private US history
 
-Choose **Markets → US history** in an authorized owner session. For password installations, this requires a separate [private history pin](ops/OWNER-RELEASE.md) and leaves login unchanged. This requests real, completed US stock or ETF sessions from [Market History](https://getmarkethistory.com/docs/guides/download-historical-price-data#free-download-no-key). It needs no account or API key. This private chart shows the most recent 16 available daily bars from the prior 50 calendar days. The date is the New York session date, using the [provider’s regular-session conventions](https://getmarkethistory.com/docs/bars/). The close date is explicit. Prices are unadjusted. A missing or invalid response shows an error and does not fall back to simulated values.
+Choose **Play → More → US history** in an authorized owner session. For password installations, this requires a separate [private history pin](ops/OWNER-RELEASE.md) and leaves login unchanged. This requests real, completed US stock or ETF sessions from [Market History](https://getmarkethistory.com/docs/guides/download-historical-price-data#free-download-no-key). It needs no account or API key. This private chart shows the most recent 16 available daily bars from the prior 50 calendar days. The date is the New York session date, using the [provider’s regular-session conventions](https://getmarkethistory.com/docs/bars/). The close date is explicit. Prices are unadjusted. A missing or invalid response shows an error and does not fall back to simulated values.
 
 The [data license, section 5](https://getmarkethistory.com/docs/terms/#5-data-license) permits keyless internal research and prohibits redistribution of raw data. Only the single verified owner can use this view. Do not share access, publish price histories or expose the route to a wider audience. The process limits uncached requests to one per 31 seconds across the allowlist and caches each successful result in memory for six hours. A shared network address can still be rate limited. No history request is made until the user selects the tab.
 
@@ -29,11 +39,11 @@ The feature defaults to off. Only after confirming provider terms permit this pr
 
 Only the authenticated owner can request GET /api/iex for the five supported symbols. Upstream reads are restricted to Alpaca data snapshots and bars with feed=iex. The server caches per symbol for 15 seconds including failures. The panel reports New York timestamps and marks trades or quotes older than 60 seconds and bars starting over 180 seconds ago as stale. Session indicators use weekday clock bounds. They cannot verify exchange holidays, early closes or trading halts. Failure clears the view. The IEX route cannot submit orders.
 
-Run `python tests/desk-browser.py` after building with Chromium, Python Playwright, cryptography and OpenSSL. The loopback test uses disposable SQLite, signed fixture identities and a mock data provider. DESK_STAGE can point to the 11-file assembled release. The test requires no provider account.
+Run `python tests/desk-browser.py` after building with Chromium, Python Playwright, cryptography and OpenSSL. The loopback test uses disposable SQLite, signed fixture identities and a mock data provider. DESK_STAGE can point to an assembled release. The test requires no provider account.
 
 ## Historical CSV replay
 
-Choose **Markets → CSV replay** and select a file you have permission to use. The simulator opens by default. Imported bars stay in this browser view and clear on exit or reload. They never enter orders, account storage, missions or leaderboards.
+Choose **Play → More → CSV replay** and select a file you have permission to use. Imported bars stay in this browser view and clear on exit or reload. They never enter orders, account storage, missions or leaderboards.
 
 Use UTF-8, unquoted comma-separated columns in any order with a header of `symbol,date,open,high,low,close,volume`. Omit the volume column for OHLC. This is separate from the operator CLI format.
 
@@ -54,7 +64,7 @@ npm test
 CHARAKK_SIGNUPS=open npm start  # isolated local development only
 ```
 
-Open http://127.0.0.1:8095. Data is kept in a local SQLite file; do not commit it. The instance listens on loopback only.
+Open http://127.0.0.1:8095. Data is kept in a local SQLite file; do not commit it. The instance listens on loopback only. Add `CHARAKK_SYNTHETIC_ARENA=paper` before `npm start` to open Ankathattu.
 
 ## Later VM deployment
 Use an isolated Node 24 service account, persistent writable database directory, and a dedicated HTTPS reverse-proxy vhost pointing to loopback port 8095 (or another verified unused port). Set `PUBLIC_ORIGIN` to the exact HTTPS origin, and match `PORT`. Signup defaults to closed. For an existing owner, keep `CHARAKK_SIGNUPS=closed` and follow the [release checklist](ops/OWNER-RELEASE.md). The legacy [one-time enrollment](ops/ENROLL.md) is for separate installations. Configure an ingress rate limit for sign-up/login before public access. Back up the database using SQLite-aware backups. Test health, account separation, restart persistence, and HTTPS cookies before opening to others. Do not expose the Node port or the database file to the internet. This app has no email password reset; do not reuse a real account password.
