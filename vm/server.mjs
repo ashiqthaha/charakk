@@ -555,4 +555,8 @@ const server=createServer(async(req,res)=>{
  }catch{if(!res.headersSent)return response(res,500,{error:'Could not complete that action. Refresh before retrying.'});res.end();}
 });
 server.requestTimeout=15000;server.headersTimeout=10000;server.listen(port,'127.0.0.1',()=>{const bound=server.address().port;if(port===0&&!config.PUBLIC_ORIGIN)origin='http://127.0.0.1:'+bound;console.log('Charakk paper lab listening on loopback port '+bound);});
-for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{server.close(()=>{db.close();process.exit(0);});server.closeIdleConnections();});
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{
+ server.close(()=>{db.close();process.exit(0);});server.closeIdleConnections();
+ // Requests under way may finish. One that never arrives in full must not hold up a restart.
+ setTimeout(()=>server.closeAllConnections(),3000).unref();
+});

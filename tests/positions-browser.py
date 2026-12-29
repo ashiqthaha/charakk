@@ -35,15 +35,16 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
     assert a.evaluate('document.documentElement.scrollWidth')==w
     assert not a.evaluate("""[...document.querySelectorAll('.owned,.line,.deal,.shares,.after,.levels')].some(e=>e.clientWidth && e.scrollWidth>e.clientWidth+1)""")
     if os.getenv('CAPTURES'):a.screenshot(path=os.path.join(os.environ['CAPTURES'],f'{name}-{w}.png'))
+   sides="()=>{const box=document.querySelector('.deal').getBoundingClientRect();return [box.top,box.bottom];}"
    deal=a.locator('.deal');shares=a.get_by_label('Number of shares')
    def order(name):
-    """Send an order. The page stays exactly where it was."""
+    """Send an order. The panel stays in place, by its top or by its bottom when the receipt needs a second line."""
     button=deal.get_by_role('button',name=name)
     button.evaluate("e=>e.scrollIntoView({block:'center'})")
-    y=a.evaluate('scrollY');button.click();return y
-   def receipt(text,y):
+    edges=a.evaluate(sides);button.click();return edges
+   def receipt(text,edges):
     a.locator('.receipt').get_by_text(text).wait_for()
-    a.wait_for_function("y=>Math.abs(window.scrollY-y)<3",arg=y)
+    a.wait_for_function("was=>("+sides+")().some((edge,i)=>Math.abs(edge-was[i])<3)",arg=edges)
    def tomorrow(day):
     click('+1 day');a.locator('.head .time').get_by_text('Day '+str(day),exact=True).wait_for()
    login('practice'+str(w))

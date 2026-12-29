@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.get_by_text('No verified candle revealed yet.').wait_for()
             assert p.get_by_label('US instrument').input_value()=='AAPL'
             click('+10 min');p.get_by_role('table',name='Revealed historical intervals').wait_for()
-            assert p.get_by_text('1 of 39 intervals revealed').count()==1
+            p.get_by_text('1 of 39 intervals revealed').wait_for()
             drill=p.get_by_role('region',name='Prediction drill')
             up=drill.get_by_role('button',name='Up',exact=True)
             up.click();click('+10 min')

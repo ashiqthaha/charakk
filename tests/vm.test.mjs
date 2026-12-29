@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp,rm} from 'node:fs/promises';
+import {connect} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -153,5 +154,10 @@ test('VM serves the app and saves isolated trading accounts across restarts',{ti
 
   const saved=await (await get('/api/lab',a)).json();assert.equal(saved.account.day,2);assert.equal(saved.account.positions[quote.symbol].units,500);
   const logout=await fetch(origin+'/logout',{method:'POST',headers:{origin,cookie:a},redirect:'manual'});assert.equal(logout.status,303);assert.equal((await get('/api/lab',a)).status,401);
+  await t.test('an unfinished request cannot hold up a restart',async()=>{
+   const half=connect(Number(new URL(origin).port),'127.0.0.1');half.on('error',()=>{});await once(half,'connect');
+   half.write('POST /login HTTP/1.1\r\nHost: charakk\r\nContent-Length: 50\r\n');await get('/health');
+   const from=Date.now();await stop();assert.ok(Date.now()-from<8000);
+  });
  }finally{await stop();await rm(dir,{recursive:true,force:true});}
 });
