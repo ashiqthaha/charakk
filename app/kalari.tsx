@@ -55,10 +55,10 @@ export default function Kalari({game,stories,go}:{game:Game;stories:Stories;go:G
   return {symbol,shares:p.units/1000,value:cents===null?null:worthOf(p.units/1000,cents),cost:p.cost??null,exit:p.broken?null:p.exit};
  });
  const paid=own.every(o=>o.cost!==null)?own.reduce((sum,o)=>sum+o.cost!,0):null,tip=day&&!done?hint(v):'',decision=held&&hit===symbol&&v.positions[hit];
- return <Desk label="Kalari" symbol={symbol} select={select} pause={pause} closed={done}
+ return <Desk label="Kalari" symbol={symbol} select={select} pause={pause} closed={done?'LOOK BACK AT THE DAY':''}
   tiles={v.quotes.map(x=>({symbol:x.symbol,name:x.name,about:x.about,cents:x.cents??x.bars.at(-1)!.close,openCents:x.bars[2]?.close??x.bars[0].open,
    closes:x.bars.map(b=>b.close),shares:(v.positions[x.symbol]?.units??0)/1000}))}
-  head={done?<Report {...{v,stories,go,busy,send}}/>:<>
+  head={done?<Report {...{v,stories,go,busy,error,send}}/>:<>
    <Head place={'KALARI · '+(day?'DAY '+day:'OLDER SESSION')+(v.practice?' · PRACTICE':'')} worth={v.result?.netCents??null} time={clockAt(v.step)} left={left((v.length-v.step)*10)}
     duel={day?{you:v.result!.returnBasisPoints,cents:v.result!.profitCents,hold:v.hold!}:undefined}>{v.brief??'Finish it here, or start the new training days.'}</Head>
    {!day&&<button className="start" disabled={busy} onClick={()=>send('new')}>Start day 1 instead</button>}
@@ -79,9 +79,9 @@ export default function Kalari({game,stories,go}:{game:Game;stories:Stories;go:G
    })}/>}
    {day&&v.step>3&&<button className="plain again" disabled={busy} onClick={()=>sure?send('restart'):ask(true)}>{sure?'Yes, start over. It won’t count.':'Start this day over'}</button>}
   </>}
-  dock={hit&&decision?<Decide when={clockAt(v.step)} symbol={hit} level={decision.exit!} price={q.cents!} shares={decision.units/1000} cost={decision.cost??null} busy={busy}
+  dock={hit&&decision?<Decide when={clockAt(v.step)} symbol={hit} level={decision.exit!} price={q.cents!} shares={decision.units/1000} cost={decision.cost??null} busy={busy} error={error}
     sell={()=>act({kind:'sell',symbol:hit,shares:decision.units/1000})} hold={()=>send('hold',{symbol:hit})}/>:
-   news?<Sheet label="New headline" when={clockAt(news.step)+' · HEADLINE'} title={news.text} skip={()=>skip(here)}>
+   news?<Sheet label="New headline" when={clockAt(news.step)+' · HEADLINE'} title={news.text} error={error} skip={()=>skip(here)}>
     <p>Where will {news.symbol??'the whole market'} be in an hour?</p>
     <div className="trio">{(Object.keys(callText) as Move[]).map(call=><button key={call} disabled={busy} onClick={()=>send('call',{call})}>{callText[call]}</button>)}</div></Sheet>:
    !done&&<Dock value={v.step} max={v.length} label="Day so far" text={clockAt(v.step)} message={clocked?error:''} pause={pause}>

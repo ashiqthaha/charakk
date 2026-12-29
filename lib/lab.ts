@@ -114,7 +114,7 @@ export function apply(account:Account, mode:Mode, action:Action, quotes:Quote[],
  } else if(action.kind==='buy'||action.kind==='sell'){
   const q=quotes.find(x=>x.symbol===symbol);
   requireThat(q,'That symbol does not have an available practice quote.');
-  requireThat(action.quoteCents===q.cents,'The practice price changed. Review the new quote and try again.');
+  requireThat(action.quoteCents===q.cents,'Something changed. Check the current price, then try again.');
   requireThat(typeof action.quantity==='string'&&/^\d{1,5}(\.\d{1,3})?$/.test(action.quantity),'Enter shares with up to three decimals, e.g. 0.5.');
   const units=Math.round(Number(action.quantity)*1000);
   requireThat(units>=1&&units<=10000000,'Enter 0.001 to 10,000 shares.');

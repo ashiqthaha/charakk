@@ -36,11 +36,11 @@ export function grid(low:number,high:number){
  return list;
 }
 
-// The one chart of the whole game. Empty space on the right is time still to come.
-export default function Chart({title,about,views,levels=[],marks:every=[],money=usd,unit,candlesFirst=false}:{
- title:string;about?:string;views:View[];levels?:Level[];marks?:Mark[];money?:(value:number)=>string;unit:string;candlesFirst?:boolean;
+// The one chart of the whole game. Empty space on the right is time still to come. bare: only closing prices are known, so no candles.
+export default function Chart({title,about,views,levels=[],marks:every=[],money=usd,unit,candlesFirst=false,bare=false}:{
+ title:string;about?:string;views:View[];levels?:Level[];marks?:Mark[];money?:(value:number)=>string;unit:string;candlesFirst?:boolean;bare?:boolean;
 }){
- const {box,width}=useWidth(),[picked,pick]=useState<Point|null>(null),[span,look]=useState<string>(),[candles,draw]=useState(()=>remembered(candlesFirst));
+ const {box,width}=useWidth(),[picked,pick]=useState<Point|null>(null),[span,look]=useState<string>(),[wanted,draw]=useState(()=>remembered(candlesFirst)),candles=wanted&&!bare;
  const widest=views.at(-1)!,view=views.find(v=>v.label===span)??widest,{points,from,slots,ticks,base,marks=every}=view;
  const last=points.length-1,close=points[last].close,plain=(v:number)=>money(v).replace('$','');
  // A pick stays on its own moment while the chart rolls on. Once that moment leaves, follow the latest price.
@@ -123,14 +123,14 @@ export default function Chart({title,about,views,levels=[],marks:every=[],money=
     <g className={rose?'up':'down'}><rect x={edge+3} y={y(close)-10} width={right-3} height="20" rx="5"/><text x={edge+8} y={y(close)+4} className="priceTag">{money(close)}</text></g>
    </svg>
   </div>
-  <div className="chartTools">
+  {!bare&&<div className="chartTools">
    {views.length>1&&<div className="picks" role="group" aria-label="How far back">{views.map(v=><button key={v.label} aria-pressed={v===view} onClick={()=>{look(v.label);pick(null);}}>{v.label}</button>)}</div>}
    <div className="picks" role="group" aria-label="Chart style"><button aria-pressed={!candles} onClick={()=>style(false)}>Line</button><button aria-pressed={candles} onClick={()=>style(true)}>Candles</button></div>
-  </div>
+  </div>}
   <details className="reading"><summary>Prices, and how to read them</summary>
-   <p>A candle is {unit} in one shape. The thick part runs from the first price to the last: green rose, red fell. The thin line shows the highest and lowest.{volume?' The pale bars below show how many shares changed hands.':''} Drag across the chart, or use the arrow keys, to look at one moment.</p>
-   <div className="tableWrap" tabIndex={0}><table aria-label={title+' prices'}><thead><tr>{['When','Open','High','Low','Close',...(volume?['Volume']:[])].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
-   <tbody>{points.map(p=><tr key={p.at}><th scope="row">{p.label}</th>{[p.open,p.high,p.low,p.close].map((v,i)=><td key={i}>{plain(v)}</td>)}{volume&&<td>{p.volume?.toLocaleString('en-US')??'—'}</td>}</tr>)}</tbody></table></div>
+   <p>{bare?'Every point is '+unit+'.':'A candle is '+unit+' in one shape. The thick part runs from the first price to the last: green rose, red fell. The thin line shows the highest and lowest.'}{volume?' The pale bars below show how many shares changed hands.':''} Drag across the chart, or use the arrow keys, to look at one moment.</p>
+   <div className="tableWrap" tabIndex={0}><table aria-label={title+' prices'}><thead><tr>{['When',...(bare?[]:['Open','High','Low']),'Close',...(volume?['Volume']:[])].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+   <tbody>{points.map(p=><tr key={p.at}><th scope="row">{p.label}</th>{(bare?[p.close]:[p.open,p.high,p.low,p.close]).map((v,i)=><td key={i}>{plain(v)}</td>)}{volume&&<td>{p.volume?.toLocaleString('en-US')??'—'}</td>}</tr>)}</tbody></table></div>
   </details>
  </figure>;
 }

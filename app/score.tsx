@@ -16,11 +16,13 @@ export function HabitList({habits,tips=false}:{habits?:Habits|null;tips?:boolean
 }
 
 // You against a rival who bought everything and did nothing at all. Real daily prices have no such rival.
+// Big numbers lose their decimals, so both always fit.
+const brief=(bp:number)=>percent(bp,Math.abs(bp)<1000?2:Math.abs(bp)<9995?1:0);
 export function Duel({you,cents,hold,note}:{you:number;cents:number;hold:number|null;note:string}){
  const lead=hold===null||you===hold?'':you>hold?'you':'sleeper';
  return <dl className="duel">
-  <div data-lead={lead==='you'}><dt>You</dt><dd className={tone(you)}>{percent(you)}</dd><dd>{signedUsd(cents)}</dd></div>
-  {hold!==null&&<div data-lead={lead==='sleeper'}><dt><span>The </span>Sleeper</dt><dd className={tone(hold)}>{percent(hold)}</dd><dd>{note}</dd></div>}
+  <div data-lead={lead==='you'}><dt>You</dt><dd className={tone(you)}>{brief(you)}</dd><dd>{signedUsd(cents)}</dd></div>
+  {hold!==null&&<div data-lead={lead==='sleeper'}><dt><span>The </span>Sleeper</dt><dd className={tone(hold)}>{brief(hold)}</dd><dd>{note}</dd></div>}
  </dl>;
 }
 
@@ -29,7 +31,7 @@ export function Path({v,explain=false}:{v:Run;explain?:boolean}){
  const {clean,entry}=v.path,rank=rankFor(clean),training=!!entry&&!v.arena?.receipt&&clean<entry;
  const goal=training?entry:rank.next?clean+rank.next.left:clean,shown=Math.min(goal,15);
  return <section className="panel path" aria-label="Your path">
-  <div className="line"><h3>{rank.name} <small>{rank.meaning}</small></h3><b>{plural(clean,'clean day')}</b></div>
+  <div className="line"><h2>{rank.name} <small>{rank.meaning}</small></h2><b>{plural(clean,'clean day')}</b></div>
   <div className="steps" role="img" aria-label={clean+' of '+goal+' clean days'}>{Array.from({length:shown},(_,i)=><i key={i} data-done={i<clean}/>)}</div>
   <p>{training?plural(entry-clean,'more clean day')+' to enter Ankathattu, the live arena.':
    rank.next?plural(rank.next.left,'more clean day')+' to '+rank.next.name+'.':'The highest rank. Bare hands, clear head.'}</p>

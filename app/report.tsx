@@ -28,12 +28,12 @@ export function DayDeeds({f}:{f:Final}){
   ({key:symbol,when:clockAt(f.step),text:'Held '+p.units/1000+' '+symbol+' to the close',profit:p.profit}))]}/>;
 }
 
-export default function Report({v,stories,go,busy,send}:{v:Run;stories:Stories;go:Go;busy:boolean;send:Game['send']}){
- const f=v.final!,[sure,ask]=useState(false);
+export default function Report({v,stories,go,busy,error,send}:{v:Run;stories:Stories;go:Go;busy:boolean;error:string;send:Game['send']}){
+ const f=v.final!,[sure,ask]=useState(false),trouble=error&&<p className="alert error" role="alert">{error}</p>;
  if(!f.day)return <section className="report" aria-label="Session result">
   <p className="eyebrow">OLDER SESSION · CLOSED</p><h1>{f.result?percent(f.result.returnBasisPoints):'Incomplete'}</h1>
   <p>{f.debrief??'This session is saved in your finished days.'}</p>
-  <button className="primary" disabled={busy} onClick={()=>send('new')}>Start day 1</button>
+  {trouble}<button className="primary" disabled={busy} onClick={()=>send('new')}>Start day 1</button>
  </section>;
  const [title,text]=verdict(f),story=storyFor(f.kind!),offer=v.arena?.offer;
  return <section className="report" aria-label="Day report">
@@ -46,6 +46,7 @@ export default function Report({v,stories,go,busy,send}:{v:Run;stories:Stories;g
      <button disabled={busy} onClick={()=>send('new')}>Start day {v.tomorrow!.day}</button></>:
     <button className="primary" disabled={busy} onClick={()=>send('new')}>Start day {v.tomorrow!.day}</button>}
    <button disabled={busy} onClick={()=>sure?send('restart'):ask(true)}>{sure?'Yes, replay it for practice':'Try this day again'}</button>
+   {trouble}
    <p>{sure?'Same prices, so it won’t count. Try the opposite of what you did.':'Next morning: '+v.tomorrow!.brief}</p>
   </div>
   <div className="reportGrid">

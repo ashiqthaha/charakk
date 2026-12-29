@@ -548,7 +548,7 @@ const server=createServer(async(req,res)=>{
    const saved=row
     ?db.prepare('UPDATE practice_account SET saved=?,rev=rev+1 WHERE owner=? AND mode=? AND rev=?').run(JSON.stringify(next),owner,mode,row.rev)
     :db.prepare('INSERT OR IGNORE INTO practice_account(owner,mode,saved) VALUES(?,?,?)').run(owner,mode,JSON.stringify(next));
-   if(saved.changes!==1)return response(res,409,{error:'Account changed in another tab. Refresh and review before retrying.'});
+   if(saved.changes!==1)return response(res,409,{error:'Something changed. Check the current price, then try again.'});
    return response(res,200,await show(next,mode));
   }
   return response(res,404,{error:'Not found.'});

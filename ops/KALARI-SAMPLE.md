@@ -2,6 +2,10 @@
 
 How the training days, the live arena and older accounts work, for whoever runs or changes them. Everything here is fictional: no licensed prices, no market feed, no exchange connection.
 
+## One desk for three games
+
+Kalari, Ankathattu and the simulator are one screen (`app/desk.tsx`) with one chart (`app/chart.tsx`). Each game only says what its clock does and how an order fills. The chart tools under Learn use the same chart and clock. Change a part there and every game changes with it. `tests/one-desk-browser.py` compares the three part by part and fails when one of them drifts.
+
 ## Kalari: training days
 
 - Every player gets the same endless road of days. Day n is generated once and saved under the key `V3-n`, which pins its prices, headlines and lesson. **Never edit a published day.** Accounts and finished days settle on it long after the fact. To change the days, add a new generation beside it. The tests hold hashes of published days.
@@ -36,8 +40,12 @@ Use Node 24, `npm ci --ignore-scripts`, `npm run build` and `npm test`. The brow
 
 ```sh
 python tests/mode-navigation-browser.py   # one next step, addresses, separate accounts
+python tests/one-desk-browser.py          # the three games look and work alike, also by keyboard
+python tests/order-panel-browser.py       # every way to buy and sell, in each game
 python tests/kalari-browser.py            # a training day from headline to report
 python tests/arena-browser.py             # the live arena on a clock the test moves
+python tests/simulator-browser.py         # a whole year, the bank, real daily closes
+python tests/connection-browser.py        # every screen when the connection drops and returns
 OLD_STAGE=/path/to/built/51d695c python tests/upgrade-browser.py   # accounts made by the previous release
 ```
 

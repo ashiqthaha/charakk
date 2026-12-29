@@ -74,7 +74,7 @@ export default function App({iex=false,history=false,historicalChart=false,histo
  const charts=([['csv','CSV replay',true],['history','US history',history],['live','Live market',iex],['archive','Historical practice',historicalChart]] as [Tool,string,boolean][]).filter(([,,on])=>on);
  const seat=!arena?'':arena.offer?'Open for you':arena.down?'Knocked down':arena.receipt?'Live':v!.path.clean+'/'+v!.path.entry+' clean days';
  return <main className="practice">
-  <header className="top"><a href="#today" aria-label="Charakk, today"><Brand/></a>
+  <header className="top"><a href="#today"><Brand/><span className="unseen">Go to Today</span></a>
    <nav aria-label="Sections">{([['today','Today','today'],['play','Play',last],['learn','Learn','learn'],['me','Me','me']] as const).map(([k,label,to])=>
     <a key={k} href={'#'+to} aria-current={section===k?'page':undefined}>{label}</a>)}</nav></header>
   {section==='play'&&<Segments label="Where to play" value={place as Desk} go={go} items={[{key:'kalari',name:'Kalari',note:'One day'},...(arena?[{key:'arena' as const,name:'Ankathattu',note:seat}]:[]),{key:'simulator',name:'Simulator',note:'One year'}]}/>}

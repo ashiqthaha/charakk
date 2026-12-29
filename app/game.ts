@@ -62,35 +62,41 @@ export function rankFor(clean:number){
 export const reveal=(el:Element|null,block:ScrollLogicalPosition)=>
  el?.scrollIntoView({block,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
 
+// Every request goes through here, so a lost connection, an ended sign-in or a refusal looks the same on every screen.
+// On a phone a lost connection often just goes silent. Fifteen seconds is long enough to wait.
+export async function call<T>(url:string,data?:object,signal?:AbortSignal):Promise<T>{
+ const line=new AbortController(),end=()=>line.abort(),late=setTimeout(end,15000);
+ signal?.addEventListener('abort',end);
+ try{
+  const r=await fetch(url,{cache:'no-store',signal:line.signal,...(data&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})});
+  if(r.status===401)location.assign('/login');
+  const reply=await r.json();
+  if(!r.ok)throw Object.assign(Error(reply.error),{refused:true});
+  return reply;
+ }finally{clearTimeout(late);signal?.removeEventListener('abort',end);}
+}
+// The server looked at it and said no. Often another tab has moved things on.
+export const refused=(e:unknown)=>!!(e as {refused?:boolean}).refused;
+// What went wrong, in words a player can use. A browser’s own network errors say nothing useful.
+export const trouble=(e:unknown,saving=false)=>e instanceof TypeError||e instanceof DOMException?'No connection.'+(saving?' Try again when it’s back.':''):
+ e instanceof SyntaxError?'The server isn’t answering. Try again in a moment.':(e as Error).message||'That didn’t work. Try again.';
+
 // One shared copy of the game, so every screen agrees and only one request runs at a time.
 export function useGame(){
  const [v,set]=useState<Run|null>(null),[error,fail]=useState(''),[busy,wait]=useState(false);
  const job=useRef<Promise<unknown>|null>(null),step=useRef(false),turn=useRef(0),latest=useRef<Run|null>(null);
  function show(next:Run){latest.current=next;set(next);}
- async function read(signal?:AbortSignal){
-  const r=await fetch('/api/kalari',{cache:'no-store',signal});
-  if(r.status===401){location.assign('/login');throw Error('Sign in again.');}
-  if(!r.ok)throw Error('Could not load your training. Check your connection.');
-  return await r.json() as Run;
- }
+ const read=(signal?:AbortSignal)=>call<Run>('/api/kalari',undefined,signal);
  async function request(kind:string,extra:object):Promise<Run|null>{
   try{
-   let next:Run;
-   if(!kind)next=await read();
-   else{
-    const {run,rev}=latest.current!;
-    const r=await fetch('/api/kalari',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,run,rev,...extra})});
-    if(r.status===401){location.assign('/login');return null;}
-    const reply=await r.json();
-    if(!r.ok){
-     // Another tab, or a filled order, moved things on. Show where things stand now.
-     if(r.status===409)show(await read());
-     throw Error(reply.error);
-    }
-    next=reply;
-   }
+   // The server checks run and rev. An order sent twice, or after something else moved, never counts twice.
+   const next=await(kind?call<Run>('/api/kalari',{kind,run:latest.current!.run,rev:latest.current!.rev,...extra}):read());
    show(next);return next;
-  }catch(e){fail(e instanceof TypeError?'No connection. Nothing was changed.':(e as Error).message);return null;}
+  }catch(e){
+   fail(trouble(e,!!kind));
+   if(kind&&refused(e))await read().then(show,()=>{});
+   return null;
+  }
  }
  async function send(kind='',extra:object={}):Promise<Run|null>{
   // A tap while the clock ticks waits for that one step. Two taps never become two orders.
@@ -116,12 +122,11 @@ export function useGame(){
 }
 export type Game=ReturnType<typeof useGame>;
 export function useDiary(days:number){
- const [diary,set]=useState<Diary|null>(null),[failed,fail]=useState(false);
+ const [diary,set]=useState<Diary|null>(null),[failed,fail]=useState(false),[tries,again]=useState(0);
  useEffect(()=>{
-  const abort=new AbortController();
-  fetch('/api/kalari/record',{cache:'no-store',signal:abort.signal}).then(async r=>{if(!r.ok)throw Error();set(await r.json());fail(false);})
-   .catch(()=>{if(!abort.signal.aborted)fail(true);});
+  const abort=new AbortController();fail(false);
+  call<Diary>('/api/kalari/record',undefined,abort.signal).then(set).catch(()=>{if(!abort.signal.aborted)fail(true);});
   return ()=>abort.abort();
- },[days]);
- return {diary,failed};
+ },[days,tries]);
+ return {diary,failed,again:()=>again(n=>n+1)};
 }

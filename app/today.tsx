@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {missedFills} from './arena';
-import {clockAt,percent,plural,signedUsd,usd,type Game,type Run} from './game';
+import {call,clockAt,percent,plural,signedUsd,usd,type Game,type Run} from './game';
 import {Path} from './score';
 import StoryCard,{type Stories} from './story';
 import {storyOfDay} from '../lib/stories';
@@ -23,10 +23,10 @@ function nextStep(v:Run):Step{
  return {eyebrow:'DAY '+day,title:'The market is about to open',text:brief!,label:'Start day '+day,place:'kalari'};
 }
 export default function Today({game,stories,go,drill}:{game:Game;stories:Stories;go:Go;drill?:()=>void}){
- const {v,busy,send}=game,[daily,set]=useState<Daily|null>(null);
+ const {v,busy,error,send}=game,[daily,set]=useState<Daily|null>(null);
  useEffect(()=>{
   const abort=new AbortController();
-  fetch('/api/mission',{cache:'no-store',signal:abort.signal}).then(async r=>{if(r.ok)set(await r.json());}).catch(()=>{});
+  call<Daily>('/api/mission',undefined,abort.signal).then(set).catch(()=>{});
   return ()=>abort.abort();
  },[]);
  const next=v&&nextStep(v),arena=v?.arena,missed=arena?missedFills(arena):[];
@@ -37,8 +37,9 @@ export default function Today({game,stories,go,drill}:{game:Game;stories:Stories
  return <div className="today">
   {next?<section className="hero" aria-label="Next step">
    <p className="eyebrow">{next.eyebrow}</p><h1>{next.title}</h1><p>{next.text}</p>
-   <button className="primary" disabled={busy} onClick={()=>start(next)}>{next.label}</button>
-  </section>:<section className="hero" aria-busy="true"><p role="status">Opening the market…</p></section>}
+   <button className="primary" disabled={busy} onClick={()=>start(next)}>{next.label}</button>{error&&<p role="alert">{error}</p>}
+  </section>:error?<section className="hero" aria-label="Next step"><h1>The market isn’t answering</h1><p role="alert">{error}</p><button className="primary" disabled={busy} onClick={()=>send()}>Try again</button></section>:
+   <section className="hero" aria-busy="true"><p role="status">Opening the market…</p></section>}
   {drill&&<section className="panel paused" aria-label="Paused drill"><p>Your history drill is paused. It waits for 20 minutes from its start.</p><button onClick={drill}>Resume blind drill</button></section>}
   <div className="todayGrid">
    <StoryCard story={storyOfDay()} stories={stories} title="TODAY’S TRUE STORY"/>

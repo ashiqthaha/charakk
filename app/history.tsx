@@ -29,7 +29,7 @@ function DailyChart({symbol}:{symbol:Ticker}){
   load().catch(e=>{if(!abort.signal.aborted)setError(e instanceof TypeError?'Cannot reach the data service.':e.message);});
   return ()=>abort.abort();
  },[symbol,version]);
- if(error)return <div className="panel" role="alert"><p>{error}</p><button onClick={()=>retry(v=>v+1)}>Retry</button></div>;
+ if(error)return <div className="panel" role="alert"><p>{error}</p><button onClick={()=>retry(v=>v+1)}>Try again</button></div>;
  if(!data)return <p role="status">Loading completed daily bars…</p>;
  const points:Point[]=data.bars.map((b:Omit<Point,'at'|'label'>&{date:string},at:number)=>({...b,at,label:b.date}));
  return <>

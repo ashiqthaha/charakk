@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {useWidth} from './chart';
-import {percent,signedUsd,tone,usd,useDiary,whyText,type Diary,type Final,type Game,type Why} from './game';
+import {call,percent,signedUsd,tone,usd,useDiary,whyText,type Diary,type Final,type Game,type Why} from './game';
 import Profiles from './profiles';
 import {DayDeeds,verdict} from './report';
 import {HabitList,Path} from './score';
@@ -60,9 +60,7 @@ function Finished({days}:{days:number}){
  async function load(cursor:number|null){
   mark('loading');
   try{
-   const r=await fetch('/api/kalari/rounds'+(cursor?'?before='+cursor:''),{cache:'no-store'});
-   if(!r.ok)throw Error();
-   const data=await r.json();
+   const data=await call<{rounds:Final[];before:number|null}>('/api/kalari/rounds'+(cursor?'?before='+cursor:''));
    show(old=>cursor?[...old,...data.rounds]:data.rounds);more(data.before);mark('idle');
   }catch{mark('failed');}
  }
@@ -77,10 +75,10 @@ function Finished({days}:{days:number}){
  </details>;
 }
 export default function Me({game}:{game:Game}){
- const {v}=game,days=v?.path.days??0,{diary,failed}=useDiary(days);
+ const {v}=game,days=v?.path.days??0,{diary,failed,again}=useDiary(days);
  return <section className="me" aria-label="Me">
   <h1>How you trade</h1>
-  {diary?<Numbers d={diary}/>:<p role={failed?'alert':'status'}>{failed?'Your numbers could not be loaded. Try again later.':'Adding up your days…'}</p>}
+  {diary?<Numbers d={diary}/>:failed?<p className="alert error" role="alert">Your numbers could not be loaded. <button onClick={again}>Try again</button></p>:<p role="status">Adding up your days…</p>}
   <div className="reportGrid">
    {diary&&diary.recent.length>1&&<Versus d={diary}/>}
    {diary&&<Reasons d={diary}/>}

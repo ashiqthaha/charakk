@@ -25,7 +25,7 @@ export type Tile={symbol:string;name:string;about:string;cents:number;openCents:
 function Companies({tiles,symbol,select}:{tiles:Tile[];symbol:string;select:(symbol:string)=>void}){
  return <div className="companies" role="group" aria-label="Companies">{tiles.map(t=>{
   const bp=Math.round((t.cents/t.openCents-1)*10000);
-  return <button key={t.symbol} aria-label={t.name+', '+usd(t.cents)+', '+percent(bp)+(t.shares?', '+t.shares+' held':'')} aria-pressed={t.symbol===symbol} onClick={()=>select(t.symbol)}>
+  return <button key={t.symbol} title={t.name} aria-pressed={t.symbol===symbol} onClick={()=>select(t.symbol)}>
    <span><b>{t.symbol}</b>{t.shares>0&&<em>{t.shares}<span> held</span></em>}</span><small>{t.about}</small>
    <span className={tone(bp)}><Spark values={t.closes}/></span>
    <span><b>{usd(t.cents)}</b><i className={tone(bp)}>{percent(bp,1)}</i></span>
@@ -41,13 +41,13 @@ export function showRace(){
  const box=deck()?.querySelector('.chart .plot')?.getBoundingClientRect();
  if(box&&(box.top<0||box.bottom>innerHeight-80))reveal(deck()!.querySelector('.head,.chart'),'start');
 }
-export default function Desk({label,head,tiles,symbol,select,chart,deal,cards,dock,pause,closed=false}:{
- label:string;head:ReactNode;tiles:Tile[];symbol:string;select:(symbol:string)=>void;chart:ReactNode;deal?:ReactNode;cards?:ReactNode;dock?:ReactNode;pause?:()=>void;closed?:boolean;
+export default function Desk({label,head,tiles,symbol,select,chart,deal,cards,dock,pause,closed=''}:{
+ label:string;head:ReactNode;tiles:Tile[];symbol:string;select:(symbol:string)=>void;chart:ReactNode;deal?:ReactNode;cards?:ReactNode;dock?:ReactNode;pause?:()=>void;closed?:string;
 }){
  return <section className="desk" aria-label={label}>
   {head}
-  <div className="board" data-closed={closed}>
-   <div className="floor">{closed&&<p className="eyebrow">LOOK BACK AT THE DAY</p>}<Companies {...{tiles,symbol,select}}/>{chart}</div>
+  <div className="board" data-closed={!!closed}>
+   <div className="floor">{closed&&<p className="eyebrow">{closed}</p>}<Companies {...{tiles,symbol,select}}/>{chart}</div>
    {deal&&<aside onPointerDown={pause} onFocus={pause}>{deal}</aside>}
    {cards&&<div className="cards">{cards}</div>}
   </div>
@@ -166,17 +166,17 @@ function Levels({symbol,price,exit,goal,goals,busy,act}:Pick<DealProps,'symbol'|
 }
 
 // Things that need an answer slide in where the clock was, so the chart stays in view.
-export function Sheet({label,when,title,skip,children}:{label:string;when:string;title:string;skip?:()=>void;children:ReactNode}){
+export function Sheet({label,when,title,error,skip,children}:{label:string;when:string;title:string;error?:string;skip?:()=>void;children:ReactNode}){
  return <section className="ask" role="group" aria-label={label}>
-  <div className="line"><p className="eyebrow">{when}</p>{skip&&<button className="plain" onClick={skip}>Skip</button>}</div><h2>{title}</h2>{children}
+  <div className="line"><p className="eyebrow">{when}</p>{skip&&<button className="plain" onClick={skip}>Skip</button>}</div><h2>{title}</h2>{children}{error&&<p className="alert error" role="alert">{error}</p>}
  </section>;
 }
 // The price reached your exit, or your goal. Time stops until you decide.
-export function Decide({when,symbol,level,goal=false,price,shares,cost,busy,sell,hold}:{
- when:string;symbol:string;level:number;goal?:boolean;price:number;shares:number;cost:number|null;busy:boolean;sell:()=>void;hold:()=>void;
+export function Decide({when,symbol,level,goal=false,price,shares,cost,busy,error,sell,hold}:{
+ when:string;error?:string;symbol:string;level:number;goal?:boolean;price:number;shares:number;cost:number|null;busy:boolean;sell:()=>void;hold:()=>void;
 }){
  const made=cost===null?null:worthOf(shares,price)-cost;
- return <Sheet label={goal?'Goal reached':'Exit reached'} when={when+' · YOUR '+(goal?'GOAL':'EXIT')+' IN '+symbol} title={goal?symbol+' reached your goal of '+usd(level):'You said you’d sell at '+usd(level)}>
+ return <Sheet label={goal?'Goal reached':'Exit reached'} error={error} when={when+' · YOUR '+(goal?'GOAL':'EXIT')+' IN '+symbol} title={goal?symbol+' reached your goal of '+usd(level):'You said you’d sell at '+usd(level)}>
   <p>It’s {usd(price)} now. {goal?'Take the money, or let it run and risk giving some back.':made===null?'Breaking your word can cost a lot.':made>=0?'Selling keeps your '+usd(made)+' gain. Breaking your word can cost it.':'Selling costs you '+usd(-made)+'. Breaking your word can cost a lot more.'}</p>
   <div className="pair"><button className="primary" disabled={busy} onClick={sell}>Sell {shares===1?'it':'all '+shares}</button><button disabled={busy} onClick={hold}>{goal?'Let it run':'Break my word and hold'}</button></div>
  </Sheet>;

@@ -1,3 +1,4 @@
+import {call,trouble} from './game';
 import {estimateRisk,sizingExample} from '../lib/sizing';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import type {missionRecord,missionView} from '../lib/mission';
@@ -39,7 +40,7 @@ function MissionDebrief({before,done,onDesk}:{before:number[];done:NonNullable<M
  const showOutcome=step===null||step===last;
  return <section className="debrief" aria-label="Decision debrief">
   <p className="eyebrow">DECISION LOCKED</p>
-  <h3>{step===null?'Decision debrief':'Decision replay'}</h3>
+  <h2>{step===null?'Decision debrief':'Decision replay'}</h2>
   <dl><dt>Your original plan</dt><dd>{done.choice}</dd><dt>Your reason at the time</dt><dd>{done.reason}</dd></dl>
   <MiniChart before={before} after={step===null?done.after:step===0?undefined:done.after.slice(0,step+1)}/>
   {step!==null&&<p role="status" aria-atomic="true">
@@ -62,19 +63,19 @@ function MissionDebrief({before,done,onDesk}:{before:number[];done:NonNullable<M
 export default function MissionRoom({onDesk}:{onDesk:()=>void}){
  const [mission,setMission]=useState<Mission|null>(null),[option,setOption]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[refresh,reload]=useState(0);
  const pending=useRef(false);
- useEffect(()=>{const c=new AbortController();fetch('/api/mission',{signal:c.signal,cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error);setMission(d);}).catch(e=>{if(!c.signal.aborted)setError(e.message);});return()=>c.abort();},[refresh]);
+ useEffect(()=>{const c=new AbortController();call<Mission>('/api/mission',undefined,c.signal).then(setMission).catch(e=>{if(!c.signal.aborted)setError(trouble(e));});return()=>c.abort();},[refresh]);
  async function reveal(e:FormEvent){
   e.preventDefault();if(!mission||pending.current)return;
   pending.current=true;setBusy(true);setError('');
-  try{const r=await fetch('/api/mission',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({day:mission.day,choice:option,reason})});const d=await r.json();if(!r.ok)throw Error(d.error);setMission(d);}
-  catch(e){setError((e as Error).message||'Could not save your decision.');}
+  try{setMission(await call<Mission>('/api/mission',{day:mission.day,choice:option,reason}));}
+  catch(e){setError(trouble(e,true));}
   finally{pending.current=false;setBusy(false);}
  }
  function refreshMission(){setError('');setMission(null);setOption('');setReason('');reload(n=>n+1);}
- if(!mission)return <section className="panel"><p role={error?'alert':'status'}>{error||'Loading today’s decision…'}</p>{error&&<button onClick={refreshMission}>Retry</button>}</section>;
+ if(!mission)return <section className="panel"><p role={error?'alert':'status'}>{error||'Loading today’s decision…'}</p>{error&&<button onClick={refreshMission}>Try again</button>}</section>;
  const done=mission.reveal;
  return <section className="dailyMission"><article className="panel dailyBrief"><div className="bar"><p className="eyebrow">DAILY DECISION</p><span className="quiet dailyTime">{mission.streak>0&&<strong className="streak">{mission.streak}-day streak · </strong>}{mission.day} UTC · about 3 minutes</span></div>
-  <p className="dailySkill">{mission.skill}</p><h2>{mission.title}</h2><p className="dailyLead">{mission.brief}</p>
+  <p className="dailySkill">{mission.skill}</p><h1>{mission.title}</h1><p className="dailyLead">{mission.brief}</p>
   <ul className="dailyFacts">{mission.facts.map(f=><li key={f}>{f}</li>)}</ul>
   {done?<MissionDebrief key={mission.day} before={mission.before} done={done} onDesk={onDesk}/>:<>
   <MiniChart before={mission.before}/>
@@ -87,6 +88,6 @@ export default function MissionRoom({onDesk}:{onDesk:()=>void}){
    <p className="quiet">One recorded decision each day. This never places an order or changes your practice balance.</p>
   </form></>}
  </article>
- {mission.history.length>0&&<details className="panel pastDecisions"><summary>Past decisions <small>({mission.history.length})</small></summary>{mission.history.map(h=><article className="journalEntry" key={h.day}><small>{h.day} · {h.skill}</small><h3>{h.title}</h3><p><strong>You chose:</strong> {h.choice}</p><p className="quiet">{h.result}</p><p className="quiet">Your reason: “{h.reason}”</p></article>)}</details>}
+ {mission.history.length>0&&<details className="panel pastDecisions"><summary>Past decisions <small>({mission.history.length})</small></summary>{mission.history.map(h=><article className="journalEntry" key={h.day}><small>{h.day} · {h.skill}</small><h2>{h.title}</h2><p><strong>You chose:</strong> {h.choice}</p><p className="quiet">{h.result}</p><p className="quiet">Your reason: “{h.reason}”</p></article>)}</details>}
  </section>;
 }

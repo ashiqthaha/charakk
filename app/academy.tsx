@@ -1,5 +1,6 @@
 import {useEffect,useState,useRef,type FormEvent} from 'react';
 import type {academyView} from '../lib/academy';
+import {call,trouble} from './game';
 import type {Shelf} from './learn';
 import type {Go} from './practice';
 type Model=ReturnType<typeof academyView>;
@@ -9,39 +10,42 @@ const basics=[
  ['What is an exit?','The price where you admit you were wrong. Choose it before you buy, while you’re calm.'],
  ['Why risk only $10?','It’s 2% of $500. Be wrong ten times in a row and you still have $400 to trade with.'],
  ['Who is the Sleeper?','A rival who buys all four companies and goes to bed. Doing nothing is surprisingly hard to beat.'],
- ['What is a candle?','Ten minutes in one shape. The thick part runs from the first price to the last. The thin line shows the highest and the lowest.'],
+ ['What is a candle?','A piece of time in one shape: ten minutes in the kalari, a day in the simulator. The thick part runs from the first price to the last. The thin line shows the highest and the lowest.'],
  ['Skill or luck?','One day can’t tell you. A good plan can lose and a bad one can win. That’s why clean days count here, not profit.'],
  ['Is adding money a gain?','No. Putting in $50 makes the account bigger, not your trading better. Your result is what you have, minus what you owe and everything you put in.'],
  ['What does borrowing do?','It makes wins and losses bigger, and it costs interest while you wait. In the simulator that’s 0.2% a day.'],
- ['What isn’t real here?','The companies, the prices and the money. Trades are free and fill at the price you see. Real ones cost a little more.']
+ ['What isn’t real here?','The companies, the prices and the money. Trades are free. They fill at the price you see, or at the next one in Ankathattu. Real ones cost a little more.']
 ];
 export default function Academy({panel,go}:{panel:Shelf;go:Go}){
  const [data,setData]=useState<Model|null>(null),[picked,setPicked]=useState(''),[selected,setSelected]=useState<number|null>(null);
  const [kind,setKind]=useState<'plan'|'review'>('plan');
- const [title,setTitle]=useState(''),[note,setNote]=useState(''),[error,setError]=useState(''),[saved,setSaved]=useState(''),[busy,setBusy]=useState(false);
- const pending=useRef(false);
+ const [title,setTitle]=useState(''),[note,setNote]=useState(''),[error,setError]=useState(''),[saved,setSaved]=useState(''),[busy,setBusy]=useState(false),[tries,again]=useState(0);
+ const pending=useRef(false),unanswered=useRef({what:'',id:''});
  useEffect(()=>{
-  const c=new AbortController();
-  fetch('/api/academy',{signal:c.signal,cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error);setData(d);}).catch(e=>{if(!c.signal.aborted)setError(e.message||'Could not load the Academy.');});
+  const c=new AbortController();setError('');
+  call<Model>('/api/academy',undefined,c.signal).then(setData).catch(e=>{if(!c.signal.aborted)setError(trouble(e));});
   return ()=>c.abort();
- },[]);
+ },[tries]);
  async function write(body:Record<string,unknown>){
   if(pending.current)return false;
   pending.current=true;setBusy(true);setError('');setSaved('');
-  try{const r=await fetch('/api/academy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);setData(d);return true;}
-  catch(e){setError((e as Error).message||'The Academy could not save your work.');return false;}
+  try{setData(await call<Model>('/api/academy',body));return true;}
+  catch(e){setError(trouble(e,true));return false;}
   finally{pending.current=false;setBusy(false);}
  }
  async function log(e:FormEvent){
   e.preventDefault();
-  if(await write({action:'journal',id:crypto.randomUUID(),kind,title,note})){setTitle('');setNote('');setSaved('Journal entry saved.');}
+  // A note whose answer got lost keeps its number, so saving it again never makes two.
+  const what=JSON.stringify([kind,title,note]);
+  if(unanswered.current.what!==what)unanswered.current={what,id:crypto.randomUUID()};
+  if(await write({action:'journal',id:unanswered.current.id,kind,title,note})){unanswered.current.what='';setTitle('');setNote('');setSaved('Journal entry saved.');}
  }
  const current=data?.missions.find(m=>m.id===picked)??data?.missions.find(m=>!data?.progress[m.id]?.right)??data?.missions[0];
  const score=current?data?.progress[current.id]:undefined;
  const next=data?.missions.find(m=>m.id!==current?.id&&!data.progress[m.id]?.right);
  return <section className="academy">
   {data&&panel==='skills'&&<div className="mastery"><strong>{data.mastered}/{data.missions.length} mastered</strong><progress value={data.mastered} max={data.missions.length} aria-label="Skills mastered"/><small>{data.firstPass} on the first attempt</small></div>}
-  {error&&<p className="alert error" role="alert">{error}</p>}{saved&&<p className="alert" role="status">{saved}</p>}
+  {error&&<p className="alert error" role="alert">{error}{!data&&<button onClick={()=>again(n=>n+1)}>Try again</button>}</p>}{saved&&<p className="alert" role="status">{saved}</p>}
   {!data&&!error&&<p role="status">Loading your progress…</p>}
   {data&&panel==='skills'&&current&&<div className="academyGrid">
    <aside className="panel syllabus" aria-label="Mission list"><h2>Skill path</h2>{data.missions.map((m,i)=><button key={m.id} data-on={current.id===m.id} aria-current={current.id===m.id?'step':undefined} onClick={()=>{setPicked(m.id);setSelected(null);setError('');}}><span className="missionNumber">{String(i+1).padStart(2,'0')}</span><span>{m.title}<small>{data.progress[m.id]?.right?'Mastered':data.progress[m.id]?'In progress':'Not started'}</small></span></button>)}</aside>

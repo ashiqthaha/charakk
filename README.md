@@ -3,13 +3,14 @@ An educational web app, not a brokerage or lender. No real money, deposits, secu
 
 ## How it plays
 
-The app opens on **Today**, which always suggests exactly one next step.
+The app opens on **Today**, which always suggests exactly one next step. **Play** has three places that share one desk: the same score, companies, chart, order panel and clock. Learn it once and you know all three.
 
-- **Kalari, the training ring.** One made-up trading day at a time: $500, four companies, a few headlines. Guess what the news will do, say why you buy, pick an exit, then read what the day was really about. There are 21 kinds of days, from a quiet climb to a trapdoor, and they never run out.
+- **Kalari, one day.** The training ring. One made-up trading day at a time: $500, four companies, a few headlines. Guess what the news will do, say why you buy, pick an exit, then read what the day was really about. There are 21 kinds of days, from a quiet climb to a trapdoor, and they never run out.
 - **A clean day** is four habits: plan an exit, risk at most $10, keep your word when the exit is reached, and have a reason. Profit isn't one of them. Replaying a day is practice and never counts.
-- **Ankathattu, the live arena.** Three clean days earn a seat. The best of them sets the starting money. Prices move every 30 seconds, and exits sell by themselves while you're away. Fall below $250 and one new clean day earns a second chance.
-- **The Sleeper** is the rival in both: someone who bought everything at the start and went to sleep. Beating them is harder than it sounds.
-- **Learn** has 29 true stories from market history, an album of the kinds of days you've met, six skills, the basics and a private journal.
+- **Ankathattu, live.** The arena. Three clean days earn a seat. The best of them sets the starting money. Prices move every 30 seconds, and exits sell by themselves while you're away. Fall below $250 and one new clean day earns a second chance.
+- **Simulator, one year.** The long game: 252 made-up days with headlines, fractions of shares, an exit and a goal. Add $50 once a day, or borrow a pretend $100 and feel what it does. A new year draws new prices.
+- **The Sleeper** is the rival in all three: someone who bought everything at the start and went to sleep. Beating them is harder than it sounds.
+- **Learn** has 29 true stories from market history, an album of the kinds of days you've met, six skills, the basics, chart tools and a private journal.
 - **Me** shows how you trade: which of your reasons pay, how good your guesses are, and every finished day.
 
 Every screen has its own address, so Back, reload and bookmarks work. How the days, the arena clock and older accounts behave is in the [game notes](ops/KALARI-SAMPLE.md).
@@ -18,7 +19,6 @@ Every screen has its own address, so Back, reload and bookmarks work. How the da
 
 - **Accounts:** sign up with a username. The server saves each user's practice accounts separately. Profiles start private. An opt-in nickname and Academy score can appear on the public world leaderboard at `/leaderboard`. No account identifiers, balances, trades or journals are included. A learner qualifies after mastering one skill; ranking uses mastery, then first-try answers, then days practiced (daily decisions locked), and ties share ranks. Players can leave the board immediately under Me.
 - **Daily decision:** scenario first, write a reason, lock one choice per UTC day, and reveal the hypothetical outcome, what each other choice would have led to, and a benchmark. Replay the fictional observations one at a time, then compare your saved plan and reason with the outcome and its risk lesson. Decisions persist privately and never place simulated or real orders. Fourteen fictional scenarios rotate. Past decisions and a day streak appear under the scenario; an earlier run of today's scenario stays hidden until today's choice is locked.
-- **Simulator (Play → More):** the long game. One made-up year of 252 sessions with fractional buy/sell orders, holdings and a ledger. Start with $500 virtual cash and add $50 once per session. Starting over draws a new year with new prices. Select a watchlist row, inspect a candle by touch or with arrow keys, then choose Paper buy or Paper sell. Only explicit confirmation sends the paper action, and the server validates the order again.
 - **Virtual bank:** borrow a fictional $100 in the simulator and repay any time with available practice cash. The debt accrues 0.2% per advanced session, rounded up to a cent. Borrowing does not increase net equity.
 - **Skills:** six interactive missions on contributions, position sizing, concentration, execution, leverage, and reviewing decisions. Tracks first-pass answers separately from mastery so retries are encouraged; a wrong answer gets a hint about that choice. Private, session-tagged plan/review notes help you learn from both trades and skipped trades.
 - **Daily closes:** separate account in the simulator, optional Alpaca completed U.S. bars, not intraday quotes. With no configured feed, the option is hidden. If a configured feed is unavailable, the mode refuses price-dependent orders and offers the made-up year instead. Fees, slippage, dividends and corporate actions are not modeled.
@@ -27,7 +27,7 @@ Session steps illustrate fictional prices without invented timestamps or volume.
 
 ## Private US history
 
-Choose **Play → More → US history** in an authorized owner session. For password installations, this requires a separate [private history pin](ops/OWNER-RELEASE.md) and leaves login unchanged. This requests real, completed US stock or ETF sessions from [Market History](https://getmarkethistory.com/docs/guides/download-historical-price-data#free-download-no-key). It needs no account or API key. This private chart shows the most recent 16 available daily bars from the prior 50 calendar days. The date is the New York session date, using the [provider’s regular-session conventions](https://getmarkethistory.com/docs/bars/). The close date is explicit. Prices are unadjusted. A missing or invalid response shows an error and does not fall back to simulated values.
+Choose **Learn → Charts → US history** in an authorized owner session. For password installations, this requires a separate [private history pin](ops/OWNER-RELEASE.md) and leaves login unchanged. This requests real, completed US stock or ETF sessions from [Market History](https://getmarkethistory.com/docs/guides/download-historical-price-data#free-download-no-key). It needs no account or API key. This private chart shows the most recent 16 available daily bars from the prior 50 calendar days. The date is the New York session date, using the [provider’s regular-session conventions](https://getmarkethistory.com/docs/bars/). The close date is explicit. Prices are unadjusted. A missing or invalid response shows an error and does not fall back to simulated values.
 
 The [data license, section 5](https://getmarkethistory.com/docs/terms/#5-data-license) permits keyless internal research and prohibits redistribution of raw data. Only the single verified owner can use this view. Do not share access, publish price histories or expose the route to a wider audience. The process limits uncached requests to one per 31 seconds across the allowlist and caches each successful result in memory for six hours. A shared network address can still be rate limited. No history request is made until the user selects the tab.
 
@@ -39,17 +39,17 @@ The feature defaults to off. Only after confirming provider terms permit this pr
 
 Only the authenticated owner can request GET /api/iex for the five supported symbols. Upstream reads are restricted to Alpaca data snapshots and bars with feed=iex. The server caches per symbol for 15 seconds including failures. The panel reports New York timestamps and marks trades or quotes older than 60 seconds and bars starting over 180 seconds ago as stale. Session indicators use weekday clock bounds. They cannot verify exchange holidays, early closes or trading halts. Failure clears the view. The IEX route cannot submit orders.
 
-Run `python tests/desk-browser.py` after building with Chromium, Python Playwright, cryptography and OpenSSL. The loopback test uses disposable SQLite, signed fixture identities and a mock data provider. DESK_STAGE can point to an assembled release. The test requires no provider account.
+Choose **Learn → Charts → Live market** to open it. Run `python tests/desk-browser.py` after building with Chromium, Python Playwright, cryptography and OpenSSL. The loopback test uses disposable SQLite, signed fixture identities and a mock data provider. DESK_STAGE can point to an assembled release. The test requires no provider account.
 
 ## Historical CSV replay
 
-Choose **Play → More → CSV replay** and select a file you have permission to use. Imported bars stay in this browser view and clear on exit or reload. They never enter orders, account storage, missions or leaderboards.
+Choose **Learn → Charts** and select a file you have permission to use. Imported bars stay in this browser view and clear on exit or reload. They never enter orders, account storage, missions or leaderboards.
 
 Use UTF-8, unquoted comma-separated columns in any order with a header of `symbol,date,open,high,low,close,volume`. Omit the volume column for OHLC. This is separate from the operator CLI format.
 
 - Use one uppercase ticker, oldest first, with unique YYYY-MM-DD session dates in America/New_York. Only past weekdays from 1900 onward are accepted, using the device clock.
 - Use positive USD prices below $1 million with up to six decimal places. High and low must contain the open and close. Volume must be a nonnegative safe integer. Limit the file to 1 MiB and 10,000 bars.
-- The chart starts with one row. Next day reveals the next supplied row. The chart, scale and table use up to 16 revealed rows. Gaps stay empty of invented observations. Horizontal spacing represents rows.
+- The chart starts with one row. **+1 day** reveals the next supplied row, and **Play** keeps going. The chart, scale and table use up to 16 revealed rows. Gaps stay empty of invented observations. Horizontal spacing represents rows.
 - Charakk checks format and consistency. Verify the source, permissions, exchange holidays, adjustment basis and dates yourself. The full file is available to its owner in browser memory. This is a learning exercise without anti-cheating guarantees.
 
 After building, run `python tests/imported-browser.py` with Playwright and Chromium (set CHROMIUM to override the executable). The isolated browser test uses invented prices only.

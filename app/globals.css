@@ -10,7 +10,9 @@
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:1120px;margin:auto;padding:0 24px 24px}
 h1,h2,h3,h4{font-weight:700;letter-spacing:-.02em;line-height:1.25;margin:0}
-h1{font-size:clamp(26px,6vw,36px)}h2{font-size:20px}h3{font-size:17px}h4{font-size:15px}
+h1{font-size:clamp(26px,6vw,36px)}h2{font-size:20px}h3,:is(.story,.album,.path,.pastDecisions) h2{font-size:17px}h4{font-size:15px}
+/* Read aloud, never drawn. */
+.unseen{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 p{margin:6px 0}
 small{font-size:13px;color:var(--muted)}
 a{color:var(--accent);text-underline-offset:3px}
@@ -18,7 +20,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 button,a.primary{min-height:44px;border:1px solid #dccdbd;background:var(--card);border-radius:12px;padding:8px 16px;cursor:pointer;font-weight:650;text-decoration:none}
 button:disabled{cursor:not-allowed;opacity:.5}
 button.primary,a.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-button.plain{background:none;border:0;color:var(--accent);padding-inline:4px}
+button.plain{background:none;border:0;color:var(--accent);padding-inline:0}
 /* Only where there is a pointer. On touch a hover would stick after the tap. */
 @media(hover:hover){
  button:hover:not(:disabled){background:var(--panel)}
@@ -98,7 +100,7 @@ details.panel[open]{padding-bottom:14px}
 .reportGrid>:last-child:nth-child(odd){grid-column:1/-1}
 
 /* The desk: the kalari, the arena and the simulator are the same table with a different clock */
-.head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 16px;align-items:end;scroll-margin-top:12px}
+.head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 16px;align-items:end}
 .head h1{font-size:clamp(30px,8vw,40px);line-height:1.1;font-variant-numeric:tabular-nums}
 .head .time{text-align:right;font-variant-numeric:tabular-nums}
 .head .time b{display:block;font-size:22px;letter-spacing:-.02em;line-height:1.2}
@@ -118,18 +120,29 @@ details.panel[open]{padding-bottom:14px}
 .floor{display:grid;gap:12px;align-content:start}
 .board aside{display:grid;gap:12px;align-content:start}
 .cards{display:grid;gap:12px;align-items:start}
-.companies{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
-.companies button{display:grid;gap:2px;text-align:left;padding:8px;border-radius:14px;font-weight:500;min-width:0}
+.companies{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+.companies button{position:relative;display:grid;gap:2px;text-align:left;padding:10px 12px;border-radius:14px;font-weight:500;min-width:0}
 .companies button[aria-pressed=true]{border-color:var(--accent);background:var(--blush);box-shadow:inset 0 0 0 1px var(--accent)}
 .companies button>span{display:flex;justify-content:space-between;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums}
 .companies small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .companies :is(em,i){font-style:normal;font-size:13px;font-weight:650}
 .companies em{color:var(--accent)}
+.companies button>span:last-child{flex-wrap:wrap}
+/* Without room for five full tiles, every game shows the small ones: name, shape and change. The price is on the chart. */
+.floor{container:floor/inline-size}
+@container floor (max-width:699px){
+ .companies{gap:5px}
+ .companies button{padding:7px 5px;border-radius:12px}
+ .companies :is(small,button>span:last-child>b){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .companies em{font-size:0;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+ .companies button>span:is(:first-child,:last-child){justify-content:center}
+ .companies :is(b,i){font-size:13px;letter-spacing:-.02em}
+}
 .spark{width:100%;height:20px;color:var(--edge)}
 .gain .spark{color:var(--gain)}.loss .spark{color:var(--loss)}
 
 /* One chart for every price in the game */
-.chart{margin:0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px 4px;box-shadow:var(--shade);scroll-margin:12px 0 90px;min-width:0}
+.chart{margin:0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px 4px;box-shadow:var(--shade);min-width:0}
 .chart figcaption{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:baseline;font-variant-numeric:tabular-nums}
 .chart figcaption h2{font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chart figcaption strong{font-size:22px;letter-spacing:-.02em;text-align:right;line-height:1.25}
@@ -166,11 +179,13 @@ details.panel[open]{padding-bottom:14px}
 .reading :is(th,td){white-space:nowrap;font-size:13px;padding:6px}
 
 /* One order panel, one list of what you own, one list of trades */
-.deal,.wait{border:1px solid var(--line);border-radius:16px;padding:16px;background:var(--card);box-shadow:var(--shade);margin:0;scroll-margin:12px 0 90px}
+.deal,.wait{border:1px solid var(--line);border-radius:16px;padding:16px;background:var(--card);box-shadow:var(--shade);margin:0}
 .deal .line>span{color:var(--muted);font-size:14px}
 .deal .line .plain{margin:-10px 0}
 .deal .receipt{background:var(--mint);border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:14px;color:#065343}
 .deal .alert{margin-bottom:12px}
+.alert button{margin-left:6px}
+.nextUp .alert{flex-basis:100%}.ask .alert{margin-top:10px}
 .chips:is(.two,.three,.four){display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
 .chips:is(.two,.three,.four) button{padding:4px;font-size:14px;line-height:1.25;font-variant-numeric:tabular-nums}
 .chips.four button small{display:block;color:inherit;font-weight:500;font-size:12px}
@@ -216,6 +231,8 @@ details.panel[open]{padding-bottom:14px}
 
 /* One clock at the bottom. Decisions slide in where it was, so the chart stays in view. */
 .dock{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--bg);border-top:1px solid var(--line);padding:10px 0 max(10px,env(safe-area-inset-bottom))}
+/* Whatever a tap or the Tab key brings into view stops above the clock, never behind it. */
+html:has(.dock){scroll-padding:12px 0 90px}
 .dock>.alert{flex-basis:100%}
 .dock button{white-space:nowrap;min-height:48px}
 .dock .primary{min-width:100px}
@@ -294,13 +311,12 @@ details.panel[open]{padding-bottom:14px}
 .mode{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
 .journal textarea{margin-bottom:12px}
 .journalEntry{border-top:1px solid var(--line);margin-top:12px;padding-top:12px;overflow-wrap:anywhere}
-.journalEntry :is(h3,p){margin:4px 0;white-space:pre-wrap}
+.journalEntry :is(h2,h3,p){margin:4px 0;white-space:pre-wrap}
 
 /* The daily decision */
 .dailyMission{display:grid;gap:16px;max-width:760px;margin-inline:auto}
 .dailyBrief{padding:clamp(16px,4vw,28px)}
-.dailyBrief h2{font-size:clamp(24px,5vw,34px);max-width:22ch}
-.dailyBrief h3{font-size:20px}
+.dailyBrief h1{font-size:clamp(24px,5vw,34px);max-width:22ch}
 .dailyBrief textarea{margin-bottom:12px}
 .dailySkill{color:var(--accent);font-weight:650;margin:10px 0 4px}
 .dailyLead{max-width:58ch}
@@ -437,13 +453,6 @@ details.panel[open]{padding-bottom:14px}
  .duel>div{padding-inline:10px}
  .brandMark small{display:none}
  .top nav a{padding:0 9px}
- .companies{gap:5px}
- .companies button{padding:7px 5px;border-radius:12px}
- .companies :is(small,button>span:last-child>b){display:none}
- .companies em{font-size:0;align-self:center;width:8px;height:8px;border-radius:50%;background:var(--accent)}
- .companies button>span:first-child{justify-content:center}
- .companies button>span:last-child{justify-content:center}
- .companies :is(b,i){font-size:13px;letter-spacing:-.02em}
 }
 @media(max-width:380px){
  .top nav{gap:0}
@@ -456,7 +465,7 @@ details.panel[open]{padding-bottom:14px}
  .picks button{font-size:12px;padding:0 5px}
  .syllabus button{padding:6px}
 }
-@media(max-width:340px){
+@media(max-width:359px){
  main{padding-inline:14px}
  .brandMark{font-size:0;gap:0}
  .dock{margin-inline:-14px;padding-inline:14px}
@@ -467,8 +476,6 @@ details.panel[open]{padding-bottom:14px}
  .head{grid-template-columns:minmax(0,1fr) auto minmax(300px,380px);grid-template-areas:"worth time duel" "note note duel";column-gap:24px}
  .head .worth{grid-area:worth}.head .time{grid-area:time}.head .duel{grid-area:duel;align-self:center}.head .note{grid-area:note}
  .head:not(:has(.duel)){grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"worth time" "note note"}
- .companies{gap:8px}
- .companies button{padding:10px 12px}
  .cards{grid-template-columns:1fr 1fr}
  .todayGrid{grid-template-columns:1.2fr 1fr}
  .reportGrid{grid-template-columns:1fr 1fr}
@@ -478,7 +485,7 @@ details.panel[open]{padding-bottom:14px}
 @media(min-width:960px){
  .board{grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:"floor deal" "cards deal"}
  .floor{grid-area:floor}.cards{grid-area:cards}.board aside{grid-area:deal}
- .board[data-closed=true]{grid-template:auto/minmax(0,1fr)}.board[data-closed=true] .floor{grid-area:auto}
+ .board[data-closed=true]{grid-template:auto/minmax(0,1fr)}.board[data-closed=true]>*{grid-area:auto}
 }
 @media(prefers-reduced-motion:reduce){.stamp[data-clean=true],.ask,.live i{animation:none!important}}
 

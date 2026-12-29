@@ -86,6 +86,9 @@ class Desk:
     def check(self,p,label=None):
         width=p.viewport_size['width']
         assert p.evaluate('document.documentElement.scrollWidth')<=width,(label,'wider than the screen')
+        cut=p.evaluate("""()=>[...document.querySelectorAll('button,summary,legend,h1,h2,h3,dt,dd,td,.line>*,.time>*,.companies span,.chart figcaption>*,.receipt')]
+            .filter(e=>e.clientWidth>1&&e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).overflowX!=='auto').map(e=>e.className+'|'+e.textContent.slice(0,50))""")
+        assert not cut,(label,'cut off',cut)
         assert not self.errors,self.errors
         if label and os.getenv('CAPTURES'):p.screenshot(path=os.environ['CAPTURES']+f'/{label}-{width}.png',full_page=True)
 

@@ -12,7 +12,7 @@ Start only from broker desk `e2c06d7e58764af84831ee64af86e82524d7f92f` with the 
 
 ## 2. Optional history with the same password admission
 
-Only for authorized private internal research, independently verify the existing username with the owner and match it to the exact SQLite users.id and users.username in a protected operator session. Never infer identity from the first row, email, headers or a default name. If uncertain, stop. Set only CHARAKK_HISTORY_OWNER to a protected JSON object with those exact string fields named userId and username. Restart Charakk. This pin grants no login rights. Check Play → More → US history displays dated completed sessions, provider and no order controls for this account alone. Verify anonymous denial and unchanged balances. If unavailable, record the error. Remove the variable and restart to disable it or before stage 3.
+Only for authorized private internal research, independently verify the existing username with the owner and match it to the exact SQLite users.id and users.username in a protected operator session. Never infer identity from the first row, email, headers or a default name. If uncertain, stop. Set only CHARAKK_HISTORY_OWNER to a protected JSON object with those exact string fields named userId and username. Restart Charakk. This pin grants no login rights. Check Learn → Charts → US history displays dated completed sessions, provider and no order controls for this account alone. Verify anonymous denial and unchanged balances. If unavailable, record the error. Remove the variable and restart to disable it or before stage 3.
 
 ## 3. Separately approved owner binding
 
