@@ -88,7 +88,7 @@ export function arenaStore(db,verify){
   // An account from an older clock sells at that clock's last price, then joins the live one.
   if(receipt&&book.clock!==clock&&!(book.clock&&book.order)){
    const held=Object.entries(book.positions);
-   for(const [symbol,shares] of held)record(book,{symbol,shares,side:'sell',submittedMs:now},now,mark(book,symbol,now));
+   for(const [symbol,shares] of held)record(book,{symbol,shares,side:'sell',submittedMs:now},now,mark(book,symbol,now),'moved');
    book.message=held.length?'The arena has new prices. Your shares were sold at their last old price.':
     book.order?'The arena has new prices. Your waiting order was cancelled.':'';
    book.order=null;book.clock=clock;changed=true;

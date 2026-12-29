@@ -1,9 +1,12 @@
 """Accounts made by an older release keep everything they own in this one.
-Set OLD_STAGE to a built checkout of that release (51d695c, the last before training days). Loopback and throwaway data only."""
+Set OLD_STAGE to a built checkout of that release. Two matter: 51d695c, the last before training days, and a506cc9,
+which was still the public site when they were finished. Loopback and throwaway data only."""
 import os, sqlite3, sys, uuid
 from game_desk import click, desk, see, start_ms
 
-old=os.getenv('OLD_STAGE') or sys.exit('Set OLD_STAGE to a built checkout of 51d695c.')
+old=os.getenv('OLD_STAGE') or sys.exit('Set OLD_STAGE to a built checkout of 51d695c or a506cc9.')
+# The first live arena clock came between the two.
+clocked=os.path.exists(os.path.join(old,'vm','arena-timeline.mjs'))
 usd=lambda cents:'$'+format(cents/100,',.2f')
 
 with desk() as d:
@@ -22,7 +25,7 @@ with desk() as d:
         while not d.state(p).get('final'):d.act(p,'next')
         assert d.state(p)['arena']['offer']['total']==56000
         return p
-    # Five players leave the old release in five different places.
+    # The players leave the old release in different places.
     d.at(1000);d.serve(old)
     idle=d.signup('idle',360,'.plot');d.state(idle)
     holder=d.signup('holder',360,'.plot');d.act(holder,'buy',symbol='KITE',shares=1);d.act(holder,'next')
@@ -32,14 +35,18 @@ with desk() as d:
     asked=holder.request.get(d.origin+'/api/mission').json()
     decided=send(holder,'/api/mission',day=asked['day'],choice=asked['choices'][0]['id'],reason='It looked right to me.')
     d.serve(old,CHARAKK_KALARI_V2='on')
-    seat=won('seat',1366);manual=won('manual')
+    seat=won('seat',1366);manual=won('manual');stocked=won('stocked')
     arena(manual,'claim',choice='settle');arena(manual,'submit',symbol='KITE',shares=1,side='buy')
-    d.serve(old,CHARAKK_KALARI_V2='on',CHARAKK_ARENA_CLOCK='utc-v1')
-    live=won('live')
-    arena(live,'claim',choice='settle');arena(live,'submit',symbol='KITE',shares=2,side='buy')
-    d.at(31000);assert d.state(live)['arena']['positions']=={'KITE':2}
-    arena(live,'submit',symbol='MOSS',shares=1,side='buy')
-    before={p:d.state(p) for p in (holder,seat,live)};tables=d.tables();finished=rows('kalari_rounds')
+    arena(stocked,'claim',choice='settle');arena(stocked,'submit',symbol='KITE',shares=2,side='buy')
+    while d.state(stocked)['arena']['order']:arena(stocked,'print')
+    assert d.state(stocked)['arena']['positions']=={'KITE':2}
+    if clocked:
+        d.serve(old,CHARAKK_KALARI_V2='on',CHARAKK_ARENA_CLOCK='utc-v1')
+        live=won('live')
+        arena(live,'claim',choice='settle');arena(live,'submit',symbol='KITE',shares=2,side='buy')
+        d.at(31000);assert d.state(live)['arena']['positions']=={'KITE':2}
+        arena(live,'submit',symbol='MOSS',shares=1,side='buy')
+    before={p:d.state(p) for p in (holder,seat,stocked,*([live] if clocked else []))};tables=d.tables();finished=rows('kalari_rounds')
     # The new release opens the same database a day later.
     d.at(86400000);d.serve();assert d.tables()==tables
     d.open(idle,'today','.hero');see(idle,'Your first trading day');click(idle,'Start day 1');idle.locator('.desk .chart').wait_for()
@@ -61,14 +68,21 @@ with desk() as d:
     # The hand-cranked arena joins the live market and says so.
     d.open(manual,'arena','.desk');see(manual,'The arena has new prices. Your waiting order was cancelled.')
     book=d.state(manual)['arena'];assert book['cash']==56000 and not book['positions'] and not book['order']
-    # The first live clock settles its waiting order on its own prices, then joins too.
-    d.open(live,'arena','.desk');book=d.state(live)['arena']
-    assert [(t['side'],t['symbol'],t['shares']) for t in reversed(book['log'])]==[('buy','MOSS',1),('sell','KITE',2),('sell','MOSS',1)]
-    assert book['log'][-1]['atMs']==start_ms+60000 and not book['positions'] and not book['order']
-    assert book['cash']==before[live]['arena']['cash']+sum((1 if t['side']=='sell' else -1)*t['shares']*t['price'] for t in book['log'])==book['equity']
-    d.check(live,'older-arena')
+    # Shares sell at the last price that arena showed, and the page says why.
+    d.open(stocked,'arena','.desk');book=d.state(stocked)['arena'];sold=book['log'][0]
+    away=stocked.get_by_role('group',name='While you were away');away.get_by_text('Sold 2 KITE at '+usd(sold['price'])).wait_for()
+    away.get_by_text('The arena has new prices. This was the last old one.').wait_for();d.check(stocked,'older-stocked')
+    assert len(book['log'])==1 and not book['positions'] and book['cash']==before[stocked]['arena']['cash']+2*sold['price']
+    click(stocked,'Got it');away.wait_for(state='detached')
+    if clocked:
+        # The first live clock settles its waiting order on its own prices, then joins too.
+        d.open(live,'arena','.desk');book=d.state(live)['arena']
+        assert [(t['side'],t['symbol'],t['shares']) for t in reversed(book['log'])]==[('buy','MOSS',1),('sell','KITE',2),('sell','MOSS',1)]
+        assert book['log'][-1]['atMs']==start_ms+60000 and not book['positions'] and not book['order']
+        assert book['cash']==before[live]['arena']['cash']+sum((1 if t['side']=='sell' else -1)*t['shares']*t['price'] for t in book['log'])==book['equity']
+        d.check(live,'older-arena')
     # What was finished stays finished, and old passwords still work.
     assert [r for r in rows('kalari_rounds') if r in finished]==finished and d.tables()==tables
     d.open(holder,'me','.leave');click(holder,'Sign out');holder.wait_for_url('**/login');d.credentials(holder,'holder')
     assert d.state(holder)['day']==1
-    print('PASS untouched, midway, seated, hand-cranked and live accounts keep their money, rounds, notes and passwords')
+    print('PASS untouched, midway, seated, hand-cranked'+' and live'*clocked+' accounts keep their money, rounds, notes and passwords')

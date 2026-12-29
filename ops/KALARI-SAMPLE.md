@@ -47,6 +47,7 @@ python tests/arena-browser.py             # the live arena on a clock the test m
 python tests/simulator-browser.py         # a whole year, the bank, real daily closes
 python tests/connection-browser.py        # every screen when the connection drops and returns
 OLD_STAGE=/path/to/built/51d695c python tests/upgrade-browser.py   # accounts made by the previous release
+OLD_STAGE=/path/to/built/a506cc9 python tests/upgrade-browser.py   # accounts made by the public site of December 2026
 ```
 
 Set `DESK_STAGE` to test an assembled release: copy the keep list in `ops/release-runner.sh` into an empty folder. `CAPTURES` names a folder for screenshots, `WIDTHS=360` runs one screen size, and `CHROMIUM` overrides the browser. No external data, credentials or production account are needed.

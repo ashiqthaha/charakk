@@ -7,7 +7,8 @@ import type {Go} from './practice';
 
 type Settled={symbol:string;shares:number;price:number};
 type Candle={endMs:number;open:number;high:number;low:number;close:number};
-type Fill={side:'buy'|'sell';symbol:string;shares:number;price:number;atMs:number;auto?:boolean;profit?:number|null};
+// Sold without a tap: true when an exit was reached, 'moved' when the arena itself changed its prices.
+type Fill={side:'buy'|'sell';symbol:string;shares:number;price:number;atMs:number;auto?:true|'moved';profit?:number|null};
 type Market={version:string;nowMs:number;status:'open'|'gap'|'closed';asOfMs:number|null;news?:{atMs:number;symbol:string;text:string}[];
  quotes:{symbol:string;name:string;cents:number|null;lastCents:number;openCents:number;bars:Candle[]}[]};
 export type Book={
@@ -32,7 +33,8 @@ const day=86400000,slotMs=600000,midnight=(ms:number)=>Math.floor(ms/day)*day;
 // The market rests twice a day: ten minutes at noon and at midnight, UTC.
 const reopens=(m:Market)=>midnight(m.nowMs)+(m.status==='gap'?day/2+slotMs:day);
 const filled=(fills:Fill[]):Deed[]=>fills.map(t=>({key:t.atMs+t.symbol+t.side,when:dated(t.atMs),profit:t.profit,
- text:(t.auto?'Your exit sold ':t.side==='buy'?'Bought ':'Sold ')+t.shares+' '+t.symbol+' at '+usd(t.price)}));
+ text:(t.auto===true?'Your exit sold ':t.side==='buy'?'Bought ':'Sold ')+t.shares+' '+t.symbol+' at '+usd(t.price),
+ note:t.auto==='moved'?'The arena has new prices. This was the last old one.':undefined}));
 // Prices print every 30 seconds. Count down here between two answers from the server.
 const beat=30000;
 const wait=(ms:number)=>beat-ms%beat;

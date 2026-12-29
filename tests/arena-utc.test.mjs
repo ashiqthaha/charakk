@@ -146,6 +146,8 @@ test('accounts from older clocks finish their old business, then join the live m
  assert.equal(a.cash,50000+2*price);
  assert.deepEqual([a.positions,a.order,a.clock,a.tick],[{},null,clock,undefined]);
  assert.match(a.message,/new prices/);
+ // The trade itself keeps the reason, because the page lists trades instead of that message.
+ assert.deepEqual([a.log.length,a.log[0].side,a.log[0].shares,a.log[0].price,a.log[0].auto],[1,'sell',2,price,'moved']);
  // The first live clock settles a waiting order on its own prices first.
  old('b',{clock:'utc-v1',positions:{},order:{...buy,submittedMs:t+1000}});
  assert.equal(s.book('b').clock,'utc-v1');assert.ok(s.book('b').order);
