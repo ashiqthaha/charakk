@@ -92,7 +92,8 @@ with desk() as d:
         # The sign-in ends after a week. Every screen leads back to it.
         for place in ('simulator','journal','mission','me'):
             d.open(p,'today','.today .path');saved=p.context.cookies();p.context.clear_cookies()
-            p.evaluate("place=>{location.hash=place;}",place);p.wait_for_url('**/login');p.context.add_cookies(saved)
+            p.evaluate("place=>{location.hash=place;}",place)
+            p.get_by_role('button',name='Sign in',exact=True).wait_for();assert p.url==d.origin+'/login';p.context.add_cookies(saved)
         p.context.close()
         print(width,'PASS lost connection on every screen, retry, clock, order, guess, report, next morning, exit, broken promise, restart in mid-day and profile')
         print(width,'PASS lost answers never count twice, second tab, silent connection and ended sign-in')
