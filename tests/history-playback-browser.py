@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.goto(origin+'/')
             p.get_by_role('link',name='Create account').click()
             p.locator('#username').fill('history'+str(width));p.locator('#password').fill(secrets.token_urlsafe());p.locator('form button').click()
-            p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+            p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
             kalari=p.request.get(origin+'/api/kalari').json()
             p.get_by_role('button',name='Historical practice').click()
@@ -43,40 +43,41 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert p.request.get(url+'?sha='+entries[0]['sha256']+'&steps=8').status==503
             assert p.request.get(url,headers={'Sec-Fetch-Site':'cross-site'}).status==403
             assert p.request.post(url,headers={'Origin':origin},data={'price':1}).status==405
-            assert not p.get_by_role('button',name='Paper buy',exact=True).count()
+            assert not p.locator('.deal,.shares').count()
             def click(label):p.get_by_role('button',name=label,exact=True).click()
             drill=p.get_by_role('region',name='Prediction drill')
             up=drill.get_by_role('button',name='Up',exact=True)
-            p.get_by_label('Playback speed').select_option('1000')
+            # Three speeds, from four seconds an interval down to one.
+            click('Speed 2×');p.get_by_role('button',name='Speed 4×',exact=True).wait_for()
             requests=[]
             p.on('request',lambda req: requests.append(req.url) if '/api/history-reference?' in req.url and '&steps=' in req.url else None)
-            click('Play intervals')
+            click('Play')
             p.get_by_text('1 of 7 intervals revealed').wait_for()
-            click('Pause playback')
+            click('Pause')
             p.get_by_text('100.00',exact=True).wait_for()
             p.wait_for_timeout(1300)
             p.get_by_text('1 of 7 intervals revealed').wait_for()
             assert len(requests)==1,requests
             up.click()
-            assert p.get_by_role('button',name='Play intervals').is_disabled()
-            click('Reveal next 10 min')
+            assert p.get_by_role('button',name='Play',exact=True).is_disabled()
+            click('+10 min')
             drill.get_by_text('1 correct out of 1 scored · 0 unscored',exact=True).wait_for()
-            click('Play intervals')
+            click('Play')
             p.get_by_text('7 of 7 intervals revealed').wait_for()
-            p.get_by_role('button',name='Play intervals').wait_for()
-            assert p.get_by_role('button',name='Play intervals').is_disabled()
+            p.get_by_role('button',name='Play',exact=True).wait_for()
+            assert p.get_by_role('button',name='Play',exact=True).is_disabled()
             assert [int(x.split('&steps=')[1]) for x in requests]==list(range(1,8)),requests
             drill.get_by_text('1 correct out of 1 scored · 0 unscored',exact=True).wait_for()
             assert p.evaluate('document.documentElement.scrollWidth')==width
             click('Restart')
             p.get_by_text('No verified candle revealed yet.').wait_for()
-            click('Play intervals')
+            click('Play')
             p.get_by_text('1 of 7 intervals revealed').wait_for()
             p.get_by_label('US instrument').select_option('TEST')
             p.get_by_text('No verified candle revealed yet.').wait_for()
             p.wait_for_timeout(1300)
             p.get_by_text('0 of 7 intervals revealed').wait_for()
-            assert p.get_by_role('button',name='Play intervals').is_enabled()
+            assert p.get_by_role('button',name='Play',exact=True).is_enabled()
             assert p.request.get(origin+'/api/lab?mode=replay').json()['account']==before
             assert p.request.get(origin+'/api/kalari').json()==kalari
             p.get_by_role('link',name='Me',exact=True).click();p.get_by_role('heading',name='How you trade').wait_for()

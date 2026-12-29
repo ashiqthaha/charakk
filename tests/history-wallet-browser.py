@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.goto(origin+'/')
             p.get_by_role('link',name='Create account').click()
             p.locator('#username').fill('wallet'+str(width));p.locator('#password').fill(secrets.token_urlsafe())
-            p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+            p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             def account():return p.request.get(origin+'/api/lab').json()['account']
             q=p.request.get(origin+'/api/lab').json()['quotes'][0]
             qty='1' if width==360 else '2'
@@ -52,21 +52,21 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             def amounts(cash,shares,total):
                 expect(wallet.locator('dd')).to_have_text([cash,shares,total])
             def advance(step):
-                click('Reveal next 10 min')
+                click('+10 min')
                 expect(rows).to_have_count(step+1)
             def check_width():
                 assert p.evaluate('document.documentElement.scrollWidth')==width
                 assert wallet.evaluate('el=>el.scrollWidth<=el.clientWidth')
-            shares=wallet.get_by_label('Shares',exact=True)
+            shares=wallet.get_by_label('Number of shares')
             click('Try $50 paper exercise')
             amounts('$50.00','0','$50.00')
             assert shares.count()==0 and not reads
             advance(1)
-            click('Increase shares')
+            click('More shares')
             expect(shares).to_have_value('0.2')
             shares.press('ArrowDown')
             expect(shares).to_have_value('0.1')
-            assert wallet.locator('.stepper').evaluate('el=>el.offsetHeight<80')
+            assert wallet.locator('.shares').evaluate('el=>el.offsetHeight<110')
             shares.fill('1')
             assert 'Insufficient practice cash' in wallet.inner_text()
             assert wallet.get_by_role('button',name='Review practice buy').is_disabled()
@@ -107,9 +107,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert all(method=='GET' and u.startswith(origin+'/api/history-reference?sha=') for method,u in reads)
             click('Restart');p.get_by_text('No verified candle revealed yet.').wait_for()
             click('Try $50 paper exercise');amounts('$50.00','0','$50.00')
-            advance(1);click('Play intervals')
+            advance(1);click('Play')
             assert 'Pause playback' in wallet.inner_text() and shares.count()==0
-            click('Pause playback');click('Review practice buy');click('Confirm practice buy')
+            click('Pause');click('Review practice buy');click('Confirm practice buy')
             p.get_by_label('Session date',exact=True).select_option(index=1)
             p.get_by_text('No verified candle revealed yet.').wait_for()
             click('Try $50 paper exercise');amounts('$50.00','0','$50.00')

@@ -4,6 +4,8 @@ import {currentClose} from '../lib/history-wallet.mjs';
 import {PracticeNotebook,SaveObservation,usePracticeNotebook} from './practice-notebook';
 import {objectives,observationPhase} from '../lib/history-objectives.mjs';
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {grid,tall,useWidth} from './chart';
+import {Dock,Player,faster,showRace} from './desk';
 import {forecastNext,gradeForecast,reviewPredictions,predictionRecap,predictionRecapText,confidenceRecap,confidenceLabel,validHistoricalResponse} from '../lib/history-practice.mjs';
 import {filterSessionDates,searchHistoricalSymbols,randomHistoricalSession} from '../lib/history-selection.mjs';
 import {historicalClock,historicalWindow} from '../lib/history-clock.mjs';
@@ -58,47 +60,68 @@ function useRequest<T>(query:string|null,retry=0,manifest?:string){
  },[query,retry,manifest]);
  return result?.key===query&&result.attempt===retry?result:undefined;
 }
-function Plot({windows,zone,levels,comparison}:{windows:Window[];zone:ClockZone;levels:Mark[];comparison:ReturnType<typeof historicalSpan>}){
- const candles=windows.flatMap(w=>w.candle?[w.candle]:[]);
- if(!candles.length)return <p>No verified candle revealed yet.</p>;
- const min=Math.min(...candles.map(c=>c.low)),max=Math.max(...candles.map(c=>c.high)),padding=Math.max(.01,(max-min)*.06);
- const low=Math.max(0,min-padding),high=max+padding,span=high-low;
- const edge=528,step=edge/Math.max(10,windows.length),y=(p:number)=>12+160*(high-p)/span;
- return <svg viewBox="0 0 600 195" className="historyReferencePlot" role="img" aria-label="Revealed historical candles. Shaded columns represent missing or no-trade intervals.">
- {[0,1,2,3,4].map(i=>{const p=high-i*span/4;return <g key={i}><line x1="0" x2={edge} y1={y(p)} y2={y(p)} stroke="#d8dfe8"/><text x="596" y={y(p)+4} textAnchor="end" fontSize="12">{money(p)}</text></g>;})}
- {windows.map((w,i)=>{const x=(i+.5)*step,c=w.candle,ink=c&&c.close>=c.open?'#087560':'#b34a5c';return <g key={w.endMs}>
-  {c?<><line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} stroke={ink} strokeWidth="1.5"/><rect x={x-step*.28} width={step*.56} y={y(Math.max(c.open,c.close))} height={Math.max(1,Math.abs(y(c.open)-y(c.close)))} fill={ink}/></>:<rect x={i*step} width={step-1} height="180" fill={w.coverage==='unknown'?'#f2d6b6':'#e3e8ee'}/>}
-  {(i===0||i===windows.length-1||i%Math.max(1,Math.ceil(windows.length/6))===0)&&<text x={Math.max(20,Math.min(edge-20,x))} y="192" fontSize="14" textAnchor="middle">{historicalClock(w.endMs,zone)}</text>}
- </g>;})}
- {levels.map(level=><g key={level.id}><title>{level.field} reference at {money(level.price)}</title><line data-testid={'reference-line-'+level.id} x1="0" x2={edge} y1={y(level.price)} y2={y(level.price)} stroke="#7150a3" strokeWidth="1.6" strokeDasharray="6 4"/></g>)}
- {comparison&&<g aria-label="Measured close endpoints">
-  {([['A',comparison.a],['B',comparison.b]] as const).map(([label,n])=>{const x=(n-.5)*step;return <g key={label}><line data-testid={'span-marker-'+label} x1={x} x2={x} y1="12" y2="172" stroke="#315e9a" strokeWidth="1.5" strokeDasharray="3 3"/><text x={x} y="10" textAnchor="middle" fontSize="11" fill="#315e9a">{label}</text></g>;})}
- </g>}
- </svg>;
+const dollars=(n:number)=>'$'+money(n),beat=4000;
+// Clock labels under a drawing, leaving out the ones that would run into each other.
+function clocks(windows:Window[],zone:ClockZone,slot:number,edge:number){
+ let free=0;
+ return windows.flatMap((w,i)=>{
+  const label=historicalClock(w.endMs,zone),wide=label.length*3.4+2,x=Math.min(edge-wide,Math.max(wide,(i+.5)*slot));
+  if(x-wide<free)return [];
+  free=x+wide+9;
+  return [{at:w.endMs,x,label}];
+ });
+}
+const gap=(w:{coverage:string})=>w.coverage==='unknown'?'unknown':'untraded';
+const covered=(w:Window)=>w.coverage==='unknown'?'Unknown':w.coverage==='no-trades'?'No trades':'Observed';
+const ohlc=(c:Candle)=>'O '+money(c.open)+'  H '+money(c.high)+'  L '+money(c.low)+'  C '+money(c.close);
+const spoken=(w:Window,zone:ClockZone)=>historicalClock(w.endMs,zone)+', '+(w.candle?ohlc(w.candle):covered(w));
+// The game's chart with room for what a past session needs: gaps, your own levels and a measured move.
+function Plot({windows,zone,levels,comparison,picked,pick}:{windows:Window[];zone:ClockZone;levels:Mark[];comparison:ReturnType<typeof historicalSpan>;picked:number|null;pick:(at:number|null)=>void}){
+ const {box,width}=useWidth(),candles=windows.flatMap(w=>w.candle?[w.candle]:[]),last=candles.at(-1);
+ if(!last)return <div ref={box} className="plot empty"><p>No verified candle revealed yet.</p>{!windows.length&&<p>Press +10 min to see how the day begins.</p>}</div>;
+ const high=Math.max(...candles.map(c=>c.high)),low=Math.min(...candles.map(c=>c.low)),middle=(high+low)/2,half=Math.max((high-low)*.57,middle*.001,.01);
+ const height=tall(width),lines=grid(middle-half,middle+half).filter((v,i,all)=>!i||money(v)!==money(all[i-1]));
+ const right=Math.max(...[last.close,...lines].map(v=>dollars(v).length))*7+13,edge=width-right,slot=edge/Math.max(10,windows.length),body=Math.max(1.5,Math.min(20,slot*.6));
+ const x=(i:number)=>slot*(i+.5),y=(p:number)=>12+(height-24)*(middle+half-p)/(half*2);
+ const at=Math.min(picked??windows.length-1,windows.length-1),choose=(e:{clientX:number;currentTarget:Element})=>pick(Math.max(0,Math.min(windows.length-1,Math.floor((e.clientX-e.currentTarget.getBoundingClientRect().left)/slot))));
+ return <div ref={box} className="plot" tabIndex={0} role="slider" aria-label="Revealed historical candles. Shaded columns represent missing or no-trade intervals." aria-valuemin={1} aria-valuemax={windows.length} aria-valuenow={at+1} aria-valuetext={spoken(windows[at],zone)}
+  onKeyDown={e=>{
+   const next=({ArrowLeft:at-1,ArrowDown:at-1,ArrowRight:at+1,ArrowUp:at+1,Home:0,End:windows.length-1} as Record<string,number>)[e.key];
+   if(next!==undefined){e.preventDefault();pick(Math.max(0,Math.min(windows.length-1,next)));}else if(e.key==='Escape')pick(null);
+  }}
+  onPointerDown={choose} onPointerMove={e=>{if(e.pointerType==='mouse'||e.buttons)choose(e);}} onPointerLeave={()=>pick(null)}>
+ <svg viewBox={'0 0 '+width+' '+(height+20)} aria-hidden="true">
+  {windows.map((w,i)=>!w.candle&&<rect key={w.endMs} className={gap(w)} x={i*slot} width={slot-1} height={height}/>)}
+  {lines.map(v=><g key={v}><path d={'M0 '+y(v)+'H'+edge} className="rule"/>{Math.abs(y(v)-y(last.close))>=15&&<text x={edge+8} y={y(v)+4}>{dollars(v)}</text>}</g>)}
+  {clocks(windows,zone,slot,edge).map(t=><text key={t.at} x={t.x} y={height+15} textAnchor="middle">{t.label}</text>)}
+  {levels.map(level=><g key={level.id}><title>{level.field} reference at {money(level.price)}</title><line data-testid={'reference-line-'+level.id} className="yourLevel" x1="0" x2={edge} y1={y(level.price)} y2={y(level.price)}/></g>)}
+  {windows.map((w,i)=>w.candle&&<g key={w.endMs} className={w.candle.close>=w.candle.open?'up':'down'}><path d={'M'+x(i)+' '+y(w.candle.high)+'V'+y(w.candle.low)}/>
+   <rect x={x(i)-body/2} width={body} y={y(Math.max(w.candle.open,w.candle.close))} height={Math.max(1.5,Math.abs(y(w.candle.open)-y(w.candle.close)))}/></g>)}
+  {comparison&&<g aria-label="Measured close endpoints" className="measured">{([['A',comparison.a],['B',comparison.b]] as const).map(([label,n])=>
+   <g key={label}><line data-testid={'span-marker-'+label} x1={x(n-1)} x2={x(n-1)} y1="14" y2={height}/><text x={x(n-1)} y="11" textAnchor="middle">{label}</text></g>)}</g>}
+  {picked!==null&&<path d={'M'+x(at)+' 8V'+height} className="crosshair"/>}
+  <g className={last.close>=last.open?'up':'down'}><rect x={edge+3} y={y(last.close)-10} width={right-3} height="20" rx="5"/><text x={edge+8} y={y(last.close)+4} className="priceTag">{dollars(last.close)}</text></g>
+ </svg></div>;
 }
 function VolumePlot({windows,zone}:{windows:Window[];zone:ClockZone}) {
- const volume=revealedVolume(windows);
- if(!volume?.observed)return <p>No observed volume revealed yet.</p>;
- // Same horizontal interval positions as the price chart; scale only from revealed bars.
- const edge=528,step=edge/Math.max(10,windows.length),height=68,baseline=80;
- return <svg viewBox="0 0 600 100" className="historyReferencePlot" role="img" aria-label="Revealed historical observed volume, with gaps marked.">
-  <line x1="0" x2={edge} y1={baseline} y2={baseline} stroke="#a7b4c4"/>
-  <text x="596" y="14" textAnchor="end" fontSize="12">{displayHistoricalVolume(volume.max)}</text>
-  <text x="596" y={baseline+4} textAnchor="end" fontSize="12">0</text>
+ const {box,width}=useWidth(),volume=revealedVolume(windows);
+ if(!volume?.observed)return <div ref={box}><p>No observed volume revealed yet.</p></div>;
+ // Scaled only by what is already revealed.
+ const most=displayHistoricalVolume(volume.max),edge=width-Math.max(62,most.length*7+13),slot=edge/Math.max(10,windows.length),body=Math.max(1.5,Math.min(20,slot*.6)),floor=72;
+ return <div ref={box} className="plot"><svg viewBox={'0 0 '+width+' '+(floor+20)} role="img" aria-label="Revealed historical observed volume, with gaps marked.">
+  <path d={'M0 '+floor+'H'+edge} className="rule"/><text x={edge+8} y="12">{most}</text><text x={edge+8} y={floor+4}>0</text>
   {volume.rows.map((row,i)=>{
-   const x=(i+.5)*step,v=row.volume,h=v!==null&&volume.max>0?v/volume.max*height:0;
-   return <g key={row.endMs}>
-    {v===null?<rect x={i*step} width={step-1} height={baseline} fill={row.coverage==='unknown'?'#f2d6b6':'#e3e8ee'}/>:v===0?<line x1={x-step*.28} x2={x+step*.28} y1={baseline-1} y2={baseline-1} stroke="#426994" strokeWidth="2"/>:<rect x={x-step*.28} width={step*.56} y={baseline-Math.max(1,h)} height={Math.max(1,h)} fill="#426994"/>}
-    {(i===0||i===windows.length-1||i%Math.max(1,Math.ceil(windows.length/6))===0)&&<text x={Math.max(20,Math.min(edge-20,x))} y="97" fontSize="14" textAnchor="middle">{historicalClock(row.endMs,zone)}</text>}
-   </g>;
+   const v=row.volume,h=v===null||volume.max<=0?0:Math.max(v?1:0,v/volume.max*(floor-4));
+   return v===null?<rect key={row.endMs} className={gap(row)} x={i*slot} width={slot-1} height={floor}/>:<rect key={row.endMs} className="traded" x={slot*(i+.5)-body/2} width={body} y={floor-Math.max(h,2)} height={Math.max(h,2)}/>;
   })}
- </svg>;
+  {clocks(windows,zone,slot,edge).map(t=><text key={t.at} x={t.x} y={floor+15} textAnchor="middle">{t.label}</text>)}
+ </svg></div>;
 }
 function CandleAnatomy({windows,zone,selected,setSelected,open,setOpen,playing}:{windows:Window[];zone:ClockZone;selected:number;setSelected:(step:number)=>void;open:boolean;setOpen:(value:boolean)=>void;playing:boolean}){
  const observed=windows.flatMap((w,i)=>historicalAnatomy(windows,i+1)?[i+1]:[]);
  const step=selected||observed.at(-1)||0,info=historicalAnatomy(windows,step),hidden=selected>0&&!observed.includes(selected);
  const usd=(cent:number)=>'$'+(cent/100).toFixed(2),pct=(fraction:number|null)=>fraction===null?'—':(fraction*100).toFixed(1)+'%';
- return <details className="predictionReview" open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
+ return <details className="panel" open={open} onToggle={event=>setOpen(event.currentTarget.open)}>
   <summary>Inspect candle anatomy</summary>
   <p className="quiet">See the body and upper/lower wicks of a revealed observed candle, at the same cent precision as the table. This describes its shape, not what the next candle will do.</p>
   <label htmlFor="history-anatomy-step">Candle to inspect</label>
@@ -125,7 +148,7 @@ function SpanComparison({windows,zone,a,b,setA,setB,open,setOpen,playing,info}:{
  const observed=windows.flatMap((w,i)=>historicalAnatomy(windows,i+1)?[i+1]:[]);
  const hidden=(a>0&&!observed.includes(a))||(b>0&&!observed.includes(b));
  const usd=(c:number)=>'$'+(c/100).toFixed(2),signed=(c:number)=> (c<0?'−':c>0?'+':'')+usd(Math.abs(c));
- return <details className="predictionReview" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
+ return <details className="panel" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
   <summary>Measure a revealed move</summary>
   <p className="quiet">Choose two already observed closes, A before B. Compare the change and elapsed time, and the high/low of the observed candles between them. This is a descriptive measurement, not a trade or forecast.</p>
   <div className="sourceBar" role="group" aria-label="Choose measurement endpoints">
@@ -161,7 +184,7 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
  const [saving,setSaving]=useState(false),[saveError,setSaveError]=useState(false);
  const [revealing,askReveal]=useState(false);
  const disclosure=useRequest<{identity:Session;manifest:string}>(blind&&revealing?JSON.stringify({action:'reveal',token:session.sha256}):null);
- const identified=disclosure?.value?.identity;
+ const identified=disclosure?.value?.identity,pin=disclosure?.value?.manifest;
  const known=identified??session;
  const [anatomyStep,setAnatomyStep]=useState(0),[anatomyOpen,setAnatomyOpen]=useState(false);
  const [spanA,setSpanA]=useState(0),[spanB,setSpanB]=useState(0),[spanOpen,setSpanOpen]=useState(false);
@@ -172,7 +195,7 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
  const [prefix,setPrefix]=useState(resumed?.prefix);
  const [steps,move]=useState(prefix?.steps??0),[retry,setRetry]=useState(0);
  function setSteps(next:number|((step:number)=>number)){setPrefix(undefined);move(next);}
- const [playing,setPlaying]=useState(false),[intervalMs,setIntervalMs]=useState(2000);
+ const [playing,setPlaying]=useState(false),[speed,rate]=useState(2),[picked,pick]=useState<number|null>(null);
  const [guess,setGuess]=useState<Direction|null>(null),[scores,setScores]=useState<Score[]>([]);
  const [confidence,setConfidence]=useState<Confidence|undefined>(undefined);
  const pending=useRef<ReturnType<typeof forecastNext>>(null), furthest=useRef(resumed?.high??0),verified=useRef(resumed?.high??0);
@@ -188,14 +211,18 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
  const max=Math.ceil((session.closeMs-session.openMs)/600000);
  const raw=useMemo(()=>blind&&result?.value?{...result.value,identity:session}:result?.value,[blind,result,session]);
  const v=raw&&validHistoricalResponse(raw,session,steps,max)?raw:undefined;
- const phase=guided&&v?observationPhase(v.windows,objective,mark,steps===max):'waiting';
- const reflect=steps>=furthest.current&&(phase==='review'||phase==='insufficient');
- const firstLook=v&&mark&&steps>=mark.step?'Interval '+mark.step+' · '+mark.choice:'';
  const failed=Boolean(result?.error||(raw&&!v));
- const observedSteps=(v?.windows??[]).flatMap((w,i)=>w.coverage==='traded'&&w.candle?[i+1]:[]);
+ // The last verified view stays on screen while the next one loads, so nothing jumps.
+ const kept=useRef<View|undefined>(undefined);
+ if(v)kept.current=v;
+ const shown=v??(failed?undefined:kept.current),seen=shown?.windows??[];
+ const phase=guided&&shown?observationPhase(shown.windows,objective,mark,shown.steps===max):'waiting';
+ const reflect=steps>=furthest.current&&(phase==='review'||phase==='insufficient');
+ const firstLook=shown&&mark&&steps>=mark.step?'Interval '+mark.step+' · '+mark.choice:'';
+ const observedSteps=seen.flatMap((w,i)=>w.coverage==='traded'&&w.candle?[i+1]:[]);
  const selectedLevelStep=observedSteps.includes(levelStep)?levelStep:(observedSteps.at(-1)??0);
  const candidateLevel=historicalLevel(v?.windows??[],selectedLevelStep,levelField) as Mark|null;
- const visibleLevels=visibleHistoricalLevels(levels,v?.windows??[]) as Mark[];
+ const visibleLevels=visibleHistoricalLevels(levels,seen) as Mark[];
  const pauseRequest=useRef<AbortController|null>(null);
  useEffect(()=>()=>pauseRequest.current?.abort(),[]);
  async function pauseDraft(){
@@ -212,7 +239,7 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
    if(!controller.signal.aborted)window.location.replace('/');
   }catch{setSaving(false);setSaveError(true);}
  }
- const comparison=historicalSpan(v?.windows??[],spanA,spanB);
+ const comparison=historicalSpan(seen,spanA,spanB);
  const eligible=Boolean(!playing&&v&&steps===v.steps&&steps>=furthest.current&&forecastNext(v,'up'));
  const directionLabel=(direction:Direction)=>direction==='up'?'Up':direction==='down'?'Down':'Unchanged';
  const graded=scores.filter(s=>s.outcome!=='unscored'),correct=graded.filter(s=>s.outcome==='correct').length;
@@ -240,11 +267,12 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
   const timer=setTimeout(()=>{
    pending.current=null;
    setFeedback('');setSteps(steps+1);
-  },intervalMs);
+  },beat/speed);
   return ()=>clearTimeout(timer);
- },[playing,intervalMs,steps,max,failed,v,session.sha256]);
+ },[playing,speed,steps,max,failed,v,session.sha256]);
  function reveal(){
   if(!v||steps===max||v.steps!==steps)return;
+  if(!steps)showRace();
   pending.current=eligible&&guess?forecastNext(v,guess,confidence):null;
   // The greatest revealed step advances only on a verified response. A failed read is not a revealed interval.
   setGuess(null);setConfidence(undefined);setFeedback('');setSteps(steps+1);
@@ -257,11 +285,10 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
  const reviewed=reviewPredictions(scores,verified.current,mistakesOnly) as Score[];
  const recap=predictionRecap(scores,verified.current);
  const confidenceSummary=confidenceRecap(scores,verified.current);
- const pricePlot=v&&<Plot windows={v.windows} zone={zone} levels={visibleLevels} comparison={spanOpen?comparison:null}/>;
- const volumePanel=showVolume&&v&&<section aria-label="Historical volume">
+ const volumePanel=showVolume&&shown&&<section aria-label="Historical volume">
     <h3>Observed volume</h3>
+    <VolumePlot windows={shown.windows} zone={zone}/>
     <p className="quiet">{source.sourceId==='hf-iex-raw'?'IEX-only split-adjusted archive; not consolidated market volume.':'Source-specific historical volume, not a live market feed.'} Only revealed intervals are shown. A shaded gap has no assumed volume.</p>
-    <VolumePlot windows={v.windows} zone={zone}/>
    </section>;
  const reflectionField=<div className="predictionReview">
     <label htmlFor="practice-reflection">What did you notice? (optional)</label>
@@ -284,22 +311,12 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
   setRunId(id);board.save(snapshot);setSaveNotice(saved?'Comparison run updated.':'Run added to practice comparison.');
  }
 
+ const looked=seen[picked??seen.length-1]??seen.at(-1);
  if(saving)return <p role="status">Keeping draft…</p>;
  if(repeat&&failed)return <p role="alert">Kept session unavailable. The archive, session or sign-in may have changed. No other session was loaded.</p>;
  return <>
-  {repeat&&<strong>Repeat practice · Known session · {repeat.symbol}</strong>}
-  {concealed?<div className="sourceBar" role="group" aria-label="Blind session identity">
-   <p>Instrument and date hidden · USD</p>
-   <button type="button" disabled={!v||playing||revealing} onClick={()=>askReveal(true)}>Reveal instrument and date</button>
-   {disclosure?.error&&<span role="alert">Identity unavailable. Start a new blind drill.</span>}
-  </div>:<p>{blind?known.symbol+' · ':''}{date(known.openMs)} · {known.exchange} · USD</p>}
-  {blind&&identified&&v&&disclosure?.value?.manifest&&<div className="sourceBar">
-   {board.book.kept.some(k=>k.sha256===known.sha256&&k.manifest===disclosure.value.manifest)?
-    <span role="status">Kept in your practice notebook.</span>:
-    <button type="button" disabled={playing||board.book.busy} onClick={()=>board.book.request('keep-session',{token:session.sha256,sha256:known.sha256,manifest:disclosure.value.manifest})}>Keep session for repeat practice</button>}
-   {board.book.error&&!board.book.open&&<span role="alert">{board.book.error}</span>}
-  </div>}
-  {guided&&<div className="practiceFocus">
+  {guided&&<div className="panel practiceFocus">
+   {repeat&&<strong>Repeat practice · Known session · {repeat.symbol}</strong>}
    {steps===0&&furthest.current===0&&!playing?<label>Practice objective
     <select value={objective} onChange={event=>{
      const key=event.target.value as keyof typeof objectives;
@@ -308,42 +325,53 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
    </label>:<strong>{focus.title}</strong>}
    <p>{focus.prompt}</p>
   </div>}
-  {blind?<p>Elapsed time from session open · 10-minute intervals</p>:<div className="sourceBar" role="group" aria-label="Historical clock">
-   <label htmlFor="reference-time-zone">Chart clock</label>
-   <select id="reference-time-zone" value={zone} onChange={event=>setZone(event.target.value as ClockZone)}>
-    <option value="ET">New York (ET)</option><option value="UTC">UTC</option>
-   </select>
-   <span>Historical session: {historicalWindow(session.openMs,session.closeMs,zone)}</span>
-  </div>}
-  <div className="sourceBar" role="group" aria-label="Replay controls">
-   <button onClick={restart} disabled={steps===0&&!furthest.current}>Restart</button>
+  <div className="board">
+  <div className="floor">
+  <figure className="chart">
+   <figcaption><h2>{concealed?'A hidden day':known.symbol}</h2>{looked?.candle&&<strong>{dollars(looked.candle.close)}</strong>}
+    <p>{concealed?'Instrument and date hidden · USD':(blind?known.symbol+' · ':'')+date(known.openMs)+' · '+known.exchange+' · USD'}</p>
+    {looked&&<p>{historicalClock(looked.endMs,zone)}{blind?'':' '+zone}</p>}
+    {looked&&<p className="ohlc">{looked.candle?ohlc(looked.candle):looked.coverage==='unknown'?'Unknown. Nothing is made up here.':'No trades in these ten minutes.'}</p>}</figcaption>
+   {failed?<div className="plot empty" role="alert"><p>Historical interval unavailable. Retry the same interval or go back to an already verified interval. Prior scores are preserved.</p><button type="button" onClick={()=>{setPlaying(false);setFeedback('');setRetry(n=>n+1);}}>Retry this interval</button></div>:
+    shown?<Plot windows={shown.windows} zone={zone} levels={visibleLevels} comparison={spanOpen?comparison:null} picked={picked} pick={pick}/>:<div className="plot empty"><p role="status">Loading selected interval…</p></div>}
+   {volumePanel}
+   <div className="chartTools">
+    <label><input type="checkbox" checked={showVolume} onChange={e=>setShowVolume(e.target.checked)}/> Show observed volume</label>
+    {blind?<small>Elapsed time from session open · 10-minute intervals</small>:<div className="sourceBar" role="group" aria-label="Historical clock">
+     <label htmlFor="reference-time-zone">Chart clock</label>
+     <select id="reference-time-zone" value={zone} onChange={event=>setZone(event.target.value as ClockZone)}>
+      <option value="ET">New York (ET)</option><option value="UTC">UTC</option>
+     </select>
+     <small>Historical session: {historicalWindow(session.openMs,session.closeMs,zone)}</small>
+    </div>}
+   </div>
+  </figure>
+  <Attribution source={source}/>
+  <div className="toolActions" role="group" aria-label="Replay controls">
+   <span role="status">{failed?`Interval ${steps} could not be verified`:`${shown?.steps??steps} of ${max} intervals revealed`}</span>
    <button onClick={back} disabled={playing||steps===0||(!v&&!failed)}>Back</button>
-   <button onClick={reveal} disabled={playing||steps===max||!v}>Reveal next 10 min</button>
-   <button type="button" onClick={()=>{if(playing)setPlaying(false);else if(v&&!guess&&steps<max){pending.current=null;setPlaying(true);}}} disabled={!playing&&(!v||!!guess||steps===max)}>{playing?'Pause playback':'Play intervals'}</button>
-   <label htmlFor="history-playback-speed">Playback speed</label>
-   <select id="history-playback-speed" value={intervalMs} onChange={e=>setIntervalMs(Number(e.target.value))}>
-    <option value={4000}>Slow · 4 sec</option><option value={2000}>Normal · 2 sec</option><option value={1000}>Fast · 1 sec</option>
-   </select>
-   <span role="status">{failed?`Interval ${steps} could not be verified`:`${steps} of ${max} intervals revealed`}</span>
+   <button onClick={restart} disabled={steps===0&&!furthest.current}>Restart</button>
+   {concealed&&!revealing&&resumed?.resumable!==false&&<button type="button" disabled={!v||playing||steps<furthest.current} onClick={pauseDraft}>Pause and keep draft</button>}
+   {concealed&&<button type="button" disabled={!v||playing||revealing} onClick={()=>askReveal(true)}>Reveal instrument and date</button>}
+   {blind&&identified&&shown&&pin&&(board.book.kept.some(k=>k.sha256===known.sha256&&k.manifest===pin)?
+    <span role="status">Kept in your practice notebook.</span>:
+    <button type="button" disabled={!v||playing||board.book.busy} onClick={()=>board.book.request('keep-session',{token:session.sha256,sha256:known.sha256,manifest:pin})}>Keep session for repeat practice</button>)}
   </div>
-  {concealed&&!revealing&&resumed?.resumable!==false&&<div>
-   <button type="button" disabled={!v||playing||steps<furthest.current} onClick={pauseDraft}>Pause and keep draft</button>
-   <p className="quiet">Your focus, first impression, marked levels and reflection stay private and wait until 20 minutes from the start. Predictions reset. Only saved notebook entries last longer.</p>
-   {saveError&&<p role="alert">Could not confirm pause. Keep this page open to review your notes.</p>}
-  </div>}
-  <p className="quiet">Playback reveals one completed interval at a time and pauses at the last interval. Pause to make a prediction.</p>
-  <label><input type="checkbox" checked={showVolume} onChange={e=>setShowVolume(e.target.checked)}/> Show observed volume</label>
-  {pricePlot}
+  {concealed&&disclosure?.error&&<p role="alert">Identity unavailable. Start a new blind drill.</p>}
+  {blind&&identified&&board.book.error&&!board.book.open&&<p role="alert">{board.book.error}</p>}
+  {concealed&&!revealing&&resumed?.resumable!==false&&<p className="quiet">Pausing keeps your focus, first impression, marked levels and reflection private for 20 minutes from the start. Predictions reset. Only saved notebook entries last longer.</p>}
+  {saveError&&<p role="alert">Could not confirm pause. Keep this page open to review your notes.</p>}
   {__HISTORICAL_EXERCISE__&&!blind&&!repeat&&board.exercise&&(!result||result.exercise)&&<HistoryWallet key={observationId} quote={currentClose(v,furthest.current,playing)}
    reviewing={!v||steps<furthest.current} playing={playing} zone={zone}/>}
-  <section className="predictionDrill" aria-label="Prediction drill">
-   {guided&&v&&<section aria-label="Guided observation">
-    {volumePanel}
+  </div>
+  <aside>
+  <section className="panel predictionDrill" aria-label="Prediction drill">
+   {guided&&shown&&<section aria-label="Guided observation">
     {firstLook&&<p><strong>First impression</strong> · {firstLook}</p>}
     {steps<furthest.current?<p>Reviewing earlier intervals. Return to the latest interval to continue.</p>:
      phase==='observe'?<div className="sourceBar" role="group" aria-label="Record first impression">
       <p>First impression · choose once, unscored</p>
-      {focus.choices.map(choice=><button key={choice} type="button" disabled={playing} onClick={()=>setMark({step:steps,choice})}>{choice}</button>)}
+      {focus.choices.map(choice=><button key={choice} type="button" disabled={playing||!v} onClick={()=>setMark({step:steps,choice})}>{choice}</button>)}
      </div>:phase==='waiting'?<p>Reveal two observed intervals, then pause to record a first impression. Skip gaps.</p>:
      phase==='later'?<p>Reveal another observed interval to reflect.</p>:null}
     {reflect&&<>
@@ -406,35 +434,39 @@ function Replay({session,source,zone,setZone,board,blind=false,resetBlind,repeat
     <button type="button" disabled={playing||!v||steps===verified.current||!!guess} onClick={()=>review(verified.current)}>Return to latest revealed interval</button>
    </details>}
   </section>
-  {failed?<div role="alert"><p>Historical interval unavailable. Retry the same interval or go back to an already verified interval. Prior scores are preserved.</p><button type="button" onClick={()=>{setPlaying(false);setFeedback('');setRetry(n=>n+1);}}>Retry this interval</button></div>:!v?<p role="status">Loading selected interval…</p>:<>
-   <details className="predictionReview" open={levelPanelOpen} onToggle={event=>setLevelPanelOpen(event.currentTarget.open)}>
+  </aside>
+  {shown&&<div className="cards">
+   <details className="panel" open={levelPanelOpen} onToggle={event=>setLevelPanelOpen(event.currentTarget.open)}>
     <summary>Mark reference levels</summary>
     <p className="quiet">Optional visual practice: mark up to three prices from observed candles. Dashed lines are your own notes, not trading signals. Levels disappear when you rewind before their original interval.</p>
     <div className="sourceBar" role="group" aria-label="Add a chart reference level">
      <label htmlFor="reference-level-step">Observed interval</label>
      <select id="reference-level-step" value={selectedLevelStep||''} disabled={playing||!observedSteps.length} onChange={e=>setLevelStep(Number(e.target.value))}>
       {!observedSteps.length&&<option value="">None revealed</option>}
-      {observedSteps.map(step=><option key={step} value={step}>{step} · {historicalClock(v.windows[step-1].endMs,zone)}</option>)}
+      {observedSteps.map(step=><option key={step} value={step}>{step} · {historicalClock(seen[step-1].endMs,zone)}</option>)}
      </select>
      <label htmlFor="reference-level-field">Price</label>
      <select id="reference-level-field" value={levelField} disabled={playing||!observedSteps.length} onChange={e=>setLevelField(e.target.value as PriceField)}>
       <option value="open">Open</option><option value="high">High</option><option value="low">Low</option><option value="close">Close</option>
      </select>
-     <button type="button" disabled={playing||!candidateLevel||levels.length>=3||levels.some(l=>l.id===candidateLevel.id||money(l.price)===money(candidateLevel.price))} onClick={()=>setLevels(prior=>addHistoricalLevel(prior,v.windows,selectedLevelStep,levelField) as Mark[])}>Mark level</button>
+     <button type="button" disabled={playing||!candidateLevel||levels.length>=3||levels.some(l=>l.id===candidateLevel.id||money(l.price)===money(candidateLevel.price))} onClick={()=>setLevels(prior=>addHistoricalLevel(prior,seen,selectedLevelStep,levelField) as Mark[])}>Mark level</button>
     </div>
     {visibleLevels.length?<ul aria-label="Visible reference levels">
     {visibleLevels.map(level=><li key={level.id}>{level.field[0].toUpperCase()+level.field.slice(1)} · {money(level.price)} · interval {level.step} <button type="button" aria-label={'Remove reference level '+level.id} onClick={()=>setLevels(prior=>prior.filter(l=>l.id!==level.id))}>Remove</button></li>)}
     </ul>:<p className="quiet">No reference levels visible yet.</p>}
     <button type="button" disabled={!levels.length} onClick={()=>setLevels([])}>Clear all reference levels</button>
    </details>
-   <CandleAnatomy windows={v.windows} zone={zone} selected={anatomyStep} setSelected={setAnatomyStep} open={anatomyOpen} setOpen={setAnatomyOpen} playing={playing}/>
-   <SpanComparison windows={v.windows} zone={zone} a={spanA} b={spanB} setA={setSpanA} setB={setSpanB} open={spanOpen} setOpen={setSpanOpen} info={comparison} playing={playing}/>
-   {!guided&&volumePanel}
-   <p className="quiet">Unknown gaps (amber) and verified no-trade intervals (gray) have no fabricated candles.</p>
-   <div className="tableWrap"><table aria-label="Revealed historical intervals"><thead><tr><th>End {zone}</th><th>Open</th><th>High</th><th>Low</th><th>Close</th>{showVolume&&<th>Volume</th>}<th>Coverage</th></tr></thead>
-   <tbody>{v.windows.map(w=><tr key={w.endMs}><th scope="row">{historicalClock(w.endMs,zone)}</th>{(['open','high','low','close'] as const).map(k=><td key={k}>{w.candle?money(w.candle[k]):'—'}</td>)}{showVolume&&<td>{w.coverage==='traded'?displayHistoricalVolume(w.candle?.volume??null):'—'}</td>}<td>{w.coverage==='unknown'?'Unknown':w.coverage==='no-trades'?'No trades':'Observed'}</td></tr>)}</tbody>
-   </table></div>
-  </>}
+   <CandleAnatomy windows={shown.windows} zone={zone} selected={anatomyStep} setSelected={setAnatomyStep} open={anatomyOpen} setOpen={setAnatomyOpen} playing={playing}/>
+   <SpanComparison windows={shown.windows} zone={zone} a={spanA} b={spanB} setA={setSpanA} setB={setSpanB} open={spanOpen} setOpen={setSpanOpen} info={comparison} playing={playing}/>
+   <section className="panel"><p className="quiet">Unknown gaps (amber) and verified no-trade intervals (gray) have no fabricated candles.</p>
+   <div className="tableWrap"><table aria-label="Revealed historical intervals"><thead><tr><th>{zone==='elapsed'?'Since open':'End '+zone}</th><th>Open</th><th>High</th><th>Low</th><th>Close</th>{showVolume&&<th>Volume</th>}<th>Coverage</th></tr></thead>
+   <tbody>{shown.windows.map(w=><tr key={w.endMs}><th scope="row">{historicalClock(w.endMs,zone)}</th>{(['open','high','low','close'] as const).map(k=><td key={k}>{w.candle?money(w.candle[k]):'—'}</td>)}{showVolume&&<td>{w.coverage==='traded'?displayHistoricalVolume(w.candle?.volume??null):'—'}</td>}<td>{covered(w)}</td></tr>)}</tbody>
+   </table></div></section>
+  </div>}
+  </div>
+  <Dock trade={false} value={shown?.steps??steps} max={max} label="Session so far" text={(shown?.steps??steps)+' of '+max}>
+   <Player halted={!v||steps===max} still={!!guess} hop="+10 min" step={reveal} player={{playing,speed,faster:()=>rate(faster(speed)),play:on=>{pending.current=null;setPlaying(on);}}}/>
+  </Dock>
  </>;
 }
 function Dates({symbol,zone,setZone,board}:{symbol:string;zone:ClockZone;setZone:(zone:ClockZone)=>void;board:RunBoard}){
@@ -449,9 +481,9 @@ function Dates({symbol,zone,setZone,board}:{symbol:string;zone:ClockZone;setZone
  if(!session)return <p>No sessions available.</p>;
  const {matches,error}=filterSessionDates(sessions,{query,from,through});
  const outside=!matches.includes(session);
- return <><div className="sessionDates" role="group" aria-label="Find sessions by UTC date">
+ return <><div className="panel picker" role="group" aria-label="Find sessions by UTC date">
   <div className="line">
-   <div className="sourceBar">
+   <div className="chips">
     <button type="button" aria-pressed={!range} onClick={()=>{if(range){clear();setRange(false);}}}>Find date</button>
     <button type="button" aria-pressed={range} onClick={()=>{if(!range){clear();setRange(true);}}}>Date range</button>
    </div>
@@ -460,14 +492,14 @@ function Dates({symbol,zone,setZone,board}:{symbol:string;zone:ClockZone;setZone
   {range?<div className="dateBounds">
    <label>From (UTC)<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
    <label>Through (UTC)<input type="date" value={through} onChange={e=>setThrough(e.target.value)}/></label>
-  </div>:<label>Year, month or day (UTC)<input type="search" placeholder="YYYY, YYYY-MM or YYYY-MM-DD" value={query} onChange={e=>setQuery(e.target.value)}/></label>}
-  <p className="quiet" role="status">{error||(!matches.length?'No matching sessions.':matches.length+' of '+sessions.length+' sessions match.')}
-   {outside&&' Current session kept.'}</p>
-  <label htmlFor="historical-date">Session date</label>
+  </div>:<div><label htmlFor="historical-when">Year, month or day (UTC)</label><input id="historical-when" type="search" placeholder="YYYY-MM-DD" value={query} onChange={e=>setQuery(e.target.value)}/></div>}
+  <div><label htmlFor="historical-date">Session date</label>
   <select id="historical-date" value={session.sha256} onChange={e=>setSelected(e.target.value)}>
    {outside&&<option value={session.sha256}>{date(session.openMs)} · Current · Outside filter</option>}
    {matches.map(s=><option key={s.sha256} value={s.sha256}>{date(s.openMs)} · {s.exchange}</option>)}
-  </select>
+  </select></div>
+  <p className="quiet" role="status">{error||(!matches.length?'No matching sessions.':matches.length+' of '+sessions.length+' sessions match.')}
+   {outside&&' Current session kept.'}</p>
   {outside&&matches.length===1?<button type="button" onClick={()=>setSelected(matches[0].sha256)}>Open {date(matches[0].openMs)}</button>:
   <button type="button" disabled={!matches.some(s=>s!==session)} onClick={()=>{const next=randomHistoricalSession(matches,session.sha256);if(next)setSelected(next);}}>Choose random session</button>}
   <p className="quiet">Selecting another date or a random match starts a fresh drill. Filtering keeps this run.</p>
@@ -486,7 +518,7 @@ function Attribution({source}:{source:Source}){
  const credit='Data provided for free by IEX. By accessing or using IEX Historical Data, you agree to the ';
  const terms='IEX Historical Data Terms of Use',url='https://www.iex.io/legal/hist-data-terms';
  const more=source.attribution.replace(citation+'. ','').replace(credit+terms+' ('+url+'). ','');
- return <div className="quiet" role="group" aria-label="Historical source and terms">
+ return <div className="quiet credit" role="group" aria-label="Historical source and terms">
   <p>{credit}<a href={url} target="_blank" rel="noopener noreferrer">{terms}</a>.</p>
   <p><a href="https://doi.org/10.5281/zenodo.19501604" target="_blank" rel="noopener noreferrer">{citation}</a>.{' '}
    <a href="https://hfdatalibrary.com/pages/terms" target="_blank" rel="noopener noreferrer">HF Data Library Terms of Use</a></p>
@@ -518,29 +550,33 @@ export default function HistoricalReference({exercise=false,guided=false,initial
   setBlind({run:(blind?.run??0)+1});
  }
 
- return <section className="instrument historyView historicalReference" aria-label="Historical practice">
+ return <section className="tool historicalReference" aria-label="Historical practice">
+ <div className="panel">
  <div className="line"><h2>Historical pattern practice</h2><span className="sourceTag">NOT LIVE</span></div>
- <p>Practice reading earlier market movements one interval at a time. Educational use only. No real money, investment advice or trading signals.</p>
+ <p className="quiet">Practice reading earlier market movements one interval at a time. Educational use only. No real money, investment advice or trading signals.</p>
  {blind&&r?.error?<div role="alert"><p>{blind.resume?'This paused drill is unavailable or has changed. Reload to check for a current drill.':'Could not load the blind session.'}</p><button type="button" onClick={startBlind}>{blind.resume?'Start a new drill':'Retry blind session'}</button><button type="button" onClick={()=>setBlind(null)}>Choose instrument</button></div>:r?.error?<div role="alert"><p>Historical reference is unavailable.</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry catalog</button></div>:!r?.value?<p role="status">Loading historical catalog…</p>:<>
-  <p><strong>{r.value.sourceLabel}</strong> · Fixed historical archive, not a live feed</p>
-  <Attribution source={r.value}/>
-  {!blind&&<p>{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>}
+  <p className="quiet"><strong>{r.value.sourceLabel}</strong> · Fixed historical archive, not a live feed</p>
+  {!blind&&<p className="quiet">{Number.isFinite(r.value.coverageStartMs)&&Number.isFinite(r.value.coverageEndMs)?'Available session dates: '+date(r.value.coverageStartMs)+' to '+date(r.value.coverageEndMs)+'.':'Archive date range unavailable.'} Not every interval has an observed trade.</p>}
   <PracticeNotebook book={book} reopen={item=>{setBlind(null);setRepeat(item);nextRepeat(n=>n+1);}}/>
   <div className="sourceBar" role="group" aria-label="Practice session selection">
    <button type="button" aria-pressed={!blind&&!repeat} onClick={()=>{setRepeat(null);setBlind(null);}}>Choose instrument</button>
    <button type="button" aria-pressed={!!blind} onClick={startBlind} disabled={!blind&&!r.value.symbols.length}>{blind?'New blind drill':'Start blind drill'}</button>
   </div>
   <p className="quiet">{repeat?'Revisit your observations with the instrument and date visible.':blind?'Choose a focus, reveal two observed intervals and record your first impression. Revisit it after another observation.':'Start a random session with the instrument and date hidden, or select a session below.'} Predictions are optional. A new drill clears your score and unsaved reflection.</p>
+  {!repeat&&!blind&&<div className="picker">
+   <div><label htmlFor="historical-search">Find instrument</label><input id="historical-search" type="search" value={search} maxLength={32} placeholder="e.g. AAPL" onChange={e=>setSearch(e.target.value)}/></div>
+   <div><label htmlFor="historical-symbol">US instrument</label><select id="historical-symbol" value={selected??''} onChange={e=>select(e.target.value)}>{filtered.options.map(s=><option key={s.symbol}>{s.symbol}</option>)}</select></div>
+   <p role="status">{filtered.count} matching instruments{search?' · Select an instrument to switch.':''}</p>
+   {search&&<button type="button" onClick={()=>setSearch('')}>Clear instrument search</button>}
+  </div>}
+ </>}
+ </div>
+ {r?.value&&!r.error&&<>
   {repeat?(r.manifest===repeat.manifest&&r.value.sourceId===repeat.sourceId?
    <Replay key={repeatRun} session={repeat} source={r.value} zone={zone} setZone={setZone} board={board} repeat={repeat}/>:
-   <p role="alert">Kept session unavailable in this archive. No other session was loaded.</p>):blind?<BlindReplay key={blind.run} draw={r.value} board={board} reset={()=>setBlind({run:blind.run+1,reset:r.value?.token})}/>:<>
-  <label htmlFor="historical-search">Find instrument</label><input id="historical-search" type="search" value={search} maxLength={32} placeholder="Search symbol, e.g. AAPL" onChange={e=>setSearch(e.target.value)}/>
-  <p role="status">{filtered.count} matching instruments{search?' · Select an instrument to switch.':''}</p>
-  {search&&<button type="button" onClick={()=>setSearch('')}>Clear instrument search</button>}
-  <label htmlFor="historical-symbol">US instrument</label><select id="historical-symbol" value={selected??''} onChange={e=>select(e.target.value)}>{filtered.options.map(s=><option key={s.symbol}>{s.symbol}</option>)}</select>
-  {selected&&<Dates key={selected} symbol={selected} zone={zone} setZone={setZone} board={board}/>}
-  </>}
-  <details ref={boardRef} className="predictionReview" open={boardOpen} onToggle={e=>setBoardOpen(e.currentTarget.open)}>
+   <p role="alert">Kept session unavailable in this archive. No other session was loaded.</p>):blind?<BlindReplay key={blind.run} draw={r.value} board={board} reset={()=>setBlind({run:blind.run+1,reset:r.value?.token})}/>:
+   selected&&<Dates key={selected} symbol={selected} zone={zone} setZone={setZone} board={board}/>}
+  <details ref={boardRef} className="panel" open={boardOpen} onToggle={e=>setBoardOpen(e.currentTarget.open)}>
     <summary>Compare practice runs ({runs.length})</summary>
     <p className="quiet">Keep up to {MAX_PRACTICE_RUNS} run summaries across session changes. These counts stay only in this open Historical practice view, not in your account or browser storage. Download before leaving or refreshing.</p>
     <p className="quiet">Repeated sessions may be familiar. Compare your own observations, not trading results or independent forecasts. No prices or notes are kept here.</p>

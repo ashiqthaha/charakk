@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {apply,initial,replayQuotes} from '../lib/lab.ts';
+import {apply,companies,initial,jumpOn,limit,reached,replayQuotes,sleeper} from '../lib/lab.ts';
+import {yearNews} from '../vm/kalari-days.mjs';
 import {easternDay,market} from '../lib/market.ts';
 const day='2026-12-14';
 function run(a,kind,extra={},id=crypto.randomUUID(),mode='replay',quotes=replayQuotes(a.day)) {return apply(a,mode,{kind,id,...extra},quotes,day);}
@@ -21,11 +22,11 @@ test('replay opens with a full chart without moving any session price',()=>{
 test('each new year draws its own prices, and starting over is one clean step',()=>{
  // Accounts from before years existed stay on the first published prices.
  assert.deepEqual(replayQuotes(40),replayQuotes(40,0));
- for(const [season,day,cents] of [[1,1,[8729,13789,3866,5203,10119]],[1,252,[12420,9347,4972,7201,11648]],[2,60,[8297,16333,4120,5335,11121]],[3,252,[5581,13947,3088,5566,10153]]])
+ for(const [season,day,cents] of [[1,1,[1974,3511,1267,2682,9959]],[1,252,[2740,2933,1706,5099,13645]],[2,60,[1912,3871,1365,2753,10395]],[3,252,[1367,3496,709,2999,8369]]])
   assert.deepEqual(replayQuotes(day,season).map(q=>q.cents),cents);
  const a=initial(),quotes=replayQuotes(1,a.season);
  assert.equal(a.season,1);
- const played=run(run(run(a,'buy',{symbol:'JOLT',quantity:'2',quoteCents:quotes[0].cents},'one','replay',quotes),'borrow'),'next');
+ const played=run(run(run(a,'buy',{symbol:'KITE',quantity:'2',quoteCents:quotes[0].cents},'one','replay',quotes),'borrow'),'next');
  const fresh=run(played,'restart',{},'again');
  assert.deepEqual({...fresh,log:[]},{...initial(2),ids:['again']});
  // A double click, or a retry, does not skip a year.
@@ -113,4 +114,80 @@ test('position fills use execution prices, preserve plans on partial sales and c
  delete first.positions.JOLT.buys;
  const legacy=buy(first,'1').positions.JOLT;
  assert.equal(legacy.buys.length,1);assert.equal(legacy.incomplete,true);
+});
+// A year on its own prices, the way the server plays it.
+const year=(a,kind,extra={})=>run(a,kind,extra,crypto.randomUUID(),'replay',replayQuotes(a.day,a.season));
+const price=(a,symbol)=>replayQuotes(a.day,a.season).find(q=>q.symbol===symbol).cents;
+test('a drawn year trades the companies of the training days, and a basket of all four',()=>{
+ assert.deepEqual(replayQuotes(1).map(q=>q.symbol),['JOLT','LUMA','ROOT','BOND','WIDE']);
+ for(const day of [1,90,limit]){
+  const quotes=replayQuotes(day,1);
+  assert.deepEqual(quotes.map(q=>q.symbol),[...companies.map(c=>c[0]),'WIDE']);
+  assert.ok(quotes.every(q=>q.history.length===32&&q.history.at(-1)===q.cents));
+  // The same money in each company at its first price.
+  assert.equal(quotes[4].cents,Math.round(companies.reduce((sum,[,,start],i)=>sum+2500*quotes[i].cents/start,0)));
+  // The Sleeper bought all four on day 1.
+  const first=replayQuotes(1,1);
+  assert.equal(sleeper(day,1),Math.round(companies.reduce((sum,_,i)=>sum+(quotes[i].cents/first[i].cents-1)*2500,0)));
+ }
+ assert.equal(sleeper(1,1),0);
+});
+test('a buy can bring its exit, and money and promise are saved together',()=>{
+ const a=initial(),cents=price(a,'KITE'),order={symbol:'KITE',quantity:'2.5',quoteCents:cents};
+ const b=year(a,'buy',{...order,stop:cents-60});
+ assert.deepEqual(b.positions.KITE.plan,{stop:cents-60});
+ assert.equal(b.cash,50000-Math.ceil(cents*2.5));
+ for(const stop of [cents,cents+1,0,-5,12.5,'100'])assert.throws(()=>year(a,'buy',{...order,stop}),/exit must be below/);
+ // Buying more keeps the promise. A goal stays above the exit.
+ assert.deepEqual(year(b,'buy',order).positions.KITE.plan,{stop:cents-60});
+ const c=year(b,'plan',{symbol:'KITE',stop:cents-60,target:cents-10});
+ assert.throws(()=>year(c,'buy',{...order,stop:cents-10}),/exit must be below/);
+ assert.deepEqual(year(c,'buy',{...order,stop:cents-30}).positions.KITE.plan,{stop:cents-30,target:cents-10});
+});
+test('at an exit or a goal you sell or decide to hold, and holding spends only that level',()=>{
+ let a=year(initial(),'buy',{symbol:'KITE',quantity:'4',quoteCents:price(initial(),'KITE')});
+ assert.throws(()=>year(a,'hold',{symbol:'KITE'}),/nothing to decide/);
+ assert.throws(()=>year(a,'hold',{symbol:'COVE'}),/nothing to decide/);
+ const now=price(a,'KITE');
+ a=year(a,'plan',{symbol:'KITE',stop:now,target:now+900});
+ assert.equal(reached(a.positions.KITE,now),'stop');
+ a=year(a,'hold',{symbol:'KITE'});
+ assert.deepEqual(a.positions.KITE.plan,{target:now+900});
+ assert.match(a.log[0].label,/^Broke your word and held KITE past \$/);
+ assert.equal(reached(a.positions.KITE,now),undefined);
+ a=year(a,'plan',{symbol:'KITE',target:now});
+ assert.equal(reached(a.positions.KITE,now),'target');
+ a=year(a,'hold',{symbol:'KITE'});
+ assert.equal(a.positions.KITE.plan,undefined);assert.match(a.log[0].label,/^Let KITE run past your goal of \$/);
+ assert.equal(a.cash+Math.ceil(now*4),50000);
+});
+test('the trade list keeps trades: quiet days leave no line, and a sale says what it made',()=>{
+ let a=year(initial(),'buy',{symbol:'LUME',quantity:'3',quoteCents:price(initial(),'LUME')});
+ for(let i=0;i<200;i++)a=year(a,'next');
+ assert.equal(a.day,201);assert.equal(a.log.length,1);assert.match(a.log[0].label,/^Bought 3 LUME at \$/);
+ const cost=a.positions.LUME.cost,cents=price(a,'LUME');
+ a=year(a,'sell',{symbol:'LUME',quantity:'3',quoteCents:cents});
+ assert.equal(a.log[0].profit,cents*3-cost);assert.equal(a.realized,cents*3-cost);
+ // Interest costs money, so it is worth a line.
+ a=year(year(a,'borrow'),'next');
+ assert.match(a.log[0].label,/^Loan interest of \$0\.20/);
+});
+test('every shock in a year has a headline, and no headline comes early',()=>{
+ let shocks=0,quiet=0;
+ for(let season=1;season<=4;season++){
+  for(let day=1;day<=limit;day++)for(const [i,[symbol]] of companies.entries())if(jumpOn(season,i,day)){
+   shocks++;
+   assert.ok(yearNews(season,day).some(e=>e.day===day&&e.symbol===symbol),season+' '+day+' '+symbol);
+   assert.ok(!yearNews(season,day-1).some(e=>e.day>=day));
+  }
+  for(let day=1;day<=limit;day+=7){
+   const news=yearNews(season,day);
+   quiet+=Number(!news.length);
+   assert.ok(news.every(e=>e.day<=day&&e.day>day-31&&typeof e.text==='string'&&e.text));
+   assert.equal(new Set(news.map(e=>e.text)).size,news.length,'the same headline twice in a month');
+  }
+ }
+ assert.ok(shocks>10);
+ // The first published year had no headlines.
+ assert.deepEqual(yearNews(0,100),[]);
 });

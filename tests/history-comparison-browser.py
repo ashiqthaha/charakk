@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.get_by_role('link',name='Create account').click()
             password=secrets.token_urlsafe()
             p.locator('#username').fill('history'+str(width));p.locator('#password').fill(password);p.locator('form button').click()
-            p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+            p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
             kalari=p.request.get(origin+'/api/kalari').json()
             p.get_by_role('button',name='Historical practice').click()
@@ -58,13 +58,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             view=p.get_by_role('region',name='Historical practice')
             drill=p.get_by_role('region',name='Prediction drill')
             def predict():
-                click('Reveal next 10 min')
+                click('+10 min')
                 drill.get_by_role('button',name='Up',exact=True).wait_for()
                 from playwright.sync_api import expect
                 expect(drill.get_by_role('button',name='Up',exact=True)).to_be_enabled()
                 drill.get_by_role('button',name='Up',exact=True).click()
                 drill.get_by_label('Confidence before reveal (optional)').select_option('high')
-                click('Reveal next 10 min')
+                click('+10 min')
                 drill.get_by_text('out of 1 scored',exact=False).wait_for()
                 drill.get_by_text('Practice recap',exact=True).click()
             assert p.get_by_label('US instrument').input_value()==first
@@ -119,7 +119,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert requests==before_save,requests[len(before_save):]
             # Update first run after another admitted attempt without creating another snapshot.
             drill.get_by_role('button',name='Down',exact=True).click()
-            click('Reveal next 10 min');drill.get_by_text('out of 2 scored',exact=False).wait_for()
+            click('+10 min');drill.get_by_text('out of 2 scored',exact=False).wait_for()
             click('Update comparison run')
             assert table.get_by_role('row').count()==2 and '/ 2' in table.inner_text()
             # Restart; previous explicitly kept run survives with no score in new run.
@@ -172,11 +172,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 # A random genuine session can have opening gaps. Reveal until
                 # two observed consecutive intervals are completed or skip to another draw.
                 for attempt in range(12):
-                    click('Reveal next 10 min')
+                    click('+10 min')
                     p.wait_for_timeout(150)
                     if drill.get_by_role('button',name='Up',exact=True).is_enabled():
                         drill.get_by_role('button',name='Up',exact=True).click()
-                        click('Reveal next 10 min');p.wait_for_timeout(250)
+                        click('+10 min');p.wait_for_timeout(250)
                         if drill.get_by_text('Practice recap',exact=True).count():break
                 drill.get_by_text('Practice recap',exact=True).click()
             else:
@@ -205,7 +205,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 rows=view.get_by_role('table',name='Revealed historical intervals').get_by_role('row')
                 note=drill.get_by_label('What did you notice? (optional)')
                 def advance(n):
-                    click('Reveal next 10 min')
+                    click('+10 min')
                     expect(rows).to_have_count(n+1)
                 advance(1)
                 assert objective.count()==0 and note.count()==0
@@ -264,8 +264,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert p.request.get(origin+'/api/lab?mode=replay').json()['account']==before
             assert p.request.get(origin+'/api/kalari').json()==kalari
             p.get_by_role('link',name='Me',exact=True).click();p.get_by_role('heading',name='How you trade').wait_for()
-            p.get_by_role('link',name='Play',exact=True).click();view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
-            p.reload();p.locator('.dayChart').wait_for()
+            p.get_by_role('link',name='Learn',exact=True).click();click('Charts');click('Historical practice');view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
+            p.reload();p.locator('#bars').wait_for()
             click('Historical practice');view.get_by_text('Compare practice runs (0)',exact=True).wait_for()
             if not genuine:
                 p.get_by_text('No verified candle revealed yet.').wait_for()
@@ -290,7 +290,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 click('Close notebook')
                 # A new login in another tab must not swap notebooks under this page.
                 other=p.context.new_page()
-                other.goto(origin+'/#kalari');other.locator('.dayChart').wait_for()
+                other.goto(origin+'/#csv');other.locator('#bars').wait_for()
                 def signout(page):
                     page.goto(origin+'/#me');page.locator('form[action="/logout"]').evaluate('form => form.requestSubmit()')
                     page.wait_for_url(origin+'/login')
@@ -298,7 +298,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert p.request.post(origin+'/api/academy/notebook',headers={'Origin':origin},data={'action':'notebook-list'}).status==401
                 other.get_by_role('link',name='Create account').click()
                 other.locator('#username').fill('reader'+str(width));other.locator('#password').fill(secrets.token_urlsafe())
-                other.locator('form button').click();other.locator('.today').wait_for();other.goto(origin+'/#kalari');other.locator('.dayChart').wait_for()
+                other.locator('form button').click();other.locator('.today').wait_for();other.goto(origin+'/#csv');other.locator('#bars').wait_for()
                 click('Practice notebook')
                 book.get_by_text('Reopen practice in your current session.').wait_for()
                 assert book.get_by_role('article').count()==0
@@ -309,7 +309,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 signout(other);other.close()
                 p.goto(origin+'/login')
                 p.locator('#username').fill('history'+str(width));p.locator('#password').fill(password)
-                p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+                p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
                 click('Historical practice');click('Practice notebook')
                 expect(book.get_by_role('article')).to_have_count(1)
                 assert 'Private volume observation' in book.inner_text()

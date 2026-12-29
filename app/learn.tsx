@@ -1,11 +1,12 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import Academy from './academy';
+import {Segments} from './desk';
 import {plural,useDiary,type Game} from './game';
 import StoryCard,{type Stories} from './story';
 import {dayKinds,stories as all,storyFor} from '../lib/stories';
 import type {Go} from './practice';
 
-export const shelves=[['learn','Kinds of days'],['stories','True stories'],['skills','Skills'],['basics','Basics'],['journal','Journal']] as const;
+export const shelves=[['learn','Kinds of days'],['stories','True stories'],['skills','Skills'],['basics','Basics'],['charts','Charts'],['journal','Journal']] as const;
 export type Shelf=typeof shelves[number][0];
 
 // An album of every kind of day. The blanks are the hook.
@@ -37,9 +38,10 @@ function Library({stories}:{stories:Stories}){
    {s.source&&<small>Source: <a href={s.source[1]} target="_blank" rel="noreferrer">{s.source[0]}</a></small>}</details>)}
  </>;
 }
-export default function Learn({shelf,game,stories,go}:{shelf:Shelf;game:Game;stories:Stories;go:Go}){
+// children: the charts shelf, which brings its own tools.
+export default function Learn({shelf,game,stories,go,children}:{shelf:Shelf;game:Game;stories:Stories;go:Go;children?:ReactNode}){
  return <section className="learn" aria-label="Learn">
-  <div className="subnav" role="group" aria-label="Learn about">{shelves.map(([k,label])=><button key={k} aria-pressed={shelf===k} onClick={()=>go(k)}>{label}</button>)}</div>
-  {shelf==='learn'?<Album {...{game,stories,go}}/>:shelf==='stories'?<Library stories={stories}/>:<Academy panel={shelf} go={go}/>}
+  <Segments label="Learn about" items={shelves.map(([key,name])=>({key,name}))} value={shelf} go={go}/>
+  {shelf==='learn'?<Album {...{game,stories,go}}/>:shelf==='stories'?<Library stories={stories}/>:shelf==='charts'?children:<Academy panel={shelf} go={go}/>}
  </section>;
 }

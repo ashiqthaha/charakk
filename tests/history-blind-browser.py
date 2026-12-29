@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 page.goto(origin+'/signup')
                 page.locator('#username').fill(prefix+str(width))
                 page.locator('#password').fill(secrets.token_urlsafe())
-                page.locator('form button').click();page.locator('.today').wait_for();page.goto(origin+'/#kalari');page.locator('.dayChart').wait_for()
+                page.locator('form button').click();page.locator('.today').wait_for();page.goto(origin+'/#csv');page.locator('#bars').wait_for()
                 return page
             p=signup('learner');q=signup('reader')
             def post(page,action,token,path=url,**fields):
@@ -93,10 +93,10 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             def landing(expected):
                 requests.clear();responses.clear()
                 page=p.reload()
-                p.locator('.dayChart').wait_for()
+                p.locator('#bars').wait_for()
                 assert page.headers['cache-control']=='no-store'
                 assert not any('/api/history-' in req.url for req in requests)
-                assert p.url==origin+'/#kalari' and p.evaluate('document.documentElement.scrollWidth')==width
+                assert p.url==origin+'/#csv' and p.evaluate('document.documentElement.scrollWidth')==width
                 ticket=p.locator('#root').get_attribute('data-resume-drill')
                 assert bool(ticket)==expected and bool(p.get_by_role('button',name='Resume blind drill').count())==expected
                 return ticket
@@ -104,13 +104,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 click('Start guided drill');zero()
                 priorToken=responses[0].json()['token']
                 p.get_by_label('Practice objective').select_option('volatility')
-                step('Reveal next 10 min',1);step('Reveal next 10 min',2)
+                step('+10 min',1);step('+10 min',2)
                 click('Wider')
                 p.get_by_text('Mark reference levels',exact=True).click()
                 click('Mark level')
                 line=p.locator('[data-testid="reference-line-2:close"]')
                 expect(line).to_have_count(1)
-                step('Reveal next 10 min',3)
+                step('+10 min',3)
                 note='My private observation'
                 p.locator('#practice-reflection').fill(note)
                 other=p.context.new_page()
@@ -131,7 +131,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 other.get_by_text('This paused drill is unavailable',exact=False).wait_for()
                 assert note not in other.content()
                 other.close()
-                p.goto(origin+'/#me');p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+                p.goto(origin+'/#me');p.goto(origin+'/#csv');p.locator('#bars').wait_for()
                 ticket=landing(True)
                 assert oldTicket!=ticket and note not in p.content()
                 assert not q.request.post(url,data=dict(action='resume',ticket=ticket),headers={
@@ -154,12 +154,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 assert p.get_by_role('button',name='Pause and keep draft').is_disabled()
                 click('Restart');zero()
                 assert not line.count() and p.get_by_label('Practice objective').input_value()=='trend'
-                p.reload();p.locator('.dayChart').wait_for()
+                p.reload();p.locator('#bars').wait_for()
                 requests.clear();responses.clear()
                 print('PASS',width,'paused draft, stale tab, owner isolation, exact prefix, rewind, reset')
             click('Start guided drill');zero()
             original=responses[0].json()['token']
-            step('Reveal next 10 min',1);step('Reveal next 10 min',2);step('Back',1)
+            step('+10 min',1);step('+10 min',2);step('Back',1)
             before=responses[-1].json()
             ticket=landing(True)
             assert ticket!=original and len(ticket)==43
@@ -182,12 +182,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert not p.get_by_text('Keep session for repeat practice').count()
             storage=p.evaluate('JSON.stringify([localStorage,sessionStorage,location.href])')
             assert ticket not in storage and original not in storage
-            step('Reveal next 10 min',2)
+            step('+10 min',2)
             assert resume(p,ticket).status==409
             ticket=landing(True)
             other=p.context.new_page()
             other.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') else r.abort())
-            other.goto(origin+'/#kalari')
+            other.goto(origin+'/#csv')
             other.get_by_role('button',name='Start guided drill').click()
             other.get_by_text('No verified candle revealed yet.').wait_for()
             click('Resume blind drill')
@@ -220,11 +220,11 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert not post(q,'reveal',token).ok and not post(q,'view',token,steps=0).ok
             assert not post(p,'view',token,steps=2).ok
             assert not p.request.get(url+'?token=obsolete').ok
-            step('Reveal next 10 min',1);step('Reveal next 10 min',2);step('Back',1)
+            step('+10 min',1);step('+10 min',2);step('Back',1)
             click('Restart');zero()
             previous=token;token=responses[-2].json()['token']
             assert token!=previous and not post(p,'reveal',previous).ok
-            step('Reveal next 10 min',1)
+            step('+10 min',1)
             assert responses[-1].json()['windows']==responses[2].json()['windows']
             assert len(requests)==len(responses)==8
             for req,res in zip(requests,responses):
@@ -275,7 +275,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert p.request.post(url,data=dict(action='resume',ticket=retired),headers={'Origin':origin}).status==401
         with serve('off'):
             assert post(q,'draw',None).status==404
-            q.reload();q.locator('.dayChart').wait_for()
+            q.reload();q.locator('#bars').wait_for()
             assert not q.get_by_text('Start guided drill').count()
         p.context.close();q.context.close()
         print('PASS',width,'opaque wire inventory, prefix only, rewind, token rotation, reveal, guest, cross-owner, logout and off')

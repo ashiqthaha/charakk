@@ -1,8 +1,8 @@
-import {useEffect,useRef,useState} from 'react';
-import DayChart,{type Level,type Mark} from './chart';
-import Order,{Companies,type OrderKind} from './desk';
-import {percent,plural,signedUsd,tone,usd,type Game,type Run} from './game';
-import {Duel,Path} from './score';
+import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import Chart,{closer,type Level,type Mark} from './chart';
+import Desk,{Deal,Deeds,Dock,Head,Headlines,Owned,Trades,type Deed,type Order} from './desk';
+import {about,usd,type Game,type Run} from './game';
+import {Path} from './score';
 import type {Go} from './practice';
 
 type Settled={symbol:string;shares:number;price:number};
@@ -31,12 +31,15 @@ const hour=(ms:number)=>new Date(ms).toLocaleTimeString([],{hour:'numeric'});
 const day=86400000,slotMs=600000,midnight=(ms:number)=>Math.floor(ms/day)*day;
 // The market rests twice a day: ten minutes at noon and at midnight, UTC.
 const reopens=(m:Market)=>midnight(m.nowMs)+(m.status==='gap'?day/2+slotMs:day);
-const about:Record<string,string>={KITE:'Delivery drones',COVE:'Ferries and harbours',MOSS:'Medicine from plants',LUME:'Solar glass'};
-
-function Fills({fills}:{fills:Fill[]}){
- return <ul className="deeds">{fills.map(t=><li key={t.atMs+t.symbol+t.side}><time>{dated(t.atMs)}</time>
-  <div>{t.auto?'Your exit sold ':t.side==='buy'?'Bought ':'Sold '}{t.shares} {t.symbol} at {usd(t.price)}</div>
-  {t.profit!=null&&<b className={tone(t.profit)}>{signedUsd(t.profit)}</b>}</li>)}</ul>;
+const filled=(fills:Fill[]):Deed[]=>fills.map(t=>({key:t.atMs+t.symbol+t.side,when:dated(t.atMs),profit:t.profit,
+ text:(t.auto?'Your exit sold ':t.side==='buy'?'Bought ':'Sold ')+t.shares+' '+t.symbol+' at '+usd(t.price)}));
+// Prices print every 30 seconds. Count down here between two answers from the server.
+const beat=30000;
+const wait=(ms:number)=>beat-ms%beat;
+function Countdown({market,children}:{market:Market;children:(seconds:number)=>ReactNode}){
+ const ahead=useMemo(()=>market.nowMs-Date.now(),[market]),[,tick]=useState(0);
+ useEffect(()=>{const timer=setInterval(()=>tick(n=>n+1),1000);return ()=>clearInterval(timer);},[]);
+ return <>{children(Math.ceil(wait(Date.now()+ahead)/1000))}</>;
 }
 // The way in, and the way back in.
 function Entry({book,busy,enter}:{book:Book;busy:boolean;enter:()=>void}){
@@ -67,7 +70,7 @@ function Outside({v,go}:{v:Run;go:Go}){
 export default function Ankathattu({game,go}:{game:Game;go:Go}){
  const {v,busy,error,send,refresh}=game,book=v?.arena;
  const [symbol,select]=useState('KITE'),[offline,lose]=useState(false),[missed,miss]=useState<Fill[]>([]);
- const live=!!book?.receipt,waiting=!!book?.order,opened=useRef(false);
+ const live=!!book?.receipt,waiting=!!book?.order,opened=useRef(false),market=book?.market;
  useEffect(()=>{
   if(!live)return;
   const abort=new AbortController();
@@ -75,9 +78,15 @@ export default function Ankathattu({game,go}:{game:Game;go:Go}){
   async function tick(){
    if(running)return;
    running=true;clearTimeout(timer);
-   if(!document.hidden)try{await refresh(abort.signal);lose(false);}catch{if(!abort.signal.aborted)lose(true);}
+   let next=waiting?2000:6000;
+   if(!document.hidden)try{
+    const now=(await refresh(abort.signal))?.arena?.market;
+    lose(false);
+    // Look again just after a new price, so the countdown and the chart agree.
+    if(now?.status==='open')next=Math.min(next,wait(now.nowMs)+400);
+   }catch{if(!abort.signal.aborted)lose(true);}
    running=false;
-   if(!abort.signal.aborted)timer=window.setTimeout(tick,waiting?2000:6000);
+   if(!abort.signal.aborted)timer=window.setTimeout(tick,next);
   }
   tick();
   document.addEventListener('visibilitychange',tick);window.addEventListener('online',tick);
@@ -93,43 +102,43 @@ export default function Ankathattu({game,go}:{game:Game;go:Go}){
  if(!v||!book)return error?<div role="alert"><p>{error}</p><button onClick={()=>send()}>Try again</button></div>:<p role="status">Opening the arena…</p>;
  const enter=()=>{miss([]);send('arena',{action:{kind:'claim',run:book.offer!.run}});};
  if(book.offer)return <>{error&&<p className="alert error" role="alert">{error}</p>}<Entry {...{book,busy,enter}}/></>;
- if(!live||book.down)return <Outside v={v} go={go}/>;
- const market=book.market!,open=market.status==='open',q=market.quotes.find(x=>x.symbol===symbol)!,shares=book.positions[symbol]??0;
- const cost=book.last?.review?.costs[symbol]??null,exit=book.exits?.[symbol]?.exit??null;
- const first=q.bars[0].endMs-slotMs,slot=(ms:number)=>Math.floor((ms-first)/slotMs),now=slot(market.nowMs);
+ if(!live||book.down||!market)return <Outside v={v} go={go}/>;
+ const open=market.status==='open',q=market.quotes.find(x=>x.symbol===symbol)!,shares=book.positions[symbol]??0,costs=book.last?.review?.costs??{};
+ const cost=costs[symbol]??null,exit=book.exits?.[symbol]?.exit??null,opens=reopens(market);
+ const first=q.bars[0].endMs-slotMs,slot=(ms:number)=>Math.floor((ms-first)/slotMs),now=slot(market.nowMs),before=q.bars.at(-1)!.close,cents=q.lastCents;
  const points=[...q.bars.map(b=>({...b,at:slot(b.endMs)-1,label:when(b.endMs)})),
-  ...(open?[{at:now,live:true,label:when(market.nowMs),open:q.lastCents,high:q.lastCents,low:q.lastCents,close:q.lastCents}]:[])];
+  ...(open?[{at:now,live:true,label:when(market.nowMs),open:before,high:Math.max(before,cents),low:Math.min(before,cents),close:cents}]:[])];
+ const whole={label:'6 hours',from:0,slots:Math.max(37,now+1),base:q.openCents,points,
+  ticks:points.map(p=>({at:p.at,end:first+(p.at+1)*slotMs})).filter(p=>new Date(p.end).getMinutes()<10).map(p=>({at:p.at,label:hour(p.end)}))};
  const levels:Level[]=shares?[...(cost?[{value:cost/shares,label:'You paid',tone:'entry' as const}]:[]),...(exit?[{value:exit,label:'Your exit',tone:'exit' as const}]:[])]:[];
  const marks:Mark[]=[...(market.news??[]).filter(e=>e.symbol===symbol&&e.atMs>=first).map(e=>({at:slot(e.atMs),kind:'news' as const,label:e.text})),
   ...(book.log??[]).filter(t=>t.symbol===symbol&&t.atMs>=first).map(t=>({at:slot(t.atMs),kind:t.side,label:(t.side==='buy'?'Bought ':'Sold ')+t.shares}))];
- const act=(kind:OrderKind,values:object)=>send('arena',{action:{rev:book.rev,...values,...(kind==='exit'?{kind}:{kind:'submit',side:kind})}});
- return <section className="trading" aria-label="Ankathattu">
-  <header className="dayHead">
-   <div><p className="eyebrow">ANKATHATTU · {open?'LIVE':'RESTING'}</p><h1>{usd(book.equity)}</h1>
-    <p>{usd(book.cash)} in cash. {open?'Prices move every 30 seconds, day and night.':'The market opens again at '+when(reopens(market))+'.'}</p></div>
-   <Duel you={Math.round((book.equity/book.stake!.amount-1)*10000)} cents={book.equity-book.stake!.amount} hold={book.hold!} note="Bought all four, then slept"/>
-  </header>
-  {offline&&<p className="alert error" role="alert">No connection. Your exits still work on the server.</p>}
-  {error&&<p className="alert error" role="alert">{error}</p>}
-  {missed.length>0&&<section className="ask news" role="group" aria-label="While you were away"><p className="eyebrow">WHILE YOU WERE AWAY</p><Fills fills={missed.slice(0,5)}/><button onClick={()=>miss([])}>Got it</button></section>}
-  {!missed.length&&book.message&&<p className="tip" role="status">{book.message}</p>}
-  <div className="dayGrid">
-   <div className="floor">
-    <Companies symbol={symbol} select={select} tiles={market.quotes.map(x=>({symbol:x.symbol,name:x.name,about:about[x.symbol],cents:x.lastCents,openCents:x.openCents,
-     closes:x.bars.map(b=>b.close),shares:book.positions[x.symbol]??0}))}/>
-    <h2>{q.name} <small>{about[symbol]}</small></h2>
-    <DayChart name={q.name} points={points} slots={Math.max(37,now+1)} levels={levels} marks={marks} candles={false}
-     ticks={points.map(p=>({at:p.at,end:first+(p.at+1)*slotMs})).filter(p=>new Date(p.end).getMinutes()<10).map(p=>({at:p.at,label:hour(p.end)}))}/>
-    <small>The last six hours. Gains and losses count from {when(midnight(market.nowMs))}.</small>
-   </div>
-   <aside>{book.order?<section className="deal" aria-label="Waiting order"><h3>{book.order.side==='buy'?'Buying ':'Selling '}{book.order.shares} {book.order.symbol}</h3>
-     <p role="status">{open?'Waiting for the next trade. This takes up to 30 seconds, and the price may move a little.':
-      'The market is resting. Your order goes in when it opens at '+when(reopens(market))+'.'}</p>
-     <button disabled={busy} onClick={()=>send('arena',{action:{kind:'cancel',rev:book.rev}})}>Cancel</button></section>:
-    !open?<p className="wait">Orders open again at {when(reopens(market))}.</p>:
-    <Order key={symbol+shares} mode="live" symbol={symbol} price={q.lastCents} cash={book.cash} busy={busy||offline} act={act} holding={shares?{shares,cost,exit}:undefined}/>}</aside>
-   <div className="paper"><h3>News from the last day</h3>{market.news?.length?<ul className="headlines">{market.news.map(e=><li key={e.atMs+e.symbol}><time>{dated(e.atMs)}</time><div>{e.text}</div></li>)}</ul>:<p>No news. Quiet days are normal.</p>}
-    {!!book.log?.length&&<details><summary>Your last {plural(book.log.length,'trade')}</summary><Fills fills={book.log}/></details>}</div>
-  </div>
- </section>;
+ const act=({kind,goal,why,...order}:Order)=>{miss([]);return send('arena',{action:{rev:book.rev,...order,...(kind==='exit'?{kind}:{kind:'submit',side:kind})}});};
+ const own=Object.entries(book.positions).map(([symbol,shares])=>({symbol,shares,value:shares*market.quotes.find(x=>x.symbol===symbol)!.lastCents,cost:costs[symbol]??null,exit:book.exits?.[symbol]?.exit}));
+ const stake=book.stake!.amount,paid=own.every(o=>o.cost!==null)?own.reduce((sum,o)=>sum+o.cost!,0):null;
+ return <Desk label="Ankathattu" symbol={symbol} select={select}
+  tiles={market.quotes.map(x=>({symbol:x.symbol,name:x.name,about:about[x.symbol],cents:x.lastCents,openCents:x.openCents,closes:x.bars.map(b=>b.close),shares:book.positions[x.symbol]??0}))}
+  head={<>
+   <Head place={'ANKATHATTU · '+(open?'LIVE':'RESTING')} worth={book.equity} time={when(market.nowMs)} left={open?'your time':'opens at '+when(opens)}
+    duel={{you:Math.round((book.equity/stake-1)*10000),cents:book.equity-stake,hold:book.hold}}>
+    {open?'Prices move every 30 seconds, day and night. Your exits work while you’re away.':'The market is resting. It opens again at '+when(opens)+'.'}</Head>
+   {offline&&<p className="alert error" role="alert">No connection. Your exits still work on the server.</p>}
+   {missed.length>0&&<section className="panel away" role="group" aria-label="While you were away"><h2>While you were away</h2><Deeds deeds={filled(missed.slice(0,5))}/><button onClick={()=>miss([])}>Got it</button></section>}
+  </>}
+  chart={<Chart title={q.name} about={about[symbol]} unit="ten minutes" levels={levels} marks={marks} views={closer(whole,[['1 hour',6],['3 hours',18]])}/>}
+  deal={<>{book.order?<section className="deal" aria-label="Waiting order"><h3>{book.order.side==='buy'?'Buying ':'Selling '}{book.order.shares} {book.order.symbol}</h3>
+     <p role="status">{open?'Waiting for the next price. This takes up to 30 seconds, and it may move a little.':'The market is resting. Your order goes in when it opens at '+when(opens)+'.'}</p>
+     {error&&<p className="alert error" role="alert">{error}</p>}
+     <button className="wide" disabled={busy} onClick={()=>send('arena',{action:{kind:'cancel',rev:book.rev}})}>Cancel</button></section>:
+    !open?<section className="deal" aria-label="Orders">{!missed.length&&book.message&&<p className="receipt" role="status">{book.message}</p>}<p>Orders open again at {when(opens)}.</p></section>:
+    <Deal key={symbol+shares} mode="live" symbol={symbol} price={cents} cash={book.cash} busy={busy||offline} act={act} holding={shares?{shares,cost,exit}:undefined}
+     message={missed.length?'':book.message} error={error}/>}
+   <section className="panel" aria-label="Staying in"><h3>Stay on your feet</h3><p>Fall below $250 and you’re knocked down. One clean day in the kalari earns you a fresh start.</p></section></>}
+  cards={<>
+   <Owned own={own} cash={book.cash} made={paid===null?null:book.cash+paid-stake} select={select}/>
+   <Trades deeds={filled(book.log??[])}/>
+   <Headlines none="No news in the last day. Quiet days are normal." items={(market.news??[]).map(e=>({key:e.atMs+e.symbol,when:dated(e.atMs),text:e.text}))}/>
+  </>}
+  dock={<Countdown market={market}>{s=><Dock value={open?30-s:0} max={30} label="Time to the next price">
+   <p className="live" data-open={open&&!offline}><i/>{offline?'No connection':open?'Next price in '+s+' s':'Opens at '+when(opens)}</p></Dock>}</Countdown>}/>;
 }

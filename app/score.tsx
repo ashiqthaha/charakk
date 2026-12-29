@@ -15,12 +15,12 @@ export function HabitList({habits,tips=false}:{habits?:Habits|null;tips?:boolean
  })}</ul>;
 }
 
-// You against a rival who bought everything and did nothing at all.
-export function Duel({you,cents,hold,note}:{you:number;cents:number;hold:number;note:string}){
- const lead=you===hold?'':you>hold?'you':'sleeper';
+// You against a rival who bought everything and did nothing at all. Real daily prices have no such rival.
+export function Duel({you,cents,hold,note}:{you:number;cents:number;hold:number|null;note:string}){
+ const lead=hold===null||you===hold?'':you>hold?'you':'sleeper';
  return <dl className="duel">
   <div data-lead={lead==='you'}><dt>You</dt><dd className={tone(you)}>{percent(you)}</dd><dd>{signedUsd(cents)}</dd></div>
-  <div data-lead={lead==='sleeper'}><dt>The Sleeper</dt><dd className={tone(hold)}>{percent(hold)}</dd><dd>{note}</dd></div>
+  {hold!==null&&<div data-lead={lead==='sleeper'}><dt><span>The </span>Sleeper</dt><dd className={tone(hold)}>{percent(hold)}</dd><dd>{note}</dd></div>}
  </dl>;
 }
 

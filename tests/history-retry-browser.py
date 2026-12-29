@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.goto(origin+'/')
             p.get_by_role('link',name='Create account').click()
             p.locator('#username').fill('history'+str(width));p.locator('#password').fill(secrets.token_urlsafe());p.locator('form button').click()
-            p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+            p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
             kalari=p.request.get(origin+'/api/kalari').json()
             from urllib.parse import urlsplit,parse_qs
@@ -51,15 +51,15 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             click('Retry dates')
             p.get_by_text('No verified candle revealed yet.').wait_for()
             assert p.get_by_label('US instrument').input_value()=='AAPL'
-            click('Reveal next 10 min');p.get_by_role('table',name='Revealed historical intervals').wait_for()
+            click('+10 min');p.get_by_role('table',name='Revealed historical intervals').wait_for()
             assert p.get_by_text('1 of 39 intervals revealed').count()==1
             drill=p.get_by_role('region',name='Prediction drill')
             up=drill.get_by_role('button',name='Up',exact=True)
-            up.click();click('Reveal next 10 min')
+            up.click();click('+10 min')
             drill.get_by_text('out of 1 scored',exact=False).wait_for()
             drill.get_by_text('Practice recap',exact=True).click()
             drill.get_by_label('What did you notice? (optional)').fill('Keep this note after a failed request.')
-            click('Reveal next 10 min');p.get_by_role('button',name='Retry this interval').wait_for()
+            click('+10 min');p.get_by_role('button',name='Retry this interval').wait_for()
             assert p.get_by_text('Interval 3 could not be verified',exact=True).count()==1
             assert p.get_by_role('table',name='Revealed historical intervals').count()==0
             assert up.is_disabled()
@@ -68,13 +68,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             expect(p.get_by_role('table',name='Revealed historical intervals').get_by_role('row')).to_have_count(4)
             assert drill.get_by_label('What did you notice? (optional)').input_value()=='Keep this note after a failed request.'
             drill.get_by_text('out of 1 scored',exact=False).wait_for()
-            click('Reveal next 10 min');p.get_by_role('button',name='Retry this interval').wait_for()
+            click('+10 min');p.get_by_role('button',name='Retry this interval').wait_for()
             assert p.get_by_text('Interval 4 could not be verified',exact=True).count()==1
             assert p.get_by_role('table',name='Revealed historical intervals').count()==0
             click('Back');expect(p.get_by_role('table',name='Revealed historical intervals').get_by_role('row')).to_have_count(4)
             # The rejected current step was never revealed. Back allows a new guess
             # only if the last genuine interval actually had an observed close.
-            click('Reveal next 10 min');expect(p.get_by_role('table',name='Revealed historical intervals').get_by_role('row')).to_have_count(5)
+            click('+10 min');expect(p.get_by_role('table',name='Revealed historical intervals').get_by_role('row')).to_have_count(5)
             assert all(int(q['steps'][0])<=4 for q in calls if 'steps' in q),calls
             drill.get_by_text('out of 1 scored',exact=False).wait_for()
             assert drill.get_by_label('What did you notice? (optional)').input_value()=='Keep this note after a failed request.'

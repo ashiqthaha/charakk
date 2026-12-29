@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {newWallet,exerciseOrder,walletValue,currentClose} from '../lib/history-wallet.mjs';
 import {historicalClock} from '../lib/history-clock.mjs';
-import {Quantity} from './ticket';
+import {Shares} from './desk';
 
 type Quote=NonNullable<ReturnType<typeof currentClose>>;
 type Fill=Quote&{side:string;units:number;total:number};
@@ -18,7 +18,7 @@ function ExerciseTicket({wallet,quote,commit}:{wallet:Wallet;quote:Quote;commit:
     <button type="button" aria-pressed={side==='buy'} onClick={()=>setSide('buy')}>Buy</button>
     <button type="button" aria-pressed={side==='sell'} onClick={()=>setSide('sell')}>Sell</button>
    </div>
-   <Quantity id="exercise-shares" qty={qty} setQty={setQty} busy={false}/>
+   <Shares id="exercise-shares" value={qty} set={setQty} most={side==='buy'?Math.floor(wallet.cash*10/(quote.price*100))/10:wallet.units/1000} whole={false}/>
   </>}
   <div aria-live="polite">
    {order.error?<p>{order.error}</p>:<p>{side==='buy'?'Buy':'Sell'} {qty} shares at {price(quote.price)} · {side==='buy'?'Cost':'Proceeds'} {usd(order.total)}<br/>Cash after {usd(order.next.cash)} · Shares after {order.next.units/1000}</p>}

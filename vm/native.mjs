@@ -10,7 +10,7 @@ const flowName='__Host-charakk-flow';
 const getCookie=(req,name)=>(req.headers.cookie??'').split(';').map(v=>v.trim()).find(v=>v.startsWith(name+'='))?.slice(name.length+1);
 const flowCookie=id=>flowName+'='+id+'; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age='+lifetime;
 
-export function nativeAuth({db,config,origin,body,response,html,move,sameSite,okAttempt,issue}){
+export function nativeAuth({db,config,origin,body,response,html,move,sameSite,okAttempt,issue,lockup}){
  const {CHARAKK_NATIVE_AUTH:mode,CHARAKK_OWNER_ID:owner,CHARAKK_OWNER_USERNAME:username,CHARAKK_OIDC_ISSUER:issuer,
   CHARAKK_OIDC_CLIENT_ID:clientId,CHARAKK_OIDC_CLIENT_SECRET:secret}=config;
  if(mode===undefined){
@@ -69,7 +69,7 @@ export function nativeAuth({db,config,origin,body,response,html,move,sameSite,ok
  function page(res,link=false,failed=false,status=200){
   const first=setup&&!link&&!identity()&&!keys().length;
   html(res,`<main><section class="panel signin native">
-   <div class="brokerHead"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" d="M3 11v9M10 3v15M17 1v10"/></svg>Charakk <span>PAPER ONLY</span></div>
+   ${lockup}
    <h1>${first&&!bridge?'Set up sign-in':link?'Add a sign-in method':'Sign in to practice'}</h1>
    ${bridge&&!link?`<form method="post" action="/login">
    <label for="username">Username</label><input id="username" name="username" autocomplete="username" required maxlength="24">

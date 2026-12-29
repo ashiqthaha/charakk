@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             p.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') else r.abort())
             p.goto(origin+'/signup')
             p.locator('#username').fill('gate'+str(width));p.locator('#password').fill(secrets.token_urlsafe())
-            p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+            p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             assert not p.get_by_role('button',name='Historical practice').count()
             assert p.request.get(asset).status==404
         if prior:
@@ -91,7 +91,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
                 click('Historical practice')
                 p.get_by_text('Historical reference is unavailable.').wait_for()
                 absent()
-            p.goto(origin+'/?historicalExercise=1#kalari')
+            p.goto(origin+'/?historicalExercise=1#csv')
             p.evaluate("localStorage.setItem('historicalExercise','1')")
             page=p.reload()
             assert 'no-store' in page.headers['cache-control']
@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             history();absent();credit()
             click('Practice notebook');p.get_by_text('No saved observations yet.',exact=False).wait_for()
             click('Close notebook')
-            click('Reveal next 10 min')
+            click('+10 min')
             expect(p.get_by_role('table',name='Revealed historical intervals').get_by_role('row')).to_have_count(2)
             absent()
         with serve('true'):
@@ -120,13 +120,13 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert p.request.get(asset).status==200
             history();expect(wallet).to_be_visible()
             assert credit().bounding_box()['y']<wallet.bounding_box()['y']
-            click('Try $50 paper exercise');click('Reveal next 10 min')
+            click('Try $50 paper exercise');click('+10 min')
             click('Review practice buy')
         with serve():
-            click('Reveal next 10 min')
+            click('+10 min')
             expect(p.get_by_role('table',name='Revealed historical intervals').get_by_role('row')).to_have_count(3)
             absent()
-            click('Kalari');history();absent()
+            click('CSV replay');history();absent()
             p.reload();history();absent();credit();p.wait_for_load_state('networkidle')
             assert p.request.get(asset).status==404
         print('PASS',width,'off, default, invalid approval, anonymous denial, opt-in, credits, disable on next response/navigation/reload, prior client checked:',bool(prior))

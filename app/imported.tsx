@@ -1,20 +1,20 @@
 import {useEffect,useRef,useState} from 'react';
 import {parseDaily,maxBytes,visibleDays,type DailyBar} from '../lib/imported';
-import {CandlePlot,Change} from './candles';
+import Chart,{closer} from './chart';
+import {Dock,Player,usePlay} from './desk';
 
-const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6,useGrouping:false});
-function Replay({days}:{days:DailyBar[]}){
- const [count,setCount]=useState(1);
- const shown=visibleDays(days,count),bar=shown[shown.length-1];
+// Real prices can have more than two decimals.
+export const exact=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6,useGrouping:false}).format;
+export const shortDate=(date:string)=>new Date(date.slice(0,10)+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+const most=16;
+function Replay({days,clear}:{days:DailyBar[];clear:()=>void}){
+ const [count,reveal]=useState(1),over=count===days.length,next=async()=>{reveal(count+1);return true;},player=usePlay(over,count,900,next);
+ const shown=visibleDays(days,count),first=count-shown.length,points=shown.map((b,i)=>({...b,at:first+i,label:b.date}));
  return <>
-  <div className="instrument" aria-live="polite"><h2>{bar.symbol} <small>Historical · CSV · Not live</small></h2>
-   <div className="last"><strong>{usd.format(bar.close)}</strong><Change value={bar.close} previous={shown.at(-2)?.close}/></div>
-  </div>
-  <CandlePlot key={count} bars={shown} label="Historical · New York · USD"/>
-  <div className="deskActions">
-   <button disabled={count===1} onClick={()=>setCount(1)}>Restart</button>
-   <button className="primary" disabled={count===days.length} onClick={()=>setCount(count+1)}>{count===days.length?'End of file':'Next day'}</button>
-  </div>
+  <Chart title={shown[0].symbol} about="Historical · CSV · Not live" unit="one day" candlesFirst money={exact}
+   views={closer({label:most+' days',from:first,slots:most,points,ticks:points.map(p=>({at:p.at,label:shortDate(p.label)}))},[['4 days',4],['8 days',8]])}/>
+  <div className="toolActions"><button disabled={count===1} onClick={()=>{player.play(false);reveal(1);}}>Restart</button><button onClick={clear}>Clear file</button></div>
+  <Dock trade={false} value={count} max={days.length} label="File so far" text={count+' of '+days.length}><Player player={player} halted={over} hop={over?'End of file':'+1 day'} step={next}/></Dock>
  </>;
 }
 
@@ -36,20 +36,18 @@ export default function Imported(){
   }catch(e){if(generation.current===id)setError((e as Error).message);}
   finally{if(generation.current===id)setBusy(false);}
  }
- return <section className={days.length?"imported loaded":"imported"}>
-  {days.length?<><Replay days={days}/><button onClick={()=>setDays([])}>Clear file</button></>:<>
-   <h2>Historical replay</h2>
-   <p>Choose a daily CSV you have permission to use. Start with one candle and reveal one trading day at a time.</p>
+ return <section className="tool" aria-label="CSV replay">
+  {days.length?<Replay days={days} clear={()=>setDays([])}/>:<div className="panel">
+   <h2>Replay real prices</h2>
+   <p>Choose a daily CSV you have permission to use. You start with one candle and reveal one trading day at a time.</p>
    <label htmlFor="bars">Daily prices in USD</label>
    <input type="file" id="bars" accept=".csv,text/csv" disabled={busy} onChange={e=>{
     const file=e.target.files?.[0];e.target.value='';if(file)void load(file);
    }}/>
    {busy&&<p role="status">Checking file…</p>}
    {error&&<p role="alert" className="alert error">{error}</p>}
-   <p>Columns in any order</p>
-   <code>symbol,date,open,high,low,close,volume</code>
-   <p className="quiet">Volume is optional. Use one uppercase ticker and past New York session dates (YYYY-MM-DD), oldest first. Up to 10,000 rows or 1 MiB.</p>
-  </>}
-  <p className="quiet">Unverified CSV · Chart only · No orders or live feed. The file stays in this tab and clears when you leave this view.</p>
+   <p>Columns, in any order: <code>symbol,date,open,high,low,close,volume</code></p>
+   <p><small>Volume is optional. Use one uppercase ticker and past New York session dates (YYYY-MM-DD), oldest first. Up to 10,000 rows or 1 MiB.</small></p></div>}
+  <p><small>Unverified CSV. Chart only, no orders and no live feed. The file stays in this tab and clears when you leave this view.</small></p>
  </section>;
 }

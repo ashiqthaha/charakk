@@ -11,7 +11,8 @@ const basics=[
  ['Who is the Sleeper?','A rival who buys all four companies and goes to bed. Doing nothing is surprisingly hard to beat.'],
  ['What is a candle?','Ten minutes in one shape. The thick part runs from the first price to the last. The thin line shows the highest and the lowest.'],
  ['Skill or luck?','One day can’t tell you. A good plan can lose and a bad one can win. That’s why clean days count here, not profit.'],
- ['What does borrowing do?','It makes wins and losses bigger, and it costs interest while you wait. In the simulator that’s 0.2% a session.'],
+ ['Is adding money a gain?','No. Putting in $50 makes the account bigger, not your trading better. Your result is what you have, minus what you owe and everything you put in.'],
+ ['What does borrowing do?','It makes wins and losses bigger, and it costs interest while you wait. In the simulator that’s 0.2% a day.'],
  ['What isn’t real here?','The companies, the prices and the money. Trades are free and fill at the price you see. Real ones cost a little more.']
 ];
 export default function Academy({panel,go}:{panel:Shelf;go:Go}){

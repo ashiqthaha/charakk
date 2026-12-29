@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as d:
    a=b.new_page(ignore_https_errors=True)
    a.goto(origin+'/');a.wait_for_selector('.today')
    a.goto(origin+'/#live');a.get_by_text('This isn’t switched on here.').wait_for()
-   a.goto(origin+'/#simulator');a.wait_for_selector('.plot');assert not a.get_by_role('button',name='Live market').count()
+   a.goto(origin+'/#simulator');a.wait_for_selector('.plot');a.goto(origin+'/#csv');a.wait_for_selector('#bars');assert not a.get_by_role('button',name='Live market').count()
    assert a.request.get(origin+'/api/iex?symbol=AAPL').status==403
    a.close();proc.terminate();proc.wait()
    proc=start(True)
@@ -68,45 +68,51 @@ with tempfile.TemporaryDirectory() as d:
     def click(s):a.get_by_role('button',name=s,exact=True).click()
     def fit():
      assert a.evaluate('document.documentElement.scrollWidth')==width
-     assert not a.evaluate("""[...document.querySelectorAll('button,.readout,.plot,.instrument,.order,.sourceBar,.watch')].some(e=>e.clientWidth>0&&e.scrollWidth>e.clientWidth+1)""")
+     assert not a.evaluate("""[...document.querySelectorAll('button,.plot,.chart,.deal,.companies,.owned,.dock,.sourceBar')].some(e=>e.clientWidth>0&&e.scrollWidth>e.clientWidth+1)""")
     def capture(label):
      fit()
      if os.getenv('CAPTURES'):a.screenshot(path=os.path.join(os.getenv('CAPTURES'),f'{label}-{width}.png'))
     def account():return a.request.get(origin+'/api/lab').json()['account']
     def visit(place,wait):a.goto(origin+'/#'+place);a.wait_for_selector(wait)
+    def order(name):a.locator('.deal').get_by_role('button',name=name).click()
     assert a.goto(origin+'/').status==200
-    a.wait_for_selector('.today');visit('simulator','.candles svg')
+    a.wait_for_selector('.today');visit('simulator','.desk .plot svg')
     capture('desk')
-    assert a.locator('.body').count()==16
-    # On a phone the order buttons sit below the chart, one tap away.
+    # A month of days as candles, or the last day in sixteen steps.
+    click('Candles');assert a.locator('.body').count()==31
+    click('Day');assert a.locator('.body').count()==16
+    # On a phone the order panel sits below the chart, one tap away.
     if width<=768:
      trade=a.get_by_role('button',name='Trade',exact=True);assert trade.bounding_box()['y']+44<=800
-     trade.click();a.wait_for_function("()=>{const r=document.querySelector('.mobileOrder').getBoundingClientRect();return r.top>0&&r.bottom<700}")
-    plot=a.get_by_role('slider')
+     trade.click();a.wait_for_function("()=>{const r=document.querySelector('.deal').getBoundingClientRect();return r.top>0&&r.bottom<700}")
+    plot=a.locator('.plot')
+    assert plot.get_attribute('role')=='slider'
     plot.press('Home');assert plot.get_attribute('aria-valuenow')=='1'
     plot.press('ArrowRight');assert plot.get_attribute('aria-valuenow')=='2'
     plot.press('End');assert plot.get_attribute('aria-valuenow')=='16'
-    click('8 steps');assert a.locator('.body').count()==8
+    click('Week');assert a.locator('.body').count()==5
     plot.click(position=dict(x=16,y=70));assert plot.get_attribute('aria-valuenow')=='1'
-    a.locator('.watch button').nth(1).click()
-    assert 'LUMA' in a.locator('.instrument h2').inner_text()
+    a.locator('.companies button').nth(1).click()
+    assert 'Cove Marine' in a.locator('.chart h2').inner_text() and a.locator('.body').count()==5
     before=account()
-    click('Paper buy');a.fill('#qty','9999');assert a.get_by_text('Review buy').is_disabled()
-    a.fill('#qty','0.5');click('Review buy')
+    shares=a.get_by_label('Number of shares')
+    shares.fill('9999');a.get_by_text('Your cash covers').wait_for();assert a.locator('.deal .primary').is_disabled()
+    shares.fill('0.5')
+    # Nothing is sent while you make up your mind. The button says exactly what it will do.
     assert account()==before
-    capture('review')
-    click('Edit quantity');click('Review buy');click('Confirm paper buy')
-    a.locator('.receipt').get_by_text('Bought 0.5 LUMA',exact=True).wait_for()
-    assert account()['positions']['LUMA']['units']==500
-    a.locator('.terminal').get_by_role('button',name='Paper sell',exact=True).click();a.fill('#qty','0.5');click('Review sell');click('Confirm paper sell')
-    a.locator('.receipt').get_by_text('Sold 0.5 LUMA',exact=True).wait_for()
+    capture('order')
+    order('Buy 0.5 COVE · $');a.locator('.receipt').get_by_text('Bought 0.5 COVE at $').wait_for()
+    assert account()['positions']['COVE']['units']==500
+    order('Sell all 0.5 · $');a.locator('.receipt').get_by_text('Sold 0.5 COVE at $').wait_for()
     assert not account()['positions']
-    click('Next session')
-    a.locator('.receipt').get_by_text('Advanced to session '+str(before['day']+1),exact=True).wait_for()
+    click('+1 day')
+    a.locator('.head .time').get_by_text('Day '+str(before['day']+1),exact=True).wait_for()
     after=account()
-    click('US history');a.wait_for_selector('.historyView .plot')
-    assert 'Market History' in a.locator('figcaption').inner_text()
-    assert a.locator('.body').count()==16 and not a.locator('.sides,#qty').count()
+    assert after['day']==before['day']+1
+    # Charts of real prices live under Learn, on the same chart, and can never trade.
+    a.get_by_role('link',name='Learn',exact=True).click();click('Charts');click('US history');a.wait_for_selector('.historyView .plot')
+    assert 'Market History' in a.locator('.tool').inner_text()
+    assert a.locator('.body').count()==16 and not a.locator('.deal,.shares').count()
     assert a.request.post(origin+'/api/history?symbol=AAPL',data={}).status==405
     fit()
     click('CSV replay')
@@ -116,16 +122,16 @@ with tempfile.TemporaryDirectory() as d:
      end=start+(.32 if i%3 else -.22)
      csv+=f"DEMO,2025-01-{date:02},{start:.2f},{max(start,end)+.18:.2f},{min(start,end)-.16:.2f},{end:.2f},{100+((i*211)%500)}\n"
     a.locator('#bars').set_input_files(dict(name='synthetic.csv',mimeType='text/csv',buffer=csv.encode()))
-    for _ in range(15):click('Next day')
-    assert not a.locator('#qty,.sides').count()
+    for _ in range(15):click('+1 day')
+    assert a.locator('.body').count()==16 and not a.locator('.deal,.shares').count()
     capture('synthetic-history')
     click('Live market');a.wait_for_function("()=>document.querySelector('figcaption')?.innerText.includes('IEX')")
-    assert '51.55' in a.locator('.last').inner_text() and 'IEX' in a.locator('figcaption').inner_text()
-    assert 'IEX only' in a.locator('.imported').inner_text() and not a.locator('#qty,.sides').count()
+    assert '51.55' in a.locator('.head h1').inner_text() and 'IEX' in a.locator('figcaption').inner_text()
+    assert 'IEX only' in a.locator('.tool').inner_text() and not a.locator('.deal,.shares').count()
     fit()
-    a.select_option('select','SPY');a.get_by_text('Stale',exact=False).first.wait_for()
-    a.select_option('select','MSFT');a.get_by_text('IEX unavailable',exact=False).wait_for()
-    assert not a.locator('.plot,.last').count()
+    click('SPY');a.get_by_text('Stale',exact=False).first.wait_for()
+    click('MSFT');a.get_by_text('IEX unavailable',exact=False).wait_for()
+    assert not a.locator('.plot,.head').count()
     assert a.request.post(origin+'/api/iex?symbol=AAPL',data={}).status==405
     assert a.request.post(origin+'/api/lab?mode=live',headers={'Origin':origin},data={}).status==400
     assert account()==after
@@ -139,12 +145,12 @@ with tempfile.TemporaryDirectory() as d:
      a.fill('#note-title','Synthetic plan');a.fill('#note-body','Test my fictional entry before the session.')
      click('Save note')
     a.locator('.journalEntry').first.wait_for()
-    visit('simulator','.holdings')
+    visit('simulator','.owned')
     Proxy.active=False
     assert a.request.get(origin+'/api/iex?symbol=AAPL').status==403
     assert a.request.get(origin+'/api/history?symbol=AAPL').status==403
     Proxy.active=True
-    print(width,'PASS paper review and fills, keyboard, source isolation, mock IEX, mission, journal and holdings')
+    print(width,'PASS paper orders and fills, keyboard, source isolation, mock IEX, mission, journal and holdings')
     a.close()
    b.close()
  finally:proc.terminate();proc.wait();h.shutdown()

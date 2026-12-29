@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.goto(origin+'/')
             p.get_by_role('link',name='Create account').click()
             p.locator('#username').fill('history'+str(width));p.locator('#password').fill(secrets.token_urlsafe());p.locator('form button').click()
-            p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+            p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
             kalari=p.request.get(origin+'/api/kalari').json()
             from urllib.parse import urlsplit,parse_qs
@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             attempts=0
             for i in range(1,b+1):
                 if up.is_enabled() and not attempts:up.click();attempts=1
-                click('Reveal next 10 min');expect(table.get_by_role('row')).to_have_count(i+1)
+                click('+10 min');expect(table.get_by_role('row')).to_have_count(i+1)
             assert attempts
             rows=views[b]['windows']
             assert rows[a-1]['coverage']=='traded' and rows[b-1]['coverage']=='traded'
@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             for label in ('A','B'):expect(p.get_by_test_id('span-marker-'+label)).not_to_be_attached()
             expect(p.get_by_text('A selected endpoint is not currently revealed.',exact=False)).to_be_visible()
             assert end.input_value()==str(b)
-            click('Reveal next 10 min');expect(table.get_by_role('row')).to_have_count(b+1);check_measurement()
+            click('+10 min');expect(table.get_by_role('row')).to_have_count(b+1);check_measurement()
             assert drill.get_by_text('scored ·',exact=False).first.inner_text()==score
             click('Clear measurement');expect(measurement).not_to_be_visible();assert start.input_value()=='0' and end.input_value()=='0'
             start.select_option(str(a));end.select_option(str(b));check_measurement()

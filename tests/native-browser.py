@@ -186,9 +186,9 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         if pilot:
             anonymous();password_form();desk()
         else:a.goto(origin+'/');desk()
-        visit('simulator','.instrument .last strong');click('Next session');a.locator('.receipt').wait_for()
-        click('Paper buy');a.fill('#qty','0.5');click('Review buy');click('Confirm paper buy')
-        a.locator('.receipt').get_by_text('Bought 0.5 JOLT',exact=True).wait_for()
+        visit('simulator','.desk .plot svg');click('+1 day');a.locator('.head .time').get_by_text('Day 2',exact=True).wait_for()
+        a.get_by_label('Number of shares').fill('0.5');a.locator('.deal').get_by_role('button',name='Buy 0.5 KITE').click()
+        a.locator('.receipt').get_by_text('Bought 0.5 KITE at $').wait_for()
         saved=a.request.get(origin+'/api/lab').json()['account']
         a.goto('about:blank')
         if pilot:
@@ -201,7 +201,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             start(stage=True,history=True)
             a.goto(origin+'/');desk()
             visit('history','.historyView .plot')
-            assert a.locator('.body').count()==16 and not a.locator('.sides,#qty').count()
+            assert a.locator('.body').count()==16 and not a.locator('.deal,.shares').count()
             leave()
             password_form(name='other');desk()
             assert a.request.get(origin+'/api/history?symbol=AAPL').status==403
@@ -282,12 +282,12 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
         assert a.request.get(origin+'/api/lab').status==401
         cdp.send('WebAuthn.setUserVerified',dict(authenticatorId=authenticator['authenticatorId'],isUserVerified=True))
         for method in ('Continue with SSO','Use a passkey'):
-            click(method);desk();visit('simulator','.candles svg')
+            click(method);desk();visit('simulator','.desk .plot svg')
             assert a.request.get(origin+'/api/lab').json()['account']==saved
             assert not a.get_by_text('Live market').count()
             if os.getenv('CAPTURES'):a.screenshot(path=os.environ['CAPTURES']+'/owner.png')
             visit('history','.historyView .plot')
-            assert not a.locator('.sides,#qty').count()
+            assert not a.locator('.deal,.shares').count()
             assert a.locator('.body').count()==16
             assert a.request.get(origin+'/api/lab').json()['account']==saved
             leave();a.wait_for_load_state('networkidle')

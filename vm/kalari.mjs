@@ -4,6 +4,7 @@ import {paperBasis} from '../lib/paper-basis.mjs';
 import {qualification} from '../lib/qualification.mjs';
 import {about,dayKey,dayNumber,dayTape,nextDay} from './kalari-days.mjs';
 import {debrief,tapes} from './kalari-tapes.mjs';
+export {yearNews} from './kalari-days.mjs';
 
 const check=(ok,message)=>{if(!ok)throw Error(message);};
 // Published prices for any saved key: an endless day, or one of the first five samples.

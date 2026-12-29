@@ -63,8 +63,8 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             p.goto(origin+'/signup')
             password=secrets.token_urlsafe();username='learner'+str(width)
             p.locator('#username').fill(username);p.locator('#password').fill(password)
-            p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
-            assert 'Synthetic archive & "demo"' in entry.inner_text() and 'simulated prices' in entry.inner_text()
+            p.locator('form button').click();p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
+            assert 'Synthetic archive & "demo"' in entry.inner_text() and 'made-up prices' in entry.inner_text()
             assert not history() and not p.get_by_role('region',name='Historical paper exercise').count()
             capture('landing')
             state=snapshot();stored=storage();calls.clear()
@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert not p.get_by_role('region',name='Historical paper exercise').count()
             capture('guided')
             for step in range(1,4):
-                click('Reveal next 10 min')
+                click('+10 min')
                 expect(p.get_by_role('table',name='Revealed historical intervals').get_by_role('row')).to_have_count(step+1)
                 if step==2:click('Ranging')
             p.get_by_label('What did you notice? (optional)').fill('The candles overlapped.')
@@ -90,14 +90,14 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             p.get_by_text('No verified candle revealed yet.').wait_for()
             p.get_by_label('Practice objective').select_option('volume')
             for step in range(1,4):
-                click('Reveal next 10 min')
+                click('+10 min')
                 expect(p.get_by_role('table',name='Revealed historical intervals').get_by_role('row')).to_have_count(step+1)
                 if step==2:click('Similar')
             p.get_by_label('What did you notice? (optional)').fill('Volume stayed steady.')
             click('Reveal instrument and date');click('Save observation')
             p.get_by_text('Saved to your practice notebook.').wait_for()
             p.get_by_role('link',name='Me',exact=True).click();p.get_by_role('heading',name='How you trade').wait_for()
-            p.goto(origin+'/#simulator');p.locator('.terminal').wait_for()
+            p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             assert entry.is_visible()
             stored=storage()
             p.goto(origin+'/#me');p.locator('form[action="/logout"]').evaluate('form=>form.requestSubmit()')
@@ -105,7 +105,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             calls.clear()
             p.locator('#username').fill(username);p.locator('#password').fill(password)
             p.locator('form button').click();p.locator('.today').wait_for()
-            p.goto(origin+'/#simulator');p.locator('.terminal').wait_for()
+            p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             assert not history() and storage()==stored
             state=snapshot();calls.clear()
             click('Practice notebook')
@@ -154,7 +154,7 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert query.input_value()=='' and notes.all_inner_texts()==original
             # Simulate an independent tab making an intentional, revision-checked edit.
             other=p.context.new_page()
-            other.goto(origin+'/#simulator');other.locator('.terminal').wait_for()
+            other.goto(origin+'/#csv');other.locator('#bars').wait_for()
             for label in ['Practice notebook','Remove observation 1','Confirm removal']:
                 other.get_by_role('button',name=label,exact=True).click()
             expect(other.locator('.practiceBook article')).to_have_count(1)
@@ -169,17 +169,17 @@ with tempfile.TemporaryDirectory() as tmp,sync_playwright() as pw:
             assert stored==storage() and snapshot()==state
             # A reload leaves the drill closed. Reading history again takes a click.
             calls.clear()
-            p.reload();p.locator('.dayChart').wait_for()
-            assert p.url==origin+'/#kalari' and stored==storage() and not any('/api/history-' in u for m,u in calls)
-            p.goto(origin+'/#simulator');p.locator('.terminal').wait_for()
+            p.reload();p.locator('#bars').wait_for()
+            assert p.url==origin+'/#csv' and stored==storage() and not any('/api/history-' in u for m,u in calls)
+            p.goto(origin+'/#csv');p.locator('#bars').wait_for()
         with serve('off'):
             calls.clear()
-            p.reload();p.locator('.terminal').wait_for()
+            p.reload();p.locator('#bars').wait_for()
             assert not entry.count() and not history() and stored==storage()
             assert not p.get_by_role('button',name='Historical practice').count()
             assert not p.get_by_role('button',name='Practice notebook').count()
             assert not p.locator('[data-historical-label]').count()
-            p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+            p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             assert not entry.count() and not history()
             context.close()
         print('PASS',width,'new Kalari, two dates, pair review, local filters, stale removal, returning simulator, inline notebook, unchanged storage and DB, chart off')

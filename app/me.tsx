@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {useWidth} from './chart';
 import {percent,signedUsd,tone,usd,useDiary,whyText,type Diary,type Final,type Game,type Why} from './game';
 import Profiles from './profiles';
-import {Deeds,verdict} from './report';
+import {DayDeeds,verdict} from './report';
 import {HabitList,Path} from './score';
 
 const share=(part:number,whole:number)=>whole?part+' of '+whole:'None yet';
@@ -48,6 +48,13 @@ function Versus({d}:{d:Diary}){
    </svg></div></figure></section>;
 }
 
+// The plain facts of a finished day. Older sessions have little else.
+function Facts({f}:{f:Final}){
+ const rows=[f.finishedAt&&['Finished',new Date(f.finishedAt).toLocaleString([],{dateStyle:'medium',timeStyle:'short'})],f.equity!==null&&['Ended with',usd(f.equity)],['Cash',usd(f.cash)],
+  ...Object.entries(f.positions).map(([symbol,p])=>['Still held',p.units/1000+' '+symbol+(p.price?' at '+usd(p.price):'')]),f.withdrawn>0&&['Taken to Ankathattu',usd(f.withdrawn)]].filter(r=>!!r);
+ return <><dl className="facts">{rows.map(([k,n])=><div key={k+n}><dt>{k}</dt><dd>{n}</dd></div>)}</dl>
+  {f.missing.length>0&&<p>{f.missing.join(' and ')} had no closing price, so this session has no result.</p>}</>;
+}
 function Finished({days}:{days:number}){
  const [rows,show]=useState<Final[]>([]),[before,more]=useState<number|null>(null),[state,mark]=useState<'idle'|'loading'|'failed'>('idle');
  async function load(cursor:number|null){
@@ -63,7 +70,7 @@ function Finished({days}:{days:number}){
   <summary>Finished days</summary>
   {rows.map(f=><details key={f.run}><summary><span>{f.day?'Day '+f.day+' · '+f.title:'Older session'}{f.practice?' · Practice':f.clean?' · Clean':''}</span>
     <b className={tone(f.result?.returnBasisPoints)}>{f.result?percent(f.result.returnBasisPoints):'Incomplete'}</b></summary>
-   {f.day?<><p>{verdict(f)[0]}. The Sleeper: {percent(f.hold!)}.</p>{f.habits&&<HabitList habits={f.habits}/>}<Deeds f={f}/><p><strong>{f.takeaway}</strong></p></>:<p>{f.debrief??'Finished before the training days began.'}</p>}
+   {f.day?<><p>{verdict(f)[0]}. The Sleeper: {percent(f.hold!)}.</p>{f.habits&&<HabitList habits={f.habits}/>}<DayDeeds f={f}/><p><strong>{f.takeaway}</strong></p></>:<p>{f.debrief??'Finished before the training days began.'}</p>}<Facts f={f}/>
   </details>)}
   {state==='failed'?<p role="alert">Could not load your days. <button onClick={()=>load(before)}>Try again</button></p>:state==='loading'?<p role="status">Loading…</p>:
    before?<button onClick={()=>load(before)}>Older days</button>:!rows.length&&<p>No finished days yet.</p>}

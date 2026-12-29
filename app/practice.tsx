@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import type {KeptSession} from '../lib/academy';
 import Ankathattu from './arena';
 import Brand from './brand';
+import {Segments} from './desk';
 import {useGame} from './game';
 import HistoricalReference from './historical-reference';
 import HistoryChart from './history';
@@ -17,18 +18,19 @@ import {useStories} from './story';
 import Today from './today';
 
 // Every screen has an address, so Back, reload and bookmarks all work.
-const desks=['kalari','arena','simulator','csv','archive','history','live'] as const;
-type Desk=typeof desks[number];
-export type Place='today'|'mission'|'me'|Desk|Shelf;
+const games=['kalari','arena','simulator'] as const,tools=['csv','history','live','archive'] as const;
+type Desk=typeof games[number];
+type Tool=typeof tools[number];
+export type Place='today'|'mission'|'me'|Desk|Tool|Shelf;
 export type Go=(place:Place)=>void;
-const shelf=(p:string):p is Shelf=>shelves.some(([k])=>k===p),desk=(p:string):p is Desk=>(desks as readonly string[]).includes(p);
+const within=<T extends string>(list:readonly T[],p:string):p is T=>(list as readonly string[]).includes(p),shelf=(p:string):p is Shelf=>shelves.some(([k])=>k===p);
 function address():Place{
  const p=location.hash.slice(1);
- return desk(p)||shelf(p)||p==='mission'||p==='me'?p:'today';
+ return p==='charts'?'csv':within(games,p)||within(tools,p)||shelf(p)||p==='mission'||p==='me'?p:'today';
 }
-// A reload never reads history by itself. The offer to resume a drill waits in the kalari.
+// A reload never reads history by itself. The offer to resume a drill waits beside the other charts.
 function arrival(){
- if(address()==='archive')window.history.replaceState(null,'','#kalari');
+ if(address()==='archive')window.history.replaceState(null,'','#csv');
  return address();
 }
 
@@ -40,7 +42,7 @@ function HistoricalEntry({label,start,reopen,resume}:{resume?:()=>void;label:str
    <p>{label}</p>
    {resume&&<><p>Return to your paused chart within 20 minutes of starting. Only notes kept with Pause and keep draft return. Predictions reset. Starting a new drill replaces it.</p>
     <button type="button" className="primary" onClick={resume}>Resume blind drill</button></>}
-   <p>Study 10-minute candles with the name and date hidden. Kalari and Arena use simulated prices and separate portfolios.</p>
+   <p>Study 10-minute candles with the name and date hidden. The games use made-up prices and keep their own money.</p>
   </div>
   <button className={resume?undefined:"primary"} type="button" onClick={start}>Start guided drill</button>
   <PracticeNotebook book={book} reopen={reopen}/>
@@ -49,7 +51,7 @@ function HistoricalEntry({label,start,reopen,resume}:{resume?:()=>void;label:str
 export default function App({iex=false,history=false,historicalChart=false,historicalExercise=false,historicalLabel='Historical archive'}:{
  iex?:boolean;history?:boolean;historicalChart?:boolean;historicalExercise?:boolean;historicalLabel?:string;
 }){
- const [place,arrive]=useState(arrival),[last,remember]=useState<Desk>('kalari'),[more,open]=useState(false);
+ const [place,arrive]=useState(arrival),[last,remember]=useState<Desk>('kalari');
  const game=useGame(),stories=useStories(),{v,busy}=game,arena=v?.arena;
  // Historical drills keep their own, separate handover.
  const [repeat,setRepeat]=useState<KeptSession|null>(null),[guided,setGuided]=useState(false);
@@ -61,35 +63,28 @@ export default function App({iex=false,history=false,historicalChart=false,histo
  },[]);
  useEffect(()=>{game.send();},[]);
  useEffect(()=>{
-  if(desk(place))remember(place);
-  open(false);
+  if(within(games,place))remember(place);
   if(place==='archive')setOffer(undefined);
   else{setGuided(false);setRepeat(null);setResume(undefined);}
  },[place]);
  const go:Go=next=>{location.hash=next;};
  function archive(blind:boolean,item:KeptSession|null=null,ticket?:string){setGuided(blind);setRepeat(item);setResume(ticket);go('archive');}
  const drill=offer?()=>archive(true,null,offer):undefined;
- const section=desk(place)?'play':shelf(place)?'learn':place==='me'?'me':'today';
- const extra:[Desk,string,boolean][]=[['simulator','Simulator',true],['csv','CSV replay',true],['history','US history',history],['live','Live market',iex]];
- const tools=extra.filter(([,,on])=>on),inside=tools.some(([k])=>k===place);
+ const chart=within(tools,place),section=within(games,place)?'play':chart||shelf(place)?'learn':place==='me'?'me':'today';
+ const charts=([['csv','CSV replay',true],['history','US history',history],['live','Live market',iex],['archive','Historical practice',historicalChart]] as [Tool,string,boolean][]).filter(([,,on])=>on);
+ const seat=!arena?'':arena.offer?'Open for you':arena.down?'Knocked down':arena.receipt?'Live':v!.path.clean+'/'+v!.path.entry+' clean days';
  return <main className="practice">
   <header className="top"><a href="#today" aria-label="Charakk, today"><Brand/></a>
    <nav aria-label="Sections">{([['today','Today','today'],['play','Play',last],['learn','Learn','learn'],['me','Me','me']] as const).map(([k,label,to])=>
     <a key={k} href={'#'+to} aria-current={section===k?'page':undefined}>{label}</a>)}</nav></header>
-  {section==='play'&&<div className="subnav" role="group" aria-label="Where to play">
-   <button aria-pressed={place==='kalari'} onClick={()=>go('kalari')}>Kalari</button>
-   {arena&&<button aria-pressed={place==='arena'} onClick={()=>go('arena')}>Ankathattu{arena.offer?' · Open':arena.receipt?'':' · '+v!.path.clean+'/'+v!.path.entry}</button>}
-   {historicalChart&&<button aria-pressed={place==='archive'} onClick={()=>archive(false)}>Historical practice</button>}
-   {(more||inside)&&tools.map(([k,label])=><button key={k} aria-pressed={place===k} onClick={()=>go(k)}>{label}</button>)}
-   {!inside&&<button className="plain" aria-expanded={more} onClick={()=>open(!more)}>{more?'Less':'More'}</button>}
-  </div>}
+  {section==='play'&&<Segments label="Where to play" value={place as Desk} go={go} items={[{key:'kalari',name:'Kalari',note:'One day'},...(arena?[{key:'arena' as const,name:'Ankathattu',note:seat}]:[]),{key:'simulator',name:'Simulator',note:'One year'}]}/>}
   {place==='today'?<Today {...{game,stories,go,drill}}/>:place==='mission'?<MissionRoom onDesk={()=>go('kalari')}/>:place==='me'?<Me game={game}/>:
-   shelf(place)?<Learn {...{shelf:place,game,stories,go}}/>:
-   place==='kalari'?<Kalari {...{game,stories,go}}/>:place==='arena'?arena?<Ankathattu {...{game,go}}/>:v?<p>The arena is closed right now.</p>:null:
-   place==='simulator'?<Simulator/>:place==='csv'?<Imported/>:place==='history'&&history?<HistoryChart/>:place==='live'&&iex?<Live/>:
-   place==='archive'&&historicalChart?<HistoricalReference resume={resume} initialRepeat={repeat} guided={guided} exercise={historicalExercise}/>:<p>This isn’t switched on here.</p>}
-  {historicalChart&&(place==='kalari'||place==='simulator')&&<HistoricalEntry label={historicalLabel} resume={drill}
-   reopen={item=>archive(false,item)} start={()=>archive(true)}/>}
+   place==='kalari'?<Kalari {...{game,stories,go}}/>:place==='arena'?arena?<Ankathattu {...{game,go}}/>:v?<p>The arena is closed right now.</p>:null:place==='simulator'?<Simulator/>:
+   <Learn {...{game,stories}} shelf={chart?'charts':place as Shelf} go={next=>go(next==='charts'?'csv':next)}>{chart&&<>
+    {charts.length>1&&<div className="chips" role="group" aria-label="Which chart">{charts.map(([k,label])=><button key={k} aria-pressed={place===k} onClick={()=>k==='archive'?archive(false):go(k)}>{label}</button>)}</div>}
+    {place==='csv'?<Imported/>:place==='history'&&history?<HistoryChart/>:place==='live'&&iex?<Live/>:
+     place==='archive'&&historicalChart?<HistoricalReference resume={resume} initialRepeat={repeat} guided={guided} exercise={historicalExercise}/>:<p>This isn’t switched on here.</p>}
+    {historicalChart&&place!=='archive'&&<HistoricalEntry label={historicalLabel} resume={drill} reopen={item=>archive(false,item)} start={()=>archive(true)}/>}</>}</Learn>}
   <footer>Made-up companies, made-up prices, pretend money. For learning, not advice.</footer>
  </main>;
 }

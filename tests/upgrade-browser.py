@@ -42,27 +42,27 @@ with desk() as d:
     before={p:d.state(p) for p in (holder,seat,live)};tables=d.tables();finished=rows('kalari_rounds')
     # The new release opens the same database a day later.
     d.at(86400000);d.serve();assert d.tables()==tables
-    d.open(idle,'today','.hero');see(idle,'Your first trading day');click(idle,'Start day 1');idle.locator('.dayChart').wait_for()
+    d.open(idle,'today','.hero');see(idle,'Your first trading day');click(idle,'Start day 1');idle.locator('.desk .chart').wait_for()
     # Someone in the middle of a round finds it where they left it.
     d.open(holder,'today','.hero');see(holder,'You left an older session open');click(holder,'Open it');see(holder,'You own 1 KITE')
     now=d.state(holder);assert all(now[k]==before[holder][k] for k in ('run','rev','step','cash','positions','result'))
-    click(holder,'+10 min');holder.get_by_role('heading',name='10:20',exact=True).wait_for();d.check(holder,'older')
-    d.open(holder,'simulator','.holdings');holder.locator('.holdings [aria-label="JOLT holding"]').wait_for()
+    click(holder,'+10 min');holder.locator('.head .time').get_by_text('10:20',exact=True).wait_for();d.check(holder,'older')
+    d.open(holder,'simulator','.desk');see(holder,'You own 0.5 JOLT');holder.locator('.owned').get_by_text('JOLT').first.wait_for()
     kept=holder.request.get(d.origin+'/api/lab?mode=replay').json()['account']
     assert all(kept[k]==lab[k] for k in lab)
     d.open(holder,'journal','.journalEntry');see(holder,'My first plan')
-    d.open(holder,'kalari','.dayChart');click(holder,'Start day 1 instead');see(holder,'DAY 1')
+    d.open(holder,'kalari','.desk .chart');click(holder,'Start day 1 instead');see(holder,'DAY 1')
     # A seat earned under the first rules is still a seat, and leads on to the training days.
     d.open(seat,'today','.hero');see(seat,'Enter Ankathattu with $560.00');click(seat,'Go to the arena')
-    click(seat,'Enter with $560.00');seat.locator('.trading').wait_for();assert d.state(seat)['arena']['cash']==56000
+    click(seat,'Enter with $560.00');seat.locator('.desk').wait_for();assert d.state(seat)['arena']['cash']==56000
     d.check(seat,'older-seat')
     seat.get_by_role('link',name='Today',exact=True).click();see(seat,'Training days are here');click(seat,'Start day 1');see(seat,'DAY 1')
     d.open(seat,'me','.finished');seat.get_by_text('Finished days',exact=True).click();see(seat,'Older session');d.check(seat,'older-me')
     # The hand-cranked arena joins the live market and says so.
-    d.open(manual,'arena','.trading');see(manual,'The arena has new prices. Your waiting order was cancelled.')
+    d.open(manual,'arena','.desk');see(manual,'The arena has new prices. Your waiting order was cancelled.')
     book=d.state(manual)['arena'];assert book['cash']==56000 and not book['positions'] and not book['order']
     # The first live clock settles its waiting order on its own prices, then joins too.
-    d.open(live,'arena','.trading');book=d.state(live)['arena']
+    d.open(live,'arena','.desk');book=d.state(live)['arena']
     assert [(t['side'],t['symbol'],t['shares']) for t in reversed(book['log'])]==[('buy','MOSS',1),('sell','KITE',2),('sell','MOSS',1)]
     assert book['log'][-1]['atMs']==start_ms+60000 and not book['positions'] and not book['order']
     assert book['cash']==before[live]['arena']['cash']+sum((1 if t['side']=='sell' else -1)*t['shares']*t['price'] for t in book['log'])==book['equity']

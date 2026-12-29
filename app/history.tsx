@@ -1,12 +1,18 @@
 import {useEffect,useState} from 'react';
 import {dailySymbols} from '../lib/lab';
 import type {privateHistory} from '../lib/market';
-import {CandlePlot,Change} from './candles';
+import Chart,{closer,type Point} from './chart';
+import {exact,shortDate} from './imported';
 
 type History=Awaited<ReturnType<ReturnType<typeof privateHistory>>>;
-const money=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:6});
+export type Ticker=keyof typeof dailySymbols;
+// Real companies to look at. Chart only.
+export function Tickers({value,choose}:{value:Ticker;choose:(symbol:Ticker)=>void}){
+ return <div className="chips" role="group" aria-label="US instruments">{(Object.keys(dailySymbols) as Ticker[]).map(k=>
+  <button key={k} aria-pressed={k===value} onClick={()=>choose(k)}>{k}</button>)}</div>;
+}
 
-function DailyChart({symbol}:{symbol:string}){
+function DailyChart({symbol}:{symbol:Ticker}){
  const [data,setData]=useState<History>(),[error,setError]=useState(''),[version,retry]=useState(0);
  useEffect(()=>{
   const abort=new AbortController();
@@ -23,27 +29,18 @@ function DailyChart({symbol}:{symbol:string}){
   load().catch(e=>{if(!abort.signal.aborted)setError(e instanceof TypeError?'Cannot reach the data service.':e.message);});
   return ()=>abort.abort();
  },[symbol,version]);
- if(error)return <div role="alert"><p>{error}</p><button onClick={()=>retry(v=>v+1)}>Retry</button></div>;
+ if(error)return <div className="panel" role="alert"><p>{error}</p><button onClick={()=>retry(v=>v+1)}>Retry</button></div>;
  if(!data)return <p role="status">Loading completed daily bars…</p>;
- const close=data.bars.at(-1)!.close;
+ const points:Point[]=data.bars.map((b:Omit<Point,'at'|'label'>&{date:string},at:number)=>({...b,at,label:b.date}));
  return <>
-  <div className="last"><strong>{money.format(close)}</strong><Change value={close} previous={data.bars.at(-2)?.close}/></div>
-  <p className="asOf">Close · {data.through} ET · USD · Not live</p>
-  <CandlePlot bars={data.bars} label="Market History · Daily"/>
-  <p className="quiet">Private research only. Unadjusted prices and share volume. Missing sessions are skipped. No orders.</p>
+  <Chart title={symbol} about={dailySymbols[symbol]} unit="one day" candlesFirst money={exact}
+   views={closer({label:points.length+' days',from:0,slots:points.length,points,ticks:points.map(p=>({at:p.at,label:shortDate(p.label)}))},[['4 days',4],['8 days',8]])}/>
+  <p>Market History · Close of {data.through} ET · USD · Not live</p>
+  <p><small>Private research only. Unadjusted prices and share volume. Missing sessions are skipped. No orders.</small></p>
  </>;
 }
 
 export default function HistoryChart(){
- const [symbol,select]=useState<keyof typeof dailySymbols>('AAPL');
- return <section className="imported instrument historyView">
-  <div className="line">
-   <h2>{symbol} <small>{dailySymbols[symbol]}</small></h2><span className="sourceTag">HISTORICAL</span>
-  </div>
-  <div className="historySymbols" role="group" aria-label="US instruments">
-   {(Object.keys(dailySymbols) as Array<keyof typeof dailySymbols>).map(k=>
-    <button key={k} aria-pressed={k===symbol} onClick={()=>select(k)}>{k}</button>)}
-  </div>
-  <DailyChart key={symbol} symbol={symbol}/>
- </section>;
+ const [symbol,select]=useState<Ticker>('AAPL');
+ return <section className="tool historyView" aria-label="US history"><Tickers value={symbol} choose={select}/><DailyChart key={symbol} symbol={symbol}/></section>;
 }

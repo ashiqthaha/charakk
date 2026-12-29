@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.goto(origin+'/')
             p.get_by_role('link',name='Create account').click()
             p.locator('#username').fill('history'+str(width));p.locator('#password').fill(secrets.token_urlsafe());p.locator('form button').click()
-            p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+            p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
             kalari=p.request.get(origin+'/api/kalari').json()
             from urllib.parse import urlsplit,parse_qs
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             attempts=0
             for i in range(1,20):
                 if up.is_enabled() and not attempts:up.click();attempts=1
-                click('Reveal next 10 min');expect(table.get_by_role('row')).to_have_count(i+1)
+                click('+10 min');expect(table.get_by_role('row')).to_have_count(i+1)
                 observed=[(n+1,w) for n,w in enumerate(views[i]['windows']) if w['coverage']=='traded']
                 if attempts and len(observed)>=3:break
             assert attempts and len(observed)>=3
@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 click('Back');expect(table.get_by_role('row')).to_have_count(j)
             expect(anatomy).not_to_be_visible();expect(p.get_by_text('Selected candle is not currently revealed.',exact=False)).to_be_visible()
             assert selector.input_value()==str(step2)
-            click('Reveal next 10 min');expect(table.get_by_role('row')).to_have_count(step2+1);check_geometry(w2)
+            click('+10 min');expect(table.get_by_role('row')).to_have_count(step2+1);check_geometry(w2)
             assert drill.get_by_text('scored ·',exact=False).first.inner_text()==score
             click('Restart');p.get_by_text('No verified candle revealed yet.').wait_for();expect(p.get_by_text('No observed candle to inspect yet.',exact=True)).to_be_visible();assert selector.input_value()=='0'
             assert all(int(q['steps'][0])<=i for q in calls if 'steps' in q)

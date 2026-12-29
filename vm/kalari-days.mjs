@@ -1,10 +1,10 @@
 // Endless fictional trading days. Day n is the same for every player.
 // The saved tape key V3-n pins every price, headline and lesson, so never edit a
 // published day. To change the days, add a new generation beside this one.
-import {seeded} from '../lib/lab.ts';
+import {companies,jumpOn,seeded} from '../lib/lab.ts';
+export {companies};
 const openMs=Date.UTC(2026,11,17,14,30), minute=60000;
-export const companies=[['KITE','Kite Works',2000],['COVE','Cove Marine',3575],['MOSS','Moss Labs',1250],['LUME','Lume Glass',2680]];
-export const about={KITE:'Delivery drones',COVE:'Ferries and harbours',MOSS:'Medicine from plants',LUME:'Solar glass'};
+export const about=Object.fromEntries(companies.map(([symbol,,,what])=>[symbol,what]));
 
 const normal=r=>(r()+r()+r()+r()-2)*1.7320508;
 
@@ -80,6 +80,20 @@ const reasons={
  smoke:['moved','It sounded small. It was the first sign of something big.'],
  side:['noise','Nothing about the company’s money changed.']
 };
+
+// Headlines of a simulator year: one for every shock, and a few that change nothing. Only for days that have happened.
+export function yearNews(season,day){
+ if(!season)return [];
+ const list=[],told={};
+ for(let k=-29;k<=day;k++)companies.forEach(([symbol],i)=>{
+  const jump=jumpOn(season,i,k),tone=jump?jump>0?'good':'bad':seeded(229,season,k+100,i)()<.015?'noise':'';
+  if(!tone)return;
+  // Go through a company's lines in turn, so none comes back before the others were told.
+  const lines=news[tone][symbol],key=tone+symbol,turn=told[key]=(told[key]??Math.floor(seeded(233,season,i)()*lines.length))+1;
+  if(k>day-31)list.push({day:k,symbol,text:lines[turn%lines.length]});
+ });
+ return list;
+}
 
 // The first eleven days are taught in order. After that every block of eleven is shuffled.
 function shuffled(block){

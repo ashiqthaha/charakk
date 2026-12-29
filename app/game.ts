@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {companies} from '../lib/lab';
 import type {Book} from './arena';
 
 // Shapes returned by /api/kalari. Prices are whole cents.
@@ -36,7 +37,7 @@ export type Diary={
 const dollars=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 export const usd=(cents:number)=>dollars.format(cents/100);
 export const signedUsd=(cents:number)=>(cents>0?'+':cents<0?'−':'')+usd(Math.abs(cents));
-export const percent=(bp:number)=>(bp>0?'+':bp<0?'−':'')+Math.abs(bp/100).toFixed(2)+'%';
+export const percent=(bp:number,digits=2)=>{const text=Math.abs(bp/100).toFixed(digits);return (Number(text)?bp>0?'+':'−':'')+text+'%';};
 // Gains green, losses red, zero neutral. The sign always says it too.
 export const tone=(n:number|null|undefined)=>!n?'':n>0?'gain':'loss';
 export const clockAt=(step:number)=>{
@@ -44,6 +45,8 @@ export const clockAt=(step:number)=>{
  return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
 };
 export const plural=(n:number,word:string)=>n+' '+word+(n===1?'':'s');
+// What each company does. The basket holds the same money in all four.
+export const about:Record<string,string>={...Object.fromEntries(companies.map(([symbol,,,what])=>[symbol,what])),WIDE:'All four in one'};
 
 export const whyText:Record<Why,string>={trend:'It’s climbing',news:'The news',dip:'It dropped and looks cheap',feeling:'Just a feeling'};
 export const callText:Record<Move,string>={up:'Up',flat:'Not much',down:'Down'};
@@ -107,6 +110,7 @@ export function useGame(){
   if(job.current)return;
   const next=await read(signal);
   if(turn.current===at&&!signal.aborted)show(next);
+  return next;
  }
  return {v,error,busy,send,refresh};
 }

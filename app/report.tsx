@@ -1,7 +1,8 @@
 import {useState} from 'react';
 import {Guess} from './kalari';
-import {clockAt,percent,signedUsd,tone,usd,whyText,type Final,type Game,type Run} from './game';
-import {Duel,HabitList,Path} from './score';
+import {Deeds,Head,type Deed} from './desk';
+import {clockAt,percent,usd,whyText,type Final,type Game,type Run,type Trade} from './game';
+import {HabitList,Path} from './score';
 import StoryCard,{type Stories} from './story';
 import {storyFor} from '../lib/stories';
 import type {Go} from './practice';
@@ -18,13 +19,13 @@ export function verdict({habits,result,hold,positions}:Final):[string,string]{
 }
 const verdicts={moved:'Real news',known:'Already known',noise:'Noise'};
 
-export function Deeds({f}:{f:Final}){
- return <ul className="deeds">{f.trades!.map((t,i)=><li key={i}><time>{clockAt(t.step)}</time><div>
-   {t.kind==='hold'?'Broke your word and held '+t.symbol+' at '+usd(t.price):(t.kind==='buy'?'Bought ':'Sold ')+t.shares+' '+t.symbol+' at '+usd(t.price)}
-   <small>{t.kind==='buy'?whyText[t.why!]+'. '+(t.exit?'Exit '+usd(t.exit)+', risking '+usd(t.risk!)+'.':'No exit.'):t.kind==='hold'?'Your exit was '+usd(t.exit!)+'.':t.kept?'You kept your word.':''}</small></div>
-   {t.profit!==undefined&&<b className={tone(t.profit)}>{signedUsd(t.profit)}</b>}</li>)}
-  {Object.entries(f.positions).map(([symbol,p])=><li key={symbol}><time>{clockAt(f.step)}</time><div>Held {p.units/1000} {symbol} to the close</div><b className={tone(p.profit)}>{signedUsd(p.profit!)}</b></li>)}
- </ul>;
+// A day's trades as a readable list, with the reason and the risk behind each one.
+export const dealt=(trades:Trade[]):Deed[]=>trades.map((t,i)=>({key:String(i),when:clockAt(t.step),profit:t.profit,
+ text:t.kind==='hold'?'Broke your word and held '+t.symbol+' at '+usd(t.price):(t.kind==='buy'?'Bought ':'Sold ')+t.shares+' '+t.symbol+' at '+usd(t.price),
+ note:t.kind==='buy'?whyText[t.why!]+'. '+(t.exit?'Exit '+usd(t.exit)+', risking '+usd(t.risk!)+'.':'No exit.'):t.kind==='hold'?'Your exit was '+usd(t.exit!)+'.':t.kept?'You kept your word.':''}));
+export function DayDeeds({f}:{f:Final}){
+ return <Deeds deeds={[...dealt(f.trades!),...Object.entries(f.positions).map(([symbol,p])=>
+  ({key:symbol,when:clockAt(f.step),text:'Held '+p.units/1000+' '+symbol+' to the close',profit:p.profit}))]}/>;
 }
 
 export default function Report({v,stories,go,busy,send}:{v:Run;stories:Stories;go:Go;busy:boolean;send:Game['send']}){
@@ -36,11 +37,10 @@ export default function Report({v,stories,go,busy,send}:{v:Run;stories:Stories;g
  </section>;
  const [title,text]=verdict(f),story=storyFor(f.kind!),offer=v.arena?.offer;
  return <section className="report" aria-label="Day report">
-  <header className="dayHead">
-   <div><p className="eyebrow">DAY {f.day} · CLOSED{f.practice?' · PRACTICE':''}</p><h1>{title}</h1><p>{text}</p></div>
-   <Duel you={f.result!.returnBasisPoints} cents={f.result!.profitCents} hold={f.hold!} note="Bought all four, then slept"/>
-  </header>
-  {f.habits&&<div className="stamp" data-clean={!!f.clean}><b>{f.clean?'Clean day':f.practice?'Practice doesn’t count':'Not a clean day'}</b><HabitList habits={f.habits} tips/></div>}
+  <Head place={'KALARI · DAY '+f.day+(f.practice?' · PRACTICE':'')} worth={f.result!.netCents} time={clockAt(f.step)} left="closed"
+   duel={{you:f.result!.returnBasisPoints,cents:f.result!.profitCents,hold:f.hold!}}/>
+  <div className="stamp" data-clean={!!f.clean}><h2>{title}</h2><p>{text}</p>
+   {f.habits&&<><b>{f.clean?'Clean day':f.practice?'Practice doesn’t count':'Not a clean day'}</b><HabitList habits={f.habits} tips/></>}</div>
   <div className="nextUp">
    {offer?<><button className="primary" onClick={()=>go('arena')}>Enter Ankathattu with {usd(offer.total)}</button>
      <button disabled={busy} onClick={()=>send('new')}>Start day {v.tomorrow!.day}</button></>:
@@ -55,7 +55,7 @@ export default function Report({v,stories,go,busy,send}:{v:Run;stories:Stories;g
      return <li key={e.step}><time>{clockAt(e.step)}</time><div><b className="tag" data-kind={e.verdict}>{verdicts[e.verdict!]}</b> {e.text}<small>{e.why}</small>{call&&<Guess call={call}/>}</div></li>;
     })}</ul></section>
    {story&&<StoryCard key={story.id} story={story} stories={stories} title="IT HAPPENED FOR REAL"/>}
-   {(!!f.trades!.length||!!Object.keys(f.positions).length)&&<section className="panel"><h3>What you did</h3><Deeds f={f}/></section>}
+   {(!!f.trades!.length||!!Object.keys(f.positions).length)&&<section className="panel"><h3>What you did</h3><DayDeeds f={f}/></section>}
    <Path v={v}/>
   </div>
  </section>;

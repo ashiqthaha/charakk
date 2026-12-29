@@ -90,6 +90,7 @@ class Desk:
         if label and os.getenv('CAPTURES'):p.screenshot(path=os.environ['CAPTURES']+f'/{label}-{width}.png',full_page=True)
 
 def click(p,name):p.get_by_role('button',name=name,exact=True).click()
+def tap(p,name):p.get_by_role('button',name=name).first.click()
 def see(p,text,exact=False):p.get_by_text(text,exact=exact).first.wait_for()
 def module(source):
     """Ask the published tapes what a day holds. Players only ever learn this from the clock."""

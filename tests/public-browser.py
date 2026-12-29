@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         salt=secrets.token_hex(16)
         digest=hashlib.scrypt(secret.encode(),salt=salt.encode(),n=32768,r=8,p=1,maxmem=67108864).hex()
         with sqlite3.connect(db) as c:c.execute("INSERT INTO users VALUES (?,'existing',?,?)",(str(uuid.uuid4()),salt,digest))
-        a.goto(origin+'/');signin('existing');a.goto(origin+'/#simulator');click('Next session');a.locator('.receipt').get_by_text('Advanced to session 2',exact=True).wait_for()
+        a.goto(origin+'/');signin('existing');a.goto(origin+'/#simulator');click('+1 day');a.locator('.head .time').get_by_text('Day 2',exact=True).wait_for()
         prior=account();logout();assert not events
         a.close()
         start('open');page(390,844);a.goto(origin+'/');assert not events and not a.locator('script').count();a.close()
@@ -76,9 +76,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             name='trader'+str(w)
             fill(name);click('Create practice account');a.wait_for_selector('.today')
             assert account()['positions']=={} and not a.locator('[src*="login-view"]').count()
-            a.goto(origin+'/#simulator');click('Paper buy');a.fill('#qty','0.5');click('Review buy');click('Confirm paper buy')
-            a.locator('.receipt').get_by_text('Bought 0.5 JOLT',exact=True).wait_for()
-            saved=account();assert saved['positions']['JOLT']['units']==500 and not events
+            a.goto(origin+'/#simulator');a.get_by_label('Number of shares').fill('0.5');a.locator('.deal').get_by_role('button',name='Buy 0.5 KITE').click()
+            a.locator('.receipt').get_by_text('Bought 0.5 KITE at $').wait_for()
+            saved=account();assert saved['positions']['KITE']['units']==500 and not events
             logout();check_view()
             a.goto(origin+'/signup');fill(name.upper());click('Create practice account')
             assert 'unavailable' in a.get_by_role('alert').inner_text() and not a.input_value('#password')

@@ -31,7 +31,7 @@ function MiniChart({before,after}:{before:number[];after?:number[]}){
  const points=after?[...before,...after.slice(1)]:before;
  const min=Math.min(...points),spread=Math.max(.01,Math.max(...points)-min);
  const path=points.map((n,i)=>[12+476*i/Math.max(1,points.length-1),105-((n-min)/spread)*72].join(','));
- return <figure className="missionChart"><svg viewBox="0 0 500 126" role="img" aria-label={after?'Synthetic sequence before and after your decision':'Synthetic sequence available at the decision point'}><path d="M12 33H488M12 69H488M12 105H488" stroke="#d8dfe8"/><polyline points={path.slice(0,before.length).join(' ')} stroke="#245eaa" strokeWidth="2.5" fill="none" vectorEffect="non-scaling-stroke"/>{after&&<polyline points={path.slice(before.length-1).join(' ')} stroke="#a45a06" strokeWidth="2.5" strokeDasharray="7 4" fill="none" vectorEffect="non-scaling-stroke"/>}</svg><figcaption>Fictional sequence <span>{after?'Blue line: before · Dashed: what happened next':'Only what you know now'}</span></figcaption></figure>;
+ return <figure className="missionChart"><svg viewBox="0 0 500 126" role="img" aria-label={after?'Synthetic sequence before and after your decision':'Synthetic sequence available at the decision point'}><path d="M12 33H488M12 69H488M12 105H488" stroke="var(--line)"/><polyline points={path.slice(0,before.length).join(' ')} stroke="var(--fg)" strokeWidth="2.5" fill="none" vectorEffect="non-scaling-stroke"/>{after&&<polyline points={path.slice(before.length-1).join(' ')} stroke="var(--accent)" strokeWidth="2.5" strokeDasharray="7 4" fill="none" vectorEffect="non-scaling-stroke"/>}</svg><figcaption>Fictional sequence <span>{after?'Solid line: before · Dashed: what happened next':'Only what you know now'}</span></figcaption></figure>;
 }
 function MissionDebrief({before,done,onDesk}:{before:number[];done:NonNullable<Mission['reveal']>;onDesk:()=>void}){
  const [step,setStep]=useState<number|null>(null);
@@ -71,9 +71,9 @@ export default function MissionRoom({onDesk}:{onDesk:()=>void}){
   finally{pending.current=false;setBusy(false);}
  }
  function refreshMission(){setError('');setMission(null);setOption('');setReason('');reload(n=>n+1);}
- if(!mission)return <section className="panel"><p role={error?'alert':'status'}>{error||'Loading today’s mission…'}</p>{error&&<button onClick={refreshMission}>Retry</button>}</section>;
+ if(!mission)return <section className="panel"><p role={error?'alert':'status'}>{error||'Loading today’s decision…'}</p>{error&&<button onClick={refreshMission}>Retry</button>}</section>;
  const done=mission.reveal;
- return <section className="dailyMission"><article className="panel dailyBrief"><div className="bar"><p className="eyebrow">TODAY’S MISSION</p><span className="quiet dailyTime">{mission.streak>0&&<strong className="streak">{mission.streak}-day streak · </strong>}{mission.day} UTC · about 3 minutes</span></div>
+ return <section className="dailyMission"><article className="panel dailyBrief"><div className="bar"><p className="eyebrow">DAILY DECISION</p><span className="quiet dailyTime">{mission.streak>0&&<strong className="streak">{mission.streak}-day streak · </strong>}{mission.day} UTC · about 3 minutes</span></div>
   <p className="dailySkill">{mission.skill}</p><h2>{mission.title}</h2><p className="dailyLead">{mission.brief}</p>
   <ul className="dailyFacts">{mission.facts.map(f=><li key={f}>{f}</li>)}</ul>
   {done?<MissionDebrief key={mission.day} before={mission.before} done={done} onDesk={onDesk}/>:<>
@@ -82,7 +82,7 @@ export default function MissionRoom({onDesk}:{onDesk:()=>void}){
   <form onSubmit={reveal}>
    <fieldset disabled={busy}><legend>What would you do?</legend><div className="choices">{mission.choices.map(c=><label key={c.id} data-picked={option===c.id}><input type="radio" name="daily-choice" checked={option===c.id} onChange={()=>setOption(c.id)}/><span>{c.label}</span></label>)}</div></fieldset>
    <label htmlFor="mission-reason">Why? <small>One sentence is enough.</small></label><textarea rows={2} id="mission-reason" minLength={8} maxLength={360} value={reason} onChange={e=>setReason(e.target.value)} placeholder="I’d choose this because…" required/>
-   {error&&<div className="alert error" role="alert">{error} {error.includes('new mission')&&<button type="button" onClick={refreshMission}>Refresh mission</button>}</div>}
+   {error&&<div className="alert error" role="alert">{error} {error.includes('new mission')&&<button type="button" onClick={refreshMission}>Refresh</button>}</div>}
    <button className="primary" disabled={busy||!option||reason.trim().length<8}>Lock decision and reveal</button>
    <p className="quiet">One recorded decision each day. This never places an order or changes your practice balance.</p>
   </form></>}

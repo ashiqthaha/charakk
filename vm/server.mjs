@@ -1,4 +1,4 @@
-import {kalariStore} from './dist/kalari.mjs';
+import {kalariStore,yearNews} from './dist/kalari.mjs';
 import {nativeAuth,googleAuth} from './dist/native.mjs';
 import {ownerAccess} from './dist/access.mjs';
 import {createServer} from 'node:http';
@@ -7,7 +7,7 @@ import {randomBytes,createHash,scrypt,timingSafeEqual,randomUUID} from 'node:cry
 import {promisify} from 'node:util';
 import {readFileSync,mkdirSync,unlinkSync} from 'node:fs';
 import {dirname,resolve} from 'node:path';
-import {apply,initial,replayQuotes} from '../lib/lab.ts';
+import {apply,initial,replayQuotes,sleeper} from '../lib/lab.ts';
 import {dailyConfigured,easternDay,market,privateIex,privateHistory} from '../lib/market.ts';
 import {academyView,answer,blankAcademy,guess,writeJournal,notebookAction,changeKeptSession} from '../lib/academy.ts';
 import {profileFields,worldRanking} from '../lib/profile.ts';
@@ -73,9 +73,11 @@ function response(res,code,body,mime='application/json; charset=utf-8',extra={},
  res.writeHead(code,{'Content-Type':mime,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':`default-src 'self'; connect-src 'self'${connect}; img-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,...extra});
  res.end(mime.startsWith('application/json')?JSON.stringify(body):body);
 }
+// The name on every sign-in page.
+const lockup=`<div class="lockup"><svg aria-hidden="true" width="30" height="30" viewBox="0 0 32 32" focusable="false"><rect width="32" height="32" rx="7" fill="#98182b"/><circle cx="10.5" cy="21" r="4" fill="#fff8ef"/><circle cx="21.5" cy="21" r="4" fill="#fff8ef"/><path d="M10.5 17 16 9l5.5 8M16 9l5-3" stroke="#fff8ef" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg><strong>Charakk</strong><span>Paper trading</span></div>`;
 // Native form POSTs need the document origin for the exact-origin check.
 const html=(res,markup,status=200,publicView=false)=>response(res,status,'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Charakk · Paper trading lab</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assets/style.css">'+(publicView?'<script defer src="/assets/login-view.js"></script>':'')+'</head><body>'+markup+'</body></html>','text/html; charset=utf-8',{'Referrer-Policy':'same-origin'},publicView);
-const native=nativeAuth({db,config,origin,body,response,html,move,sameSite,okAttempt,issue:owner=>issue(owner,null,true)});
+const native=nativeAuth({db,config,origin,body,response,html,lockup,move,sameSite,okAttempt,issue:owner=>issue(owner,null,true)});
 // Private market views exist only for the pinned owner. Setup cannot read them.
 const ownerOnly=!!access&&!native||config.CHARAKK_NATIVE_AUTH==='on';
 const iex=privateIex(config,ownerOnly);
@@ -122,13 +124,13 @@ function login(res,err='',status=200,isSignup=false,enroll=false,publicView=fals
  if(native)return native.page(res,false,true,status);
  const codeField=enroll?'<label for="code">One-time enrollment code</label><input id="code" name="code" type="password" autocomplete="one-time-code" required maxlength="43">':'';
  const form=`${err?'<p class="alert error" role="alert">'+err+'</p>':''}<form method="post" action="${enroll?'/enroll':isSignup?'/signup':'/login'}">${decision?'<input type="hidden" name="googleProof" value="'+decision+'">':''}<label for="username">Username</label><input id="username" name="username" pattern="[a-zA-Z0-9_]{3,24}" autocomplete="username" required maxlength="24">${codeField}<label for="password">Password${isSignup?' (12–128 characters)':''}</label><input id="password" name="password" type="password" autocomplete="${isSignup?'new-password':'current-password'}" minlength="12" maxlength="128" required><p><button class="primary" type="submit">${decision?(isSignup?'Create and link account':'Link existing account'):isSignup?'Create practice account':'Sign in'}</button></p></form>`;
- if(!enroll)return html(res,`<main class="afterHours${isSignup?' joining':''}">
+ html(res,`<main class="afterHours${isSignup?' joining':''}">
   <div class="cover">
    <img src="/assets/after-hours.jpg" width="1122" height="1402" alt="Charakk After Hours. Cherries with price-chart stems and a loss receipt. You saw the red flags. You bought more. 18+ · Paper trading only · No real money.">
   </div>
   <div class="edition">
    <section aria-labelledby="enter">
-    <div class="charakkLockup"><svg aria-hidden="true" width="30" height="30" viewBox="0 0 32 32" focusable="false"><rect width="32" height="32" rx="7" fill="#98182b"/><circle cx="10.5" cy="21" r="4" fill="#fff8ef"/><circle cx="21.5" cy="21" r="4" fill="#fff8ef"/><path d="M10.5 17 16 9l5.5 8M16 9l5-3" stroke="#fff8ef" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg><strong>Charakk</strong><span>Paper trading</span></div>
+    ${lockup}
     <h1 id="enter">${decision&&!isSignup?'Link account':isSignup?'Create account':'Sign in'}<span aria-hidden="true">.</span></h1>
     <p class="paperNote">${decision?'No real money. Your practice account stays yours.':isSignup?'Start with $500 of pretend money. No deposits. No real money.':'Practice trading without putting real money on the line.'}</p>
     ${isSignup?`<p class="joinHelp">Pick a username of 3–24 letters, numbers or underscores. Save your password: there’s no email reset.</p>`:''}
@@ -147,7 +149,6 @@ function login(res,err='',status=200,isSignup=false,enroll=false,publicView=fals
    </section>
   </div>
  </main>`,status,publicView);
- html(res,`<main><header class="mast"><div class="brand"><span>C</span>Charakk</div><span class="pill">PAPER MONEY ONLY</span></header><div class="intro"><div><p class="eyebrow">THE PRACTICE FLOOR</p><h1>Trade to learn.</h1><p>Start with $500 in virtual cash. No real money.</p></div></div><section class="panel signin"><h2>${isSignup?'Create a practice account':'Sign in'}</h2>${form}${isSignup?'<a href="/login">Already have an account? Sign in</a>':allow?'<a href="/signup">Create practice account</a>':''}<p><a href="/leaderboard">World leaderboard</a></p></section></main>`,status);
 }
 // Bind notebook requests to the signed-in page even if another tab changes accounts.
 const notebookScope=session=>dig('practice-notebook:'+session.owner+':'+(session.digest??''));
@@ -186,7 +187,8 @@ function okAttempt(key,max){
 }
 function sameSite(req){return req.headers.origin===origin&&req.headers['sec-fetch-site']!=='cross-site';}
 async function show(a,mode){
- return {account:a,mode,today:easternDay(),daily:dailyConfigured(config),...(mode==='replay'?{quotes:replayQuotes(a.day,a.season),status:'Synthetic prices · market replay · not live'}:await market(config))};
+ return {account:a,mode,today:easternDay(),daily:dailyConfigured(config),...(mode==='replay'?
+  {quotes:replayQuotes(a.day,a.season),hold:sleeper(a.day,a.season),news:yearNews(a.season,a.day),status:'Synthetic prices · market replay · not live'}:await market(config))};
 }
 const kalari=kalariStore(db,config);
 // Pending UTC orders also settle without an attached browser. Reads and

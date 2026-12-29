@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.goto(origin+'/')
             p.get_by_role('link',name='Create account').click()
             p.locator('#username').fill('history'+str(width));p.locator('#password').fill(secrets.token_urlsafe());p.locator('form button').click()
-            p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+            p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
             kalari=p.request.get(origin+'/api/kalari').json()
             from urllib.parse import urlsplit,parse_qs
@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             for i in range(1,13):
                 if up.is_enabled() and not attempts:
                     up.click();attempts=1
-                click('Reveal next 10 min')
+                click('+10 min')
                 expect(table.get_by_role('row')).to_have_count(i+1)
                 rows=views[i]['windows']
                 assert len(rows)==i

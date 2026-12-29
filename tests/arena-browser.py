@@ -1,6 +1,6 @@
 """The live arena on a clock the test moves: earn the seat, trade, leave, rest, fall and come back."""
 import json, sqlite3, time
-from game_desk import click, desk, module, see, start_ms, widths
+from game_desk import click, desk, module, see, start_ms, tap, widths
 
 minute=60000
 # Which company is first to touch an exit 2% below its price at 10:00, and when? Only the test may look ahead.
@@ -29,13 +29,13 @@ with desk() as d:
         # The offer waits. Another training day cannot take it away.
         d.act(a,'new');assert book(a)['offer']==offer
         a.reload();see(a,'YOU EARNED A SEAT');click(a,'Go to the arena');see(a,'Step onto the platform');d.check(a,'offer')
-        click(a,'Enter with '+usd(offer['total']));a.locator('.trading').wait_for()
+        click(a,'Enter with '+usd(offer['total']));a.locator('.desk').wait_for()
         entered=book(a)
         assert entered['cash']==offer['total'] and send(a,kind='claim',run=offer['run']).ok and book(a)==entered
         # An order fills at the next real print, never at the price on screen.
         a.locator('.companies button',has_text=symbol).click()
-        a.get_by_role('button',name='−2%').click();a.get_by_label('Number of shares').fill('3');click(a,'Order 3 '+symbol)
-        see(a,'Waiting for the next trade. This takes up to 30 seconds');d.check(a,'waiting')
+        a.get_by_role('button',name='−2%').click();a.get_by_label('Number of shares').fill('3');tap(a,'Order 3 '+symbol)
+        see(a,'Waiting for the next price. This takes up to 30 seconds');d.check(a,'waiting')
         order=book(a)['order'];assert order==dict(symbol=symbol,shares=3,side='buy',submittedMs=start_ms+1000,exit=exit_cents)
         assert send(a,kind='submit',rev=entered['rev'],symbol='KITE',shares=1,side='buy').status==409
         d.at(20000);assert book(a)['order']==order
@@ -47,7 +47,7 @@ with desk() as d:
         assert send(a,kind='exit',rev=filled['rev'],symbol=symbol,exit=exit_cents-1).status==409
         # Cancel before the print, and nothing happens.
         spare=next(s for s in ('KITE','COVE') if s!=symbol);a.locator('.companies button',has_text=spare).click()
-        a.get_by_label('Number of shares').fill('1');click(a,'Order 1 '+spare);click(a,'Cancel');see(a,'Order cancelled.')
+        a.get_by_label('Number of shares').fill('1');tap(a,'Order 1 '+spare);click(a,'Cancel');see(a,'Order cancelled.')
         # The exit sells on the server while the browser is gone, through a restart.
         a.goto('about:blank');d.at(hit['filledMs']-start_ms+3*minute);d.serve()
         d.open(a,'today','.hero');see(a,'1 thing happened while you were away.');click(a,'Visit the arena')
@@ -57,20 +57,20 @@ with desk() as d:
         assert sold['log'][0]['auto'] and sold['log'][0]['atMs']==hit['filledMs'] and not sold['positions']
         assert sold['cash']==filled['cash']+3*hit['price'] and hit['price']<=exit_cents
         click(a,'Got it');away.wait_for(state='hidden')
-        a.reload();a.locator('.trading').wait_for();assert not away.count()
+        a.reload();a.locator('.desk').wait_for();assert not away.count()
         # Losing the connection says so, and recovers by itself.
         a.context.set_offline(True);see(a,'No connection. Your exits still work on the server.')
         a.context.set_offline(False);a.get_by_text('No connection.').wait_for(state='hidden')
         # A moment picked on the chart stays put while the chart rolls on, and Escape returns to the latest price.
         clock=lambda offset:a.evaluate("ms=>new Date(ms).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})",start_ms+offset)
         tomorrow=(hit['filledMs']-start_ms)//86400000*86400000+86400000
-        chart=a.locator('.dayChart [role=slider]');shows=lambda text:a.wait_for_function(
-            "text=>document.querySelector('.dayChart [role=slider]').getAttribute('aria-valuetext').startsWith(text)",arg=text)
+        chart=a.locator('.chart [role=slider]');shows=lambda text:a.wait_for_function(
+            "text=>document.querySelector('.chart [role=slider]').getAttribute('aria-valuetext').startsWith(text)",arg=text)
         d.at(tomorrow+95*minute,a);shows(clock(tomorrow+95*minute))
         chart.focus();chart.press('ArrowLeft');chart.press('ArrowLeft');picked=chart.get_attribute('aria-valuetext')
         assert picked.startswith(clock(tomorrow+80*minute))
         place=int(chart.get_attribute('aria-valuenow'))
-        d.at(tomorrow+116*minute,a);a.wait_for_function("n=>Number(document.querySelector('.dayChart [role=slider]').getAttribute('aria-valuenow'))<n",arg=place)
+        d.at(tomorrow+116*minute,a);a.wait_for_function("n=>Number(document.querySelector('.chart [role=slider]').getAttribute('aria-valuenow'))<n",arg=place)
         assert chart.get_attribute('aria-valuetext')==picked and chart.evaluate('el=>document.activeElement===el')
         chart.press('Escape');shows(clock(tomorrow+116*minute))
         # The market rests at noon and at midnight. An order waits through noon and fills with nobody watching.
@@ -82,7 +82,7 @@ with desk() as d:
             if not saved['order']:break
             time.sleep(.1)
         assert saved['log'][0]['atMs']==start_ms+tomorrow+130*minute and saved['positions']=={'KITE':1}
-        d.open(a,'arena','.trading');see(a,'Bought 1 KITE at '+usd(saved['log'][0]['price']));click(a,'Got it')
+        d.open(a,'arena','.desk');see(a,'Bought 1 KITE at '+usd(saved['log'][0]['price']));click(a,'Got it')
         d.at(tomorrow+86400000+121*minute,a);see(a,'Orders open again at '+clock(tomorrow+130*minute))
         assert send(a,kind='submit',rev=book(a)['rev'],symbol='KITE',shares=1,side='buy').status==409
         # An open order ends with its day.
@@ -98,7 +98,7 @@ with desk() as d:
         a.reload();see(a,'KNOCKED DOWN');see(a,'Down to '+usd(book(a)['equity'])+'. It happens.');assert not book(a)['offer'];d.check(a,'down')
         click(a,'Train in the kalari');d.day(a,'KITE',clean=False);assert not book(a)['offer']
         d.day(a,'KITE');d.open(a,'today','.hero');a.reload();see(a,'SECOND CHANCE');d.check(a,'second')
-        click(a,'Go to the arena');see(a,'Back on your feet');a.locator('.hero .primary').click();a.locator('.trading').wait_for()
+        click(a,'Go to the arena');see(a,'Back on your feet');a.locator('.hero .primary').click();a.locator('.desk').wait_for()
         again=book(a)
         assert again['cash']==again['stake']['amount']>25000 and again['falls']==1 and not again['log']
         # Nobody else was touched.

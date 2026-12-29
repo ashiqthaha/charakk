@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.goto(origin+'/')
             p.get_by_role('link',name='Create account').click()
             p.locator('#username').fill('history'+str(width));p.locator('#password').fill(secrets.token_urlsafe());p.locator('form button').click()
-            p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+            p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
             kalari=p.request.get(origin+'/api/kalari').json()
             from urllib.parse import urlsplit,parse_qs
@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             for i in range(1,18):
                 if up.is_enabled() and not attempts:
                     up.click();attempts=1
-                click('Reveal next 10 min')
+                click('+10 min')
                 expect(table.get_by_role('row')).to_have_count(i+1)
                 rows=views[i]['windows']
                 observed=[(n+1,w) for n,w in enumerate(rows) if w['coverage']=='traded']
@@ -83,7 +83,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             expect(marker2).not_to_be_attached()
             expect(levels.get_by_text(different.capitalize()+' · '+f"{w2['candle'][different]:.2f}"+' · interval '+str(step2),exact=False)).not_to_be_visible()
             expect(p.get_by_test_id('reference-line-'+str(step1)+':close')).to_be_attached()
-            click('Reveal next 10 min');expect(table.get_by_role('row')).to_have_count(step2+1)
+            click('+10 min');expect(table.get_by_role('row')).to_have_count(step2+1)
             expect(marker2).to_be_attached()
             assert drill.get_by_text('scored ·',exact=False).first.inner_text()==score
             p.get_by_role('button',name='Remove reference level '+str(step2)+':'+different).click()

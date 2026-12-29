@@ -1,97 +1,105 @@
 import {useEffect,useRef,useState} from 'react';
-import {limit,replayStart,type Account,type Action,type Mode,type Quote} from '../lib/lab';
-import Candles,{Change} from './candles';
-import DayChart from './chart';
-import {percent,reveal,signedUsd,tone,usd} from './game';
-import Positions,{Level} from './positions';
-import {Duel} from './score';
-import Ticket from './ticket';
+import {dailyCandles,replayCandles} from '../lib/candles';
+import {limit,reached,type Account,type Action,type Mode,type Quote} from '../lib/lab';
+import Chart,{closer,type Level,type Mark,type View} from './chart';
+import Desk,{Deal,Decide,Dock,Head,Headlines,Owned,Player,Trades,usePlay,worthOf,type Order,type Own} from './desk';
+import {about,percent,plural,usd} from './game';
 
-type View={account:Account;mode:Mode;quotes:Quote[];status:string;today:string;daily:boolean};
+type News={day:number;symbol:string;text:string};
+type Reply={account:Account;mode:Mode;quotes:Quote[];status:string;today:string;daily:boolean;hold?:number;news?:News[]};
 const modeKey='charakk.simulator-mode.v1';
 function remembered():Mode{try{return localStorage.getItem(modeKey)==='daily'?'daily':'replay';}catch{return 'replay';}}
+// The server files days as “Session 009”. Players count days.
+const spoken=(date:string)=>date.replace(/^Session 0*/,'Day '),numbered=(date:string)=>Number(date.match(/^Session (\d+)$/)?.[1]);
+const dayName=(k:number)=>k>0?'Day '+k:plural(1-k,'day')+' before';
+const calendar=(date:string)=>new Date(date+'T12:00:00Z').toLocaleDateString([],{month:'short',day:'numeric',timeZone:'UTC'});
 
-// The long game: one account, one fictional year, one session at a time.
+// The long game: one account and one made-up year, a day at a time. Or the same account rules on real daily closes.
 export default function Simulator(){
- const [mode,setMode]=useState(remembered),[view,setView]=useState<View|null>(null),[ticker,setTicker]=useState('');
- const [notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[revision,reload]=useState(0),[sure,ask]=useState(false);
- const pending=useRef(false),desk=useRef<HTMLDivElement>(null);
+ const [mode,setMode]=useState(remembered),[view,show]=useState<Reply|null>(null),[symbol,select]=useState('');
+ const [error,fail]=useState(''),[clocked,blame]=useState(true),[busy,wait]=useState(false),[revision,reload]=useState(0),[sure,ask]=useState(false),[fresh,arrive]=useState('');
+ const pending=useRef(false);
  useEffect(()=>{
   try{localStorage.setItem(modeKey,mode);}catch{}
-  const abort=new AbortController();setError('');setNotice('');
+  const abort=new AbortController();fail('');arrive('');
   fetch('/api/lab?mode='+mode,{signal:abort.signal,cache:'no-store'}).then(async r=>{
-   const d=await r.json();if(!r.ok)throw Error(d.error);setView(d);
-  }).catch(e=>{if(!abort.signal.aborted){setView(null);setError(e.message||'Could not load the account.');}});
+   if(r.status===401){location.assign('/login');return;}
+   const reply=await r.json();if(!r.ok)throw Error(reply.error);show(reply);
+  }).catch(e=>{if(!abort.signal.aborted){show(null);fail(e instanceof TypeError?'No connection.':e.message||'Could not load the account.');}});
   return ()=>abort.abort();
  },[mode,revision]);
- async function act(kind:string,extra:Partial<Action>={}){
+ async function send(kind:string,extra:Partial<Action>={},clock=false){
   if(pending.current||!view)return false;
-  pending.current=true;setBusy(true);setError('');setNotice('');ask(false);
+  pending.current=true;blame(clock);fail('');ask(false);
+  if(!clock)wait(true);
   try{
-   const r=await fetch('/api/lab?mode='+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,id:crypto.randomUUID(),...extra})});
-   const d=await r.json();if(!r.ok)throw Error(d.error);
-   setView(d);setNotice(d.account.log[0]?.label??'Saved');return true;
-  }catch(e){setError((e as Error).message||'Could not save.');return false;}finally{pending.current=false;setBusy(false);}
+   const id=crypto.randomUUID(),r=await fetch('/api/lab?mode='+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,id,...extra})});
+   if(r.status===401){location.assign('/login');return false;}
+   const reply=await r.json();if(!r.ok)throw Error(reply.error);
+   show(reply);arrive(id);return true;
+  }catch(e){fail(e instanceof TypeError?'No connection. Nothing was changed.':(e as Error).message||'Could not save.');return false;}finally{pending.current=false;wait(false);}
  }
- const active=view?.mode===mode?view:null,replay=mode==='replay';
- const switcher=(view?.daily||!replay)&&<div className="chips" role="group" aria-label="Prices">{([['replay','Made-up year'],['daily','Real daily closes']] as const).map(([k,label])=>
-  <button key={k} disabled={busy} aria-pressed={mode===k} onClick={()=>setMode(k)}>{label}</button>)}</div>;
- const q=active?.quotes.find(x=>x.symbol===ticker)??active?.quotes[0];
- if(!active||!q)return <section aria-label="Simulator">{switcher}{error?<div className="alert error" role="alert">{error} <button onClick={()=>reload(n=>n+1)}>Try again</button></div>:
-  <p role="status">{active?'Daily prices are unavailable, so orders are off.':'Loading prices…'}</p>}</section>;
- const a=active.account,value=(symbol:string)=>Math.floor((active.quotes.find(x=>x.symbol===symbol)?.cents??0)*a.positions[symbol].units/1000);
- const held=Object.keys(a.positions),marked=held.every(symbol=>active.quotes.some(x=>x.symbol===symbol));
- const invested=held.reduce((sum,symbol)=>sum+value(symbol),0),equity=a.cash+invested-a.debt,net=equity-a.deposits;
- const largest=marked&&invested?100*Math.max(...held.map(value))/(a.cash+invested):null,basket=active.quotes.find(x=>x.symbol==='WIDE');
- const previous=(x:Quote)=>x.history.at(-2)??(replay?replayStart[x.symbol]:undefined),over=replay&&a.day>=limit;
- return <section className="simulator" aria-label="Simulator">
-  {switcher}
-  <header className="dayHead">
-   <div><p className="eyebrow">{replay?'THE LONG GAME':'DAILY CLOSES'}</p><h1>{marked?usd(equity):'Unpriced'}</h1>
-    <p>{replay?over?'The year is over.':'One made-up year, one session at a time. Fractions of shares are fine.':active.status}</p></div>
-   {replay&&basket&&marked&&<Duel you={Math.round(net/a.deposits*10000)} cents={net} hold={Math.round((basket.cents/replayStart.WIDE-1)*10000)} note="Bought the basket, slept"/>}
-  </header>
-  {error&&<p className="alert error" role="alert">{error}</p>}
-  <div className="terminal" ref={desk}>
-   <section className="instrument" aria-label="Instrument">
-    <div className="line"><h2>{q.symbol} <small>{q.name}</small></h2><span className="sourceTag">{replay?'MADE UP':'DAILY CLOSE'}</span></div>
-    <div className="last"><strong>{usd(q.cents)}</strong><Change value={q.cents/100} previous={previous(q)?previous(q)!/100:undefined}/></div>
-    {replay?<Candles key={q.symbol+a.day} quote={q} day={a.day}/>:
-     <DayChart name={q.name} candles={false} slots={q.history.length} ticks={[]} points={q.history.map((close,at)=>({at,label:at===q.history.length-1?q.date:(q.history.length-1-at)+' sessions earlier',open:close,high:close,low:close,close}))}/>}
-    <Level p={a.positions[q.symbol]} q={q}/>
-   </section>
-   <Ticket notice={notice} key={mode+q.symbol+q.cents+'-'+a.day} account={a} q={q} mode={mode} act={act} busy={busy} error={error}/>
-   <section className="watch" aria-label="Watchlist">
-    <h2>Watchlist</h2>
-    <div className="watchRow"><span>Symbol</span><span>Last</span><span>Change</span></div>
-    {active.quotes.map(x=>{
-     const start=previous(x),bp=start?Math.round((x.cents/start-1)*10000):null;
-     return <button key={x.symbol} className="watchRow" aria-pressed={x.symbol===q.symbol} disabled={busy} onClick={()=>{
-      setTicker(x.symbol);setNotice('');setError('');
-      if(window.innerWidth<1000)window.scrollTo(0,0);
-     }}><span>{x.symbol}<small>{x.name}</small></span><span>{usd(x.cents)}</span><span className={tone(bp)||'muted'}>{bp===null?'—':percent(bp)}</span></button>;
-    })}
-   </section>
-  </div>
-  <div className="portfolioGrid"><div>
-   <section className="holdings">
-    <div className="line"><h2>Positions · {held.length}</h2><small>Cash {usd(a.cash)} · Realized {signedUsd(a.realized)}</small></div>
-    {held.length?<Positions account={a} quotes={active.quotes} {...{mode,act,busy,error}}/>:<p className="quiet">Nothing yet. Pick a company above.</p>}
-    {largest!==null&&<div className="riskRead" aria-label="Largest position as a percent of cash plus holdings"><span>Largest holding</span><progress value={largest} max={100}/><strong>{largest.toFixed(0)}%</strong><small>How much of your account rides on one company.</small></div>}
-   </section>
-   <details className="bank"><summary>Virtual bank · {usd(a.debt)} debt</summary>
-    <p className="quiet">You’ve put in {usd(a.deposits)}. None of it is real.</p>
-    <button className="full" disabled={busy||a.lastDeposit===(replay?q.date:active.today)} onClick={()=>act('deposit')}>Add virtual $50</button>
-    {replay&&<><div className="loan"><button disabled={busy||a.debt>0} onClick={()=>act('borrow')}>Borrow virtual $100</button><button disabled={busy||!a.debt||!a.cash} onClick={()=>act('repay')}>Repay</button></div>
-     <small className="quiet loanNote">Interest is 0.2% per session.</small></>}</details>
-  </div>
-  <details className="panel activity"><summary>Activity · {a.log.length}</summary>{a.log.length?<div className="tableWrap"><table><thead><tr><th>When</th><th>Event</th><th>Cash change</th><th>Cash balance</th></tr></thead>
-   <tbody>{a.log.map(x=><tr key={x.id}><td>{x.date}</td><td>{x.label}</td><td>{usd(x.amount)}</td><td>{usd(x.balance)}</td></tr>)}</tbody></table></div>:<p className="quiet">No activity yet.</p>}</details></div>
-  {replay&&!over&&a.day>1&&<button className="plain" disabled={busy} onClick={()=>sure?act('restart'):ask(true)}>{sure?'Yes, reset to $500':'Start over'}</button>}
-  {replay&&<div className="clockBar" role="group" aria-label="Year">
-   {over?<button className="primary" disabled={busy} onClick={()=>act('restart')}>Start a new year</button>:<button className="primary" disabled={busy} onClick={()=>act('next')}>Next session</button>}
-   <button className="toDeal" onClick={()=>reveal(desk.current!.querySelector('.mobileOrder'),'center')}>Trade</button>
-   <div><progress aria-label="Year so far" value={a.day} max={limit}/><small>{a.day} of {limit}</small></div>
-  </div>}
- </section>;
+ const now=view?.mode===mode?view:null,a=now?.account,replay=mode==='replay',over=replay&&!!a&&a.day>=limit;
+ const due=now&&Object.entries(a!.positions).flatMap(([symbol,p])=>{
+  const q=now.quotes.find(x=>x.symbol===symbol),kind=q&&reached(p,q.cents);
+  return kind?[{symbol,p,q,kind}]:[];
+ })[0];
+ const halted=!now||!replay||over||!!due,next=()=>send('next',{},true),player=usePlay(halted,view,900,next),pause=()=>player.play(false);
+ useEffect(()=>{if(due)select(due.symbol);},[due?.symbol,a?.day]);
+ const switcher=(view?.daily||!replay)&&<div className="chips" role="group" aria-label="Prices">{([['replay','Made-up year'],['daily','Real daily closes']] as const).map(([k,name])=>
+  <button key={k} disabled={busy} aria-pressed={mode===k} onClick={()=>setMode(k)}>{name}</button>)}</div>;
+ const q=now?.quotes.find(x=>x.symbol===symbol)??now?.quotes[0];
+ if(!a||!q)return <section className="desk" aria-label="Simulator">{switcher}{error?<div className="alert error" role="alert">{error} <button onClick={()=>reload(n=>n+1)}>Try again</button></div>:
+  <p role="status">{now?'Daily prices are unavailable right now, so orders are off.':'Opening the market…'}</p>}</section>;
+ const quote=(symbol:string)=>now!.quotes.find(x=>x.symbol===symbol);
+ const own:Own[]=Object.entries(a.positions).map(([symbol,p])=>{
+  const cents=quote(symbol)?.cents;
+  return {symbol,shares:p.units/1000,value:cents===undefined?null:worthOf(p.units/1000,cents),cost:p.cost,exit:p.plan?.stop,goal:p.plan?.target,
+   buys:p.buys?.map(b=>({when:spoken(b.date),shares:b.units/1000,price:b.price})),partial:!p.buys||p.incomplete};
+ });
+ const priced=own.every(o=>o.value!==null),worth=a.cash+own.reduce((sum,o)=>sum+(o.value??0),0)-a.debt,net=worth-a.deposits,you=Math.round(net/a.deposits*10000);
+ const held=a.positions[q.symbol],holding=held&&{shares:held.units/1000,cost:held.cost,exit:held.plan?.stop,goal:held.plan?.target};
+ const act=({kind,symbol,shares,exit,goal}:Order)=>kind==='exit'?send('plan',{symbol,stop:exit,target:goal}):send(kind,{symbol,quantity:String(shares),quoteCents:quote(symbol)?.cents,...(exit?{stop:exit}:{})});
+ const levels:Level[]=held?[{value:held.cost*1000/held.units,label:'You paid',tone:'entry'},...(holding.exit?[{value:holding.exit,label:'Your exit',tone:'exit' as const}]:[]),
+  ...(holding.goal?[{value:holding.goal,label:'Your goal',tone:'goal' as const}]:[])]:[];
+ const count=q.history.length,previous=q.history.at(-2)??q.cents,news=now!.news??[];
+ const marks:Mark[]=[...news.filter(e=>e.symbol===q.symbol||q.symbol==='WIDE').map(e=>({at:e.day,kind:'news' as const,label:e.text})),
+  ...a.log.flatMap(e=>{
+   const [,side,shares,symbol]=e.label.match(/^(Bought|Sold) ([\d.]+) (\w+)/)??[],at=numbered(e.date);
+   return symbol===q.symbol&&at?[{at,kind:side==='Bought'?'buy' as const:'sell' as const,label:side+' '+shares}]:[];
+  })];
+ // A year shows its days, and the latest day in sixteen steps. Real closes are only that: closes.
+ const days:View=replay?{label:'All',from:a.day-count+2,slots:count-.4,points:dailyCandles(q,a.day).map(b=>({...b,at:b.day,label:dayName(b.day)})),
+   ticks:Array.from({length:count},(_,i)=>a.day-i).reverse().filter(k=>k>0&&(k===1||k%5===0)).map(k=>({at:k,label:'Day '+k}))}:
+  {label:'All',from:0,slots:count,ticks:[],points:q.history.map((close,at)=>({at,label:at===count-1?calendar(q.date):plural(count-1-at,'close')+' earlier',open:close,high:close,low:close,close}))};
+ const views=replay?[{label:'Day',from:0,slots:16.6,base:previous,marks:[],ticks:[{at:0,label:'Open'},{at:15,label:'Close'}],
+   points:replayCandles(q,a.day).map((b,at)=>({...b,at,label:at===15?'Close':'Step '+(at+1)}))},...closer(days,[['Week',5],['Month',21]])]:[days];
+ const latest=a.log[0],told=fresh&&latest?.id===fresh?latest.label+'.'+(latest.profit?latest.profit>0?' You made '+usd(latest.profit)+'.':' You lost '+usd(-latest.profit)+'.':''):'';
+ const hold=now!.hold??null,lead=hold===null?0:you-hold;
+ return <Desk label="Simulator" symbol={q.symbol} select={select} pause={pause}
+  tiles={now!.quotes.map(x=>({symbol:x.symbol,name:x.name,about:about[x.symbol]??x.name,cents:x.cents,openCents:x.history.at(-2)??x.cents,closes:x.history,shares:(a.positions[x.symbol]?.units??0)/1000}))}
+  head={<>{switcher}
+   <Head place={'SIMULATOR · '+(!replay?'REAL CLOSES':a.season?'YEAR '+a.season:'OLDER YEAR')} worth={priced?worth:null} time={replay?'Day '+a.day:calendar(q.date)} left={replay?'of '+limit:'last close'}
+    duel={priced?{you,cents:net,hold}:undefined}>{replay?'One made-up year, a day at a time. Fractions of shares are fine.':now!.status}</Head>
+   {over&&<section className="stamp" data-clean={lead>0} aria-label="The year is over"><h2>{lead>0?'You beat the Sleeper':you>0?'A good year. The Sleeper’s was better':'That was tuition'}</h2>
+    <p>You finished at {percent(you)}, the Sleeper at {percent(hold??0)}. {lead>0?'Most people don’t. Can you do it twice?':'Buying everything and doing nothing is hard to beat.'}</p></section>}
+  </>}
+  chart={<Chart title={q.name} about={about[q.symbol]??q.symbol} unit={replay?'one day':'one close'} levels={levels} marks={marks} views={views}/>}
+  deal={<>{due?<p className="wait">Decide about {due.symbol} first.</p>:<Deal key={q.symbol+(held?.units??0)} mode="year" symbol={q.symbol} price={q.cents} cash={a.cash} holding={holding} busy={busy} act={act} message={told} error={clocked?'':error}/>}
+   <details className="panel bank"><summary>Virtual bank{a.debt>0&&' · you owe '+usd(a.debt)}</summary>
+    <p>You’ve put in {usd(a.deposits)}. Adding money isn’t a gain, so your result leaves it out.</p>
+    <button className="wide" disabled={busy||a.lastDeposit===(replay?q.date:now!.today)} onClick={()=>send('deposit')}>Add $50</button>
+    {replay&&<><div className="pair"><button disabled={busy||a.debt>0} onClick={()=>send('borrow')}>Borrow $100</button><button disabled={busy||!a.debt||!a.cash} onClick={()=>send('repay')}>Pay back</button></div>
+     <p><small>A loan costs 0.2% a day. It makes wins and losses bigger.</small></p></>}</details></>}
+  cards={<>
+   <Owned own={own} cash={a.cash} debt={a.debt} made={a.realized} select={select}/>
+   <Trades deeds={a.log.map(e=>({key:e.id,when:spoken(e.date),text:e.label,profit:e.profit,note:e.amount?'Cash '+usd(e.balance):undefined}))}/>
+   {replay&&!!a.season&&<Headlines none="Nothing in the last weeks. Quiet times are normal." items={[...news].reverse().map(e=>({key:e.day+e.symbol,when:dayName(e.day),text:e.text}))}/>}
+   {replay&&!over&&a.day>1&&<button className="plain again" disabled={busy} onClick={()=>sure?send('restart'):ask(true)}>{sure?'Yes, reset to $500':'Start a new year now'}</button>}
+  </>}
+  dock={due?<Decide when={replay?'DAY '+a.day:'LAST CLOSE'} symbol={due.symbol} goal={due.kind==='target'} level={due.p.plan![due.kind]!} price={due.q.cents} shares={due.p.units/1000} cost={due.p.cost} busy={busy}
+    sell={()=>act({kind:'sell',symbol:due.symbol,shares:due.p.units/1000})} hold={()=>send('hold',{symbol:due.symbol})}/>:
+   replay?<Dock value={a.day} max={limit} label="Year so far" text={'Day '+a.day} message={clocked?error:''} pause={pause}>
+    {over?<button className="primary" disabled={busy} onClick={()=>send('restart')}>Start a new year</button>:<Player player={player} halted={halted} hop="+1 day" step={next}/>}</Dock>:
+   <Dock value={1} max={1} label="Prices" text="one price a day" message={clocked?error:''}><button disabled={busy} onClick={()=>reload(n=>n+1)}>Refresh prices</button></Dock>}/>;
 }

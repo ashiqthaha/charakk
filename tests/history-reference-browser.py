@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.goto(origin+'/')
             p.get_by_role('link',name='Create account').click()
             p.locator('#username').fill('history'+str(width));p.locator('#password').fill(secrets.token_urlsafe());p.locator('form button').click()
-            p.locator('.today').wait_for();p.goto(origin+'/#kalari');p.locator('.dayChart').wait_for()
+            p.locator('.today').wait_for();p.goto(origin+'/#csv');p.locator('#bars').wait_for()
             before=p.request.get(origin+'/api/lab?mode=replay').json()['account']
             kalari=p.request.get(origin+'/api/kalari').json()
             p.get_by_role('button',name='Historical practice').click()
@@ -43,12 +43,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert p.request.get(url+'?sha='+entries[0]['sha256']+'&steps=4').status==503
             assert p.request.get(url,headers={'Sec-Fetch-Site':'cross-site'}).status==403
             assert p.request.post(url,headers={'Origin':origin},data={'price':1}).status==405
-            assert not p.get_by_role('button',name='Paper buy',exact=True).count()
+            assert not p.locator('.deal,.shares').count()
             def click(label):p.get_by_role('button',name=label,exact=True).click()
-            click('Reveal next 10 min');p.get_by_text('100.00',exact=True).wait_for()
+            click('+10 min');p.get_by_text('100.00',exact=True).wait_for()
             assert p.get_by_role('table',name='Revealed historical intervals').get_by_role('row').count()==2
-            click('Reveal next 10 min');p.get_by_role('cell',name='No trades',exact=True).wait_for()
-            click('Reveal next 10 min');p.get_by_role('cell',name='Unknown',exact=True).wait_for()
+            click('+10 min');p.get_by_role('cell',name='No trades',exact=True).wait_for()
+            click('+10 min');p.get_by_role('cell',name='Unknown',exact=True).wait_for()
             assert p.evaluate('document.documentElement.scrollWidth')==width
             if os.getenv('CAPTURES'):p.screenshot(path=os.environ['CAPTURES']+'/historical-'+str(width)+'.png',full_page=True)
             click('Restart');p.get_by_text('No verified candle revealed yet.').wait_for()
@@ -56,11 +56,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             p.get_by_label('US instrument').select_option('TEST')
             p.get_by_label('Session date').wait_for()
             p.get_by_label('Session date').select_option(entries[1]['sha256'])
-            click('Reveal next 10 min');p.get_by_text('10.00',exact=True).wait_for()
+            click('+10 min');p.get_by_text('10.00',exact=True).wait_for()
             p.get_by_label('Session date').select_option(entries[2]['sha256'])
             p.get_by_text('No verified candle revealed yet.').wait_for()
             assert not p.get_by_text('10.00',exact=True).count()
-            click('Reveal next 10 min');p.get_by_text('50.00',exact=True).wait_for()
+            click('+10 min');p.get_by_text('50.00',exact=True).wait_for()
             assert p.request.get(origin+'/api/lab?mode=replay').json()['account']==before
             assert p.request.get(origin+'/api/kalari').json()==kalari
             p.get_by_role('link',name='Me',exact=True).click();p.get_by_role('heading',name='How you trade').wait_for()
